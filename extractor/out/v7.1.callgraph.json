@@ -1247,6 +1247,18 @@
      "line": 1839
     },
     {
+     "kind": "atomic",
+     "field": "task_struct.scx.ops_state",
+     "op": "set_release",
+     "line": 1849
+    },
+    {
+     "kind": "atomic",
+     "field": "task_struct.scx.ops_state",
+     "op": "set_release",
+     "line": 1854
+    },
+    {
      "kind": "warn",
      "msg": "p->scx.dsq || !list_empty(&p->scx.dsq_list.node)",
      "line": 1858
