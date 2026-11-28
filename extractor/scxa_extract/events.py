@@ -351,17 +351,38 @@ class EventExtractor:
         return inst.opcode in ("br", "switch") and (inst.opcode == "switch" or inst.text.startswith("br i1"))
 
 
-def write_lines(source: Source, file: str, start: int, end: int | None, field: str) -> list[int]:
-    """Source lines in [start, end] that write `field`'s last component: assignments
-    (=, op=, ++/--) or list/rb/WRITE_ONCE/rcu_assign_pointer calls naming it. Used to
-    place stores that the optimizer merged into a line-0 location."""
+# atomic op -> the helper call that performs it (atomic events are placed by their call)
+_ATOMIC_CALLS = {
+    "set_release": r"\w*atomic\w*_set_release", "set": r"\w*atomic\w*_set", "read": r"\w*atomic\w*_read",
+    "read_acquire": r"\w*atomic\w*_read_acquire", "cmpxchg": r"\w*cmpxchg\w*", "xchg": r"\w*xchg\w*",
+    "set_bit": r"(?:\w*set_bit\w*|cpumask_set_cpu)", "clear_bit": r"(?:\w*clear_bit\w*|cpumask_clear_cpu)",
+    "test_and_clear_bit": r"(?:\w*test_and_clear_bit|cpumask_test_and_clear_cpu)",
+    "test_and_set_bit": r"\w*test_and_set_bit\w*",
+}
+
+
+def write_lines(source: Source, file: str, start: int, end: int | None, field: str,
+                kind: str = "write", op: str | None = None) -> list[int]:
+    """Source lines in [start, end] that perform this write/atomic on `field`'s last
+    component. Writes: assignments (=, op=, ++/--) or list/rb/WRITE_ONCE/
+    rcu_assign_pointer calls naming it. Atomics: the atomic helper call for `op`
+    (e.g. atomic_long_set_release(&p->scx.ops_state, ...)). Used to place accesses
+    that the optimizer merged into a line-0 location."""
     leaf = re.escape(field.rsplit(".", 1)[-1])
     member = rf"(?:\.|->){leaf}\b"
-    assign = re.compile(member + r"(?:\s*\[[^\]]*\])?\s*(?:[-+*/|&^]|<<|>>)?=(?!=)|" + member + r"\s*(?:\+\+|--)|(?:\+\+|--)\s*[\w>.-]*" + member)
-    call = re.compile(r"\b(?:list_\w+|hlist_\w+|rb_\w+|RB_CLEAR_NODE|INIT_LIST_HEAD|WRITE_ONCE|rcu_assign_pointer)\s*\([^;]*" + member)
+    if kind == "atomic":
+        helper = _ATOMIC_CALLS.get(op or "", r"\w*atomic\w*")
+        patterns = [re.compile(rf"\b{helper}\s*\([^;]*" + member)]
+    else:
+        patterns = [
+            re.compile(member + r"(?:\s*\[[^\]]*\])?\s*(?:[-+*/|&^]|<<|>>)?=(?!=)|" + member
+                       + r"\s*(?:\+\+|--)|(?:\+\+|--)\s*[\w>.-]*" + member),
+            re.compile(r"\b(?:list_\w+|hlist_\w+|rb_\w+|RB_CLEAR_NODE|INIT_LIST_HEAD|WRITE_ONCE|rcu_assign_pointer)"
+                       r"\s*\([^;]*" + member),
+        ]
     lines = []
     for n in range(start, (end or start + 400) + 1):
         text = _strip_comments(source.line(file, n))
-        if assign.search(text) or call.search(text):
+        if any(p.search(text) for p in patterns):
             lines.append(n)
     return lines

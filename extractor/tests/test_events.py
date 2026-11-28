@@ -185,6 +185,17 @@ class HelperTests(unittest.TestCase):
         self.assertEqual([3, 5], write_lines(src, "f.c", 1, 8, "task_struct.scx.slice"))
         self.assertEqual([7], write_lines(src, "f.c", 1, 8, "task_struct.scx.dsq_list.node"))
 
+    def test_write_lines_for_merged_atomic_stores(self):
+        root = kernel_tree({"f.c": {1: "void f(void) {", 2: "\topss = atomic_long_read(&p->scx.ops_state);",
+                                    3: "\tif (a)", 4: "\t\tatomic_long_set_release(&p->scx.ops_state, NONE);",
+                                    5: "\telse", 6: "\t\tatomic_long_set_release(&p->scx.ops_state, NONE);",
+                                    7: "}"}})
+        src = Source(root)
+        field = "task_struct.scx.ops_state"
+        self.assertEqual([4, 6], write_lines(src, "f.c", 1, 7, field, "atomic", "set_release"))
+        self.assertEqual([2], write_lines(src, "f.c", 1, 7, field, "atomic", "read"))
+        self.assertEqual([], write_lines(src, "f.c", 1, 7, field))          # no plain assignment
+
 
 @unittest.skipUnless((BUILD / "kernel/sched/build_policy.ll").exists(),
                      "real IR not built (run extractor/build_kernel_ir.sh)")
@@ -204,8 +215,11 @@ class RealIREventTests(unittest.TestCase):
             self.assertEqual(len(node["callees"]), sum(e["kind"] == "call" for e in node["events"]), name)
             for callee in node["callees"]:
                 self.assertIn((callee["target"], callee.get("line")), calls, name)
-            touched = {e.get("field") for e in node["events"] if e["kind"] in ("write", "atomic")}
-            self.assertLessEqual(set(node.get("writes", [])), touched, name)
+            # a store of each written field, not just any event on it (an atomic read
+            # must not stand in for a merged store)
+            stored = {e.get("field") for e in node["events"]
+                      if e["kind"] == "write" or (e["kind"] == "atomic" and e.get("op") not in ("read", "read_acquire"))}
+            self.assertLessEqual(set(node.get("writes", [])), stored, name)
 
     def test_consume_dispatch_q_locks_the_dsq(self):
         events = self.events("consume_dispatch_q")
@@ -233,6 +247,8 @@ class RealIREventTests(unittest.TestCase):
         self.assertIn({"kind": "atomic", "field": "rq.scx.cpus_to_kick", "op": "set_bit", "line": 8921}, self.events("scx_kick_cpu"))
         self.assertIn({"kind": "atomic", "field": "task_struct.scx.ops_state", "op": "read", "line": 8145},
                       self.events("scx_dsq_insert_commit"))
+        ops = [(e["op"], e["line"]) for e in self.events("direct_dispatch") if e.get("field") == "task_struct.scx.ops_state"]
+        self.assertEqual([("read", 1839), ("set_release", 1849), ("set_release", 1854)], ops)   # merged stores placed
         slices = [e for e in self.events("scx_bpf_dsq_insert___v2") if e.get("field") == "task_struct.scx.slice"]
         self.assertEqual([8208, 8210], [e["line"] for e in slices])     # merged line-0 store placed from source
 
