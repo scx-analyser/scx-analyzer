@@ -80,13 +80,13 @@ All runs read the same IR (157k + 88k lines of `.ll`) and use about 160 MB of me
 
 | Scope | Time | Nodes (kfunc / internal / boundary / external) | Edges | Events | Max depth |
 |---|---|---|---|---|---|
-| default | 6.4 s | 208 (59 / 106 / 11 / 32) | 376 | 829 | 5 |
-| `--expand kernel/sched/core.c` | 6.6 s | 227 (59 / 128 / 7 / 33) | 415 | 913 | 7 |
-| everything in the IR | 6.2 s | 241 (59 / 147 / 0 / 35) | 443 | 971 | 10 |
+| default | 6.4 s | 208 (59 / 106 / 11 / 32) | 376 | 831 | 5 |
+| `--expand kernel/sched/core.c` | 6.6 s | 227 (59 / 128 / 7 / 33) | 415 | 915 | 7 |
+| everything in the IR | 6.2 s | 241 (59 / 147 / 0 / 35) | 443 | 973 | 10 |
 
 Most of the time is parsing; graph construction is linear in the IR size, so analysing more of the kernel
 mainly costs building more `.ll` files. With the default scope the graph contains 188 guards, 25 lock and
-33 unlock events, 29 lockdep assertions, 44 `scx_error` and 35 WARN sites, 84 writes and 15 atomic operations
+33 unlock events, 29 lockdep assertions, 44 `scx_error` and 35 WARN sites, 84 writes and 17 atomic operations
 on 40 distinct scheduler-state fields, and 5 indirect calls (all `SCX_CALL_OP` into BPF or `cpufreq` hooks).
 
 **Validation.** The hand-written fixture (`contracts/fixtures/callgraph.example.json`) was written from the v7.1
