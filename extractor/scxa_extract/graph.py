@@ -359,8 +359,11 @@ class Program:
         sub = facts.sub
         for (line, column, seq), data in facts.unplaced:
             lines = write_lines(self.source, sub.file, sub.line, self.source.end_line(sub.file, sub.line),
-                                data["field"]) if sub else []
-            known = {e.data.get("line") for e in facts.events.values() if e.data.get("field") == data["field"]}
+                                data["field"], data["kind"], data.get("op")) if sub else []
+            # Only the same access (kind, field, op) already placed counts: e.g. an atomic
+            # read of the field must not hide a merged set_release store of it.
+            known = {e.line for e in facts.events.values()
+                     if {k: v for k, v in e.data.items() if k != "line"} == data}
             for n in lines:
                 if n not in known:
                     facts.add_event(n, 0, seq, data)

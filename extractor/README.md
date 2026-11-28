@@ -122,7 +122,7 @@ merged into a line-0 location are placed on the source lines that assign the fie
 
 Not modelled: `cond` on non-guard events (which branch an event is in), loops, and conditions computed by
 `switch` statements. Every `writes` entry has a `write`/`atomic` event and every callee a `call` event.
-On v7.1: 188 guards, 25 locks, 33 unlocks, 29 assertions, 44 errors, 35 warns, 84 writes, 15 atomics.
+On v7.1: 188 guards, 25 locks, 33 unlocks, 29 assertions, 44 errors, 35 warns, 84 writes, 17 atomics.
 
 Notes:
 - Inlined helpers: use debug-info `inlinedAt` or build analysis IR with `-fno-inline`.
