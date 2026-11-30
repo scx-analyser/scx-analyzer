@@ -82,7 +82,9 @@ kmake defconfig >/dev/null
 kmake olddefconfig >/dev/null
 
 # Fail loudly if Kconfig dropped an option the analysis depends on.
-for opt in SCHED_CLASS_EXT DEBUG_INFO DEBUG_INFO_BTF PROVE_LOCKING EXT_GROUP_SCHED SCHED_CORE; do
+# EXT_SUB_SCHED selects which scx_prog_sched()/scx_task_on_sched() definitions are built
+# (ext_internal.h:1419/1433 vs 1473/1479); the fixture and the catalog cite the first ones.
+for opt in SCHED_CLASS_EXT DEBUG_INFO DEBUG_INFO_BTF PROVE_LOCKING EXT_GROUP_SCHED EXT_SUB_SCHED SCHED_CORE; do
 	grep -q "^CONFIG_$opt=y" "$build/.config" || { echo "error: CONFIG_$opt is not enabled after olddefconfig" >&2; exit 1; }
 done
 
@@ -91,7 +93,12 @@ kmake kernel/sched/build_policy.ll kernel/sched/core.ll
 
 manifest=$build/ir-manifest.txt
 {
-	echo "kernel_tag: $pin_tag"
+	# A mismatched tree is not the pinned tag: say so, so the extractor never labels it as such.
+	if [ "$head" = "$pin_commit" ]; then
+		echo "kernel_tag: $pin_tag"
+	else
+		echo "kernel_mismatch: true (pinned $pin_tag = $pin_commit)"
+	fi
 	echo "kernel_commit: $head"
 	echo "clang: $(clang --version | head -n1)"
 	echo "config_sha256: $(sha256sum "$build/.config" | cut -d' ' -f1)"
