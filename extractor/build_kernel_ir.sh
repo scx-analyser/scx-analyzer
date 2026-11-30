@@ -120,13 +120,33 @@ done
 kmake prepare >/dev/null
 kmake kernel/sched/build_policy.ll kernel/sched/core.ll
 
+# Every value of the manifest is computed in a checked assignment and validated: a
+# failed query or a missing output stops here, before the previous manifest is replaced.
+fail() { echo "error: $*" >&2; rm -f "$new_manifest"; exit 1; }
+sha256_of() {
+	local out
+	[ -s "$1" ] || fail "$1 is missing or empty after the build"
+	out=$(sha256sum "$1") || fail "sha256sum failed on $1"
+	out=${out%% *}
+	[[ $out =~ ^[0-9a-f]{64}$ ]] || fail "sha256sum gave no digest for $1"
+	printf '%s' "$out"
+}
+clang_version=$(clang --version) || fail "clang --version failed"
+clang_version=${clang_version%%$'\n'*}
+[ -n "$clang_version" ] || fail "clang --version printed nothing"
+config_sha=$(sha256_of "$build/.config") || exit 1
+ir_lines=
+for ll in kernel/sched/build_policy.ll kernel/sched/core.ll; do
+	ir_sha=$(sha256_of "$build/$ll") || exit 1
+	ir_lines+="ir: $ll $ir_sha"$'\n'
+done
 {
-	echo "clang: $(clang --version | head -n1)"
-	echo "config_sha256: $(sha256sum "$build/.config" | cut -d' ' -f1)"
-	for ll in kernel/sched/build_policy.ll kernel/sched/core.ll; do
-		echo "ir: $ll $(sha256sum "$build/$ll" | cut -d' ' -f1)"
-	done
+	echo "clang: $clang_version"
+	echo "config_sha256: $config_sha"
+	printf '%s' "$ir_lines"
 } >>"$new_manifest"
-# Only a complete build replaces the previous manifest.
+# Only a complete build replaces the previous manifest. A failed make can still have
+# changed files in the build directory; the manifest then describes the previous build,
+# so check its hashes (or rebuild) before trusting the files next to it.
 mv "$new_manifest" "$manifest"
 cat "$manifest"
