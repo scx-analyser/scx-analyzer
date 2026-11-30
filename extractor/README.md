@@ -92,22 +92,26 @@ the plain name and the others are keyed `name@file:line`.
 ### Field reads and writes (B5)
 
 `reads`/`writes` list the fields of the tracked structs (`task_struct`, `sched_ext_entity` as `task_struct.scx`,
-`rq`, `scx_rq` as `rq.scx`, `scx_dispatch_q`) that a function loads or stores:
+`rq`, `scx_rq` as `rq.scx`, `scx_dispatch_q`, `scx_dsp_ctx`, `scx_idle_cpus`) that a function loads or stores:
 
 - A pointer is resolved to *(root struct, byte offset)* from struct GEPs (offsets from the IR type layout), byte
   GEPs on a known base, pointer-typed debug values (arguments, locals) and loads of pointer fields
   (`p->scx.dsq`). `container_of()` is followed both as a negative byte offset and as clang's folded form (a GEP of
-  `struct scx_rq` on a DSQ pointer).
+  `struct scx_rq` on a DSQ pointer). Pointer `phi`/`select`s resolve when all their resolvable inputs agree (e.g.
+  `idle_cpumask()`: the global mask or a node's), globals of struct type resolve to that struct, and a tracked struct
+  embedded in an untracked one is named on its own (`scx_sched_pcpu.dsp_ctx` -> `scx_dsp_ctx.*`). Debug types come
+  from `llvm.dbg.value` calls (LLVM 18) or `#dbg_value` records (LLVM 19+).
 - The field is read from DWARF: the members that contain the accessed bytes, down to generic containers
-  (`list_head`, `rb_node`, `atomic*_t`, `raw_spinlock_t`, `cpumask`, ...). Bitfield storage is not attributed.
+  (`list_head`, `rb_node`, `atomic*_t`, `raw_spinlock_t`, `cpumask`, ...), and into trailing flexible arrays
+  (`scx_dsp_ctx.buf[]`). Bitfield storage and accesses spanning several members name no field.
 - Loads are reads, stores (incl. `WRITE_ONCE`) are writes, and x86 memory-operand inline asm (`set_bit`,
   lock-prefixed RMW) is both.
 - Inlined generic library code (`include/`, `arch/`: `list_add`, `atomic_long_set`, `cpumask_set_cpu`, ...) is
   attributed to the calling function at the call-site line, so its stores are the caller's writes. This also
-  removes those helpers as separate nodes (228 nodes on v7.1, 40 distinct written fields).
+  removes those helpers as separate nodes (228 nodes on v7.1, 47 distinct written fields).
 
 Limits: accesses through pointers whose type cannot be recovered (e.g. a list neighbour loaded from `node.next`,
-or a pointer chosen by a `phi`) are not attributed, and functions that are only `external` have no sets.
+or a `phi` whose inputs disagree) are not attributed, and functions that are only `external` have no sets.
 
 Notes:
 - Inlined helpers: use debug-info `inlinedAt` or build analysis IR with `-fno-inline`.

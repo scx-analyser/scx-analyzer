@@ -193,6 +193,30 @@ class FieldTests(unittest.TestCase):
         self.assertNotIn("reads", self.nodes["leaf"])
 
 
+class FieldFollowUpTests(unittest.TestCase):
+    """B5 review follow-ups: LLVM 19+ debug records, spanning accesses."""
+
+    def nodes(self, sample):
+        path = Path(tempfile.mkdtemp()) / "f.ll"
+        path.write_text(sample, encoding="utf-8")
+        program = Program([parse_module(path)], Path("/k"))
+        program.collect()
+        return program.to_json(["kfunc_a"], {"kfunc_a"}, "v7.1", None, EXPAND_ALL)["nodes"]
+
+    def test_dbg_value_records_type_pointers_like_the_intrinsic(self):
+        sample = SAMPLE.replace(
+            "  call void @llvm.dbg.value(metadata ptr %p, metadata !60, metadata !DIExpression()), !dbg !23\n",
+            "    #dbg_value(ptr %p, !60, !DIExpression(), !23)\n")
+        self.assertNotIn("llvm.dbg.value(metadata ptr %p", sample)
+        self.assertEqual(["task_struct.pid"], self.nodes(sample)["kfunc_a"]["reads"])
+
+    def test_access_spanning_several_members_names_no_field(self):
+        sample = SAMPLE.replace("  %pid = load i32, ptr %p, align 4, !dbg !26\n",
+                                "  %pid = load i32, ptr %p, align 4, !dbg !26\n  store i64 0, ptr %p, align 8, !dbg !26\n")
+        writes = self.nodes(sample)["kfunc_a"]["writes"]
+        self.assertFalse(any(w in ("task_struct", "task_struct.pid") for w in writes), writes)
+
+
 class LimitTests(unittest.TestCase):
     """B4: depth limit, stop-list and boundary files."""
 
@@ -328,6 +352,12 @@ class RealIRTests(unittest.TestCase):
         self.assertTrue(has("dsq_dec_nr", "writes", "rq.scx.nr_immed"))                     # container_of
         self.assertTrue(has("scx_kick_cpu", "writes", "rq.scx.cpus_to_kick"))               # set_bit asm
         self.assertTrue(has("scx_bpf_cpuperf_set", "writes", "rq.scx.cpuperf_target"))
+        self.assertTrue(has("scx_dsq_insert_commit", "writes", "scx_dsp_ctx.buf"))           # flexible array
+        self.assertTrue(has("scx_dsq_insert_commit", "writes", "scx_dsp_ctx.cursor"))        # embedded in scx_sched_pcpu
+        self.assertTrue(has("scx_idle_test_and_clear_cpu", "writes", "scx_idle_cpus.cpu"))   # phi of a global
+        self.assertTrue(has("scx_idle_test_and_clear_cpu", "writes", "scx_idle_cpus.smt"))
+        fields = {f for node in self.graph["nodes"].values() for f in node.get("reads", []) + node.get("writes", [])}
+        self.assertFalse(fields & {"task_struct", "task_struct.scx", "rq", "rq.scx"})
         node = self.graph["nodes"]["mark_direct_dispatch"]
         self.assertEqual(("kernel/sched/ext.c", 1766, 1795), (node["file"], node["line"], node["end_line"]))
 
