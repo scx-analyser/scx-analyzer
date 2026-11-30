@@ -51,6 +51,10 @@ def cmd_dot(argv: list[str]) -> int:
     parser.add_argument("--no-details", action="store_true", help="names and files only, no event/field summary")
     parser.add_argument("-o", "--output", type=Path, help="write DOT here (default stdout); render with dot -Tsvg")
     args = parser.parse_args(argv)
+    if args.depth is not None and args.depth < 0:
+        parser.error("--depth must be >= 0")
+    if args.depth is not None and args.kfunc is None:
+        parser.error("--depth needs a start kfunc (without one the whole graph is drawn)")
     try:
         source = args.callgraph
         if source is None:

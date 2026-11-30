@@ -1,4 +1,6 @@
 /.dist/
 /checker/**/__pycache__/
+/validation/results/
+/validation/**/__pycache__/
 /extractor/build/
 __pycache__/

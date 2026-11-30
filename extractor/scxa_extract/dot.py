@@ -58,7 +58,7 @@ def label(name: str, node: dict, details: bool, cut: int = 0) -> str:
             lines.append("writes: " + shown + (f" (+{len(writes) - 4})" if len(writes) > 4 else ""))
     if cut:
         lines.append(f"... {cut} callee(s) beyond --depth")
-    return "\\n".join(line.replace('"', '\\"') for line in lines)
+    return "\\n".join(line.replace("\\", "\\\\").replace('"', '\\"') for line in lines)
 
 
 def to_dot(graph: dict, root: str | None = None, depth: int | None = None, details: bool = True) -> str:
