@@ -1,5 +1,5 @@
 {
-  "kernel_version": "TBD (see KERNEL_VERSION)",
+  "kernel_version": "v7.1",
   "callgraph": "contracts/fixtures/callgraph.example.json",
   "findings": [
     {
