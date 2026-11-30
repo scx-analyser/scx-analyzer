@@ -177,7 +177,10 @@ entry:
         pinned = extract.pinned_commit()
         manifest = {"kernel_tag": "v7.1", "kernel_commit": pinned or commit}
         self.assertEqual(("v7.1", pinned or commit), extract.graph_version(manifest))
-        self.assertEqual("unpinned", extract.graph_version({"kernel_mismatch": "true", "kernel_commit": pinned or commit})[0])
+        # what build_kernel_ir.sh --allow-kernel-mismatch writes: another commit, no tag
+        other = "1" * 40
+        self.assertEqual(("unpinned", other),
+                         extract.graph_version({"kernel_mismatch": f"true (pinned {commit})", "kernel_commit": other}))
         if pinned:
             with self.assertRaisesRegex(ValueError, "KERNEL_COMMIT pins"):
                 extract.graph_version({"kernel_tag": "v7.1", "kernel_commit": "0" * 40})
