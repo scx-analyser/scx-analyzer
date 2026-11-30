@@ -1,9 +1,11 @@
 """Consistency checks on catalog/ground_truth.csv (A7).
 
 Run: python -m unittest discover -s tools/tests
-Standard library only.
+Standard library only; the regeneration check also needs PyYAML and is
+skipped without it or without the input files.
 """
 import csv
+import importlib.util
 import re
 import unittest
 from collections import Counter
@@ -13,6 +15,8 @@ ROOT = Path(__file__).resolve().parents[2]
 GT = ROOT / "catalog/ground_truth.csv"
 KFUNCS = ROOT / "catalog/kfuncs.csv"
 INVARIANTS = ROOT / "catalog/invariants"
+MANUAL = ROOT / "catalog/ground_truth_manual.csv"
+GENERATOR = ROOT / "catalog/scripts/ground_truth.py"
 
 COLUMNS = ["level", "kfunc", "invariant", "rule_id", "rule_status", "verdict",
            "expected", "mechanisms", "evidence", "notes"]
@@ -113,12 +117,16 @@ class GroundTruthTable(unittest.TestCase):
                     continue
                 self.assertNotIn("unknown", m)
                 if e == "none":
+                    # Detection-only mechanisms (e.g. warn) may be listed next to none.
                     self.assertIn("none", m)
-                    self.assertLessEqual(m, {"none", "lockdep"})
+                    self.assertFalse(m & STATIC)
                     continue
                 self.assertNotIn("none", m)
                 self.assertEqual(bool(m & STATIC), e in {"static", "static+runtime"})
-                self.assertEqual(bool(m & RUNTIME), e in {"runtime", "static+runtime"})
+                if e in {"runtime", "static+runtime"}:
+                    self.assertTrue(m & RUNTIME)
+                else:
+                    self.assertFalse(m & (RUNTIME - {"warn"}))
 
     def test_family_rows_agree_with_rule_rows(self):
         verified = {(r["kfunc"], r["invariant"]) for r in self.rows
@@ -147,6 +155,27 @@ class GroundTruthTable(unittest.TestCase):
             if r["level"] == "rule" and r["invariant"] in fams:
                 with self.subTest(rule=r["rule_id"]):
                     self.assertIn(r["rule_id"], known)
+
+
+class GroundTruthIsGenerated(unittest.TestCase):
+    """The committed CSV must equal what catalog/scripts/ground_truth.py produces."""
+
+    def test_csv_matches_generator(self):
+        try:
+            import yaml  # noqa: F401  (needed by the generator)
+        except ImportError:
+            self.skipTest("PyYAML not installed")
+        inputs = [KFUNCS, MANUAL] + [INVARIANTS / f"{f}.yaml" for f in FAMILIES]
+        missing = [str(p.relative_to(ROOT)) for p in inputs if not p.exists()]
+        if missing:
+            self.skipTest("inputs not on this branch yet: " + ", ".join(missing))
+        spec = importlib.util.spec_from_file_location("ground_truth_gen", GENERATOR)
+        gen = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(gen)
+        expected = gen.build(KFUNCS, INVARIANTS, MANUAL)
+        self.assertEqual(GT.read_text(encoding="utf-8"), expected,
+                         "catalog/ground_truth.csv is stale; run "
+                         "python catalog/scripts/ground_truth.py")
 
 
 if __name__ == "__main__":

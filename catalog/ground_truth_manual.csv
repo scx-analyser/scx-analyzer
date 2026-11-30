@@ -1,0 +1,26 @@
+kind,kfunc,invariant,rule_id,evidence,notes
+gap,scx_bpf_reenqueue_local,I1,,kernel/sched/ext.c:8738;kernel/sched/ext.c:4042;kernel/sched/ext.c:4079;kernel/sched/ext.c:4091,"not in I1.yaml protection rules: reenq_local() unlinks tasks from this rq's local DSQ (dispatch_dequeue 4079) and re-enqueues them (do_enqueue_task 4091) synchronously; the rq lock is held by the ops.cpu_release caller but only asserted by lockdep (8738, 4042)"
+gap,scx_bpf_destroy_dsq,I1,,kernel/sched/ext.c:4659;kernel/sched/ext.c:4677,not in I1.yaml protection rules: destroy_dsq() writes dsq->id = SCX_DSQ_INVALID (4677) with dsq->lock taken (4659)
+gap,scx_bpf_reenqueue_local,I2,,kernel/sched/ext.c:4079;kernel/sched/ext.c:4091;kernel/sched/ext.c:1941-1942,"not in I2.yaml applies_to: reenq_local() changes DSQ membership (dispatch_dequeue 4079) and ops_state NONE->QUEUEING via do_enqueue_task (4091, 1941-1942) on the kfunc's own path"
+gap,scx_bpf_destroy_dsq,I2,,kernel/sched/ext.c:4661-4664,"not in I2.yaml: destroy_dsq() refuses a non-empty DSQ under dsq->lock with scx_error (4661-4664), so no task is left on a dead DSQ"
+gap,scx_bpf_task_set_slice,I2,,kernel/sched/ext.c:8851,"not in I2.yaml: write is gated by scx_task_on_sched(sch, p) (8851); I1.task_slice_vtime.unlocked_writers calls this an I2 ownership fact"
+gap,scx_bpf_task_set_dsq_vtime,I2,,kernel/sched/ext.c:8874,"not in I2.yaml: write is gated by scx_task_on_sched(sch, p) (8874); I1.task_slice_vtime.unlocked_writers calls this an I2 ownership fact"
+gap,scx_bpf_create_dsq,I3,,kernel/sched/ext.c:8772-8777,"not in I3.yaml: node range and SCX_DSQ_FLAG_BUILTIN dsq_id are checked with -EINVAL before the DSQ is inserted into sch->dsq_hash (8798); no scx_error"
+gap,scx_bpf_destroy_dsq,I3,,kernel/sched/ext.c:4655-4657,"not in I3.yaml: unknown dsq_id is silently ignored (find_user_dsq 4655, documented 'Ignored if called on a DSQ which doesn't exist')"
+gap,scx_bpf_pick_idle_cpu_node,I3,,kernel/sched/ext_idle.c:1313;kernel/sched/ext_idle.c:842-866,not in I3.yaml: node argument validated by validate_node() (scx_error + negative return) before an idle CPU is picked and its idle bit cleared
+gap,scx_bpf_pick_any_cpu_node,I3,,kernel/sched/ext_idle.c:1400;kernel/sched/ext_idle.c:842-866,not in I3.yaml: node argument validated by validate_node() (scx_error + negative return) before an idle CPU is picked and its idle bit cleared
+deferred,scx_bpf_dsq_insert,I2,,,"the kfunc only records the request, the state change happens later in the core (finish_dispatch / deferred reenqueue)"
+deferred,scx_bpf_dsq_insert___v2,I2,,,"the kfunc only records the request, the state change happens later in the core (finish_dispatch / deferred reenqueue)"
+deferred,scx_bpf_dsq_insert_vtime,I2,,,"the kfunc only records the request, the state change happens later in the core (finish_dispatch / deferred reenqueue)"
+deferred,__scx_bpf_dsq_insert_vtime,I2,,,"the kfunc only records the request, the state change happens later in the core (finish_dispatch / deferred reenqueue)"
+deferred,scx_bpf_dsq_reenq,I2,,,"the kfunc only records the request, the state change happens later in the core (finish_dispatch / deferred reenqueue)"
+deferred,scx_bpf_reenqueue_local___v2,I2,,,"the kfunc only records the request, the state change happens later in the core (finish_dispatch / deferred reenqueue)"
+unfold,,I2,I2.task_state.transitions,,"task lifecycle rule; no kfunc root reaches scx_set_task_state() at v7.1 (callers 3646-7023 are enable/disable/fork paths), so it is not folded into per-kfunc I2 rows"
+unfold,,I2,I2.task_state.serialization,,"task lifecycle rule; no kfunc root reaches scx_set_task_state() at v7.1 (callers 3646-7023 are enable/disable/fork paths), so it is not folded into per-kfunc I2 rows"
+note,scx_bpf_dsq_insert,I3,I3.dsq_id.vtime_ordering,,"checked later in the core (finish_dispatch / direct_dispatch), not on the kfunc's own path"
+note,scx_bpf_dsq_insert___v2,I3,I3.dsq_id.vtime_ordering,,"checked later in the core (finish_dispatch / direct_dispatch), not on the kfunc's own path"
+note,scx_bpf_dsq_insert_vtime,I3,I3.dsq_id.vtime_ordering,,"checked later in the core (finish_dispatch / direct_dispatch), not on the kfunc's own path"
+note,__scx_bpf_dsq_insert_vtime,I3,I3.dsq_id.vtime_ordering,,"checked later in the core (finish_dispatch / direct_dispatch), not on the kfunc's own path"
+note,,I3,I3.dsq_id.vtime_ordering,,"FIFO/PRIQ mixing checks report with scx_error but the insert still happens (1562-1565, 1588-1590)"
+note,,I3,I3.cpu_arg.kick_cpu,,SCX_KICK_IDLE+PREEMPT/WAIT check (8909-8910) does not dominate the write
+note,,I2,I2.dsq_membership.single_dsq,,double-link check is WARN only (1524-1526)

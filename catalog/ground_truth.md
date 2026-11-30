@@ -25,6 +25,30 @@ commit and paths are relative to the kernel tree.
 and `verifier` are static; `lock`, `scx_error`, `warn`, `guard`, `atomic` are runtime; `lockdep`
 is listed but never counts, because it only runs with `CONFIG_LOCKDEP`.
 
+## Regenerate
+
+The CSV is generated and must not be edited by hand. Regenerate it whenever `kfuncs.csv`,
+`invariants/I1-I3.yaml` or `ground_truth_manual.csv` change (needs PyYAML), from the repo root:
+
+```sh
+python catalog/scripts/ground_truth.py
+# other inputs: --kfuncs PATH --catalog-dir DIR --manual PATH --out PATH|-
+```
+
+`tools/tests/test_ground_truth.py` fails when the committed CSV differs from the generator output
+(skipped while an input is missing or PyYAML is not installed).
+
+Hand-written input lives in `ground_truth_manual.csv` (`kind,kfunc,invariant,rule_id,evidence,notes`):
+
+| `kind` | Effect |
+|---|---|
+| `gap` | adds a `gap` row for (`kfunc`, `invariant`) with `evidence` and `notes` |
+| `deferred` | appends `notes` to an `n/a` family row (effect happens later in the core) |
+| `note` | appends `notes` to the rule rows of `rule_id` (all kfuncs if `kfunc` is empty) |
+| `unfold` | a `*` rule that is listed once but not folded into family rows; `notes` says why |
+
+The generator rejects manual rows that name an unknown kfunc or rule id.
+
 ## Method
 
 1. **Rule rows.** Copied from `catalog/invariants/I1.yaml`, `I2.yaml` and `I3.yaml` (A3-A5): one
@@ -33,12 +57,13 @@ is listed but never counts, because it only runs with `CONFIG_LOCKDEP`.
    `BTF_ID_FLAGS` line from `kfuncs.csv`. A source_verified rule gives `holds`. A draft rule gives
    `unknown`: it is a hypothesis with `expected: none`.
 2. **Family rows.** They aggregate the source_verified rule rows of the pair: union of the
-   mechanisms, then `expected` from the table above. Drafts are not counted, but the notes name
+   mechanisms; `expected` is static if any rule is static, runtime if any rule is runtime
+   (both = static+runtime), else none. Drafts are not counted, but the notes name
    them. For I1 the two `*` rules (`I1.prog_type.gate`, `I1.bpf_spin_lock.no_calls`) are folded in;
    they add only `kfunc_set` / `verifier`. If no rule applies, the row is `not_applicable` / `n/a`.
    If only drafts or a gap apply, the row is `unknown`.
 3. **I2 `*` rules.** `I2.task_state.*` are listed once with `kfunc = *` and not folded into
-   per-kfunc rows: no kfunc root reaches `scx_set_task_state()` at v7.1 (its callers, ext.c
+   per-kfunc rows (`unfold` in the manual file): no kfunc root reaches `scx_set_task_state()` at v7.1 (its callers, ext.c
    3646-7023, are enable, disable and fork paths).
 4. **Deferred effects.** The catalogs bind a rule to a kfunc only when the write is on the
    kfunc's own call path. `scx_bpf_dsq_insert*` only record the request, and `scx_bpf_dsq_reenq` /
@@ -46,8 +71,8 @@ is listed but never counts, because it only runs with `CONFIG_LOCKDEP`.
    with a note. The I3 vtime rule is the exception the catalog makes; its note says the check runs
    later, in the core.
 5. **Gaps.** While checking the sources I found kfuncs whose own path writes family state that
-   no rule covers. They get a `gap` row with what the source shows, `expected: unknown`, and are
-   not invented into rules:
+   no rule covers. They get a `gap` row (from `ground_truth_manual.csv`) with what the source
+   shows, `expected: unknown`, and are not invented into rules:
    * I1: `scx_bpf_reenqueue_local` (`reenq_local()`, rq lock only lockdep-asserted),
      `scx_bpf_destroy_dsq` (`dsq->id` under `dsq->lock`).
    * I2: `scx_bpf_reenqueue_local` (dequeue + `do_enqueue_task`), `scx_bpf_destroy_dsq` (refuses
@@ -85,7 +110,8 @@ precision and recall: they are open questions, not ground truth.
 
 ## Tests
 
-`tools/tests/test_ground_truth.py` (stdlib only) checks the header, that all 59 kfuncs have one
+`tools/tests/test_ground_truth.py` checks the header, that all 59 kfuncs have one
 family row per family, that the values are in the allowed sets, that `expected` agrees with
 `mechanisms`, that family rows agree with rule rows, and, when `catalog/invariants/I*.yaml` are
-present, that every `rule_id` exists in them.
+present, that every `rule_id` exists in them and that the CSV equals the generator output.
+All checks but the last are stdlib only.
