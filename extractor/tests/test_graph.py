@@ -216,6 +216,17 @@ class FieldFollowUpTests(unittest.TestCase):
         writes = self.nodes(sample)["kfunc_a"]["writes"]
         self.assertFalse(any(w in ("task_struct", "task_struct.pid") for w in writes), writes)
 
+    def test_pointer_phi_with_an_unresolved_input_names_no_field(self):
+        sample = SAMPLE.replace("define dso_local void @kfunc_a(ptr noundef %p)",
+                                "define dso_local void @kfunc_a(ptr noundef %p, ptr noundef %q)")
+        sample = sample.replace("  %pid = load i32, ptr %p, align 4, !dbg !26\n",
+                                "  %pid = load i32, ptr %p, align 4, !dbg !26\n"
+                                "  %pq = select i1 true, ptr %p, ptr %q, !dbg !26\n"
+                                "  store i32 3, ptr %pq, align 4, !dbg !26\n")
+        self.assertNotIn("task_struct.pid", self.nodes(sample)["kfunc_a"]["writes"])
+        both = sample.replace("ptr %p, ptr %q, !dbg", "ptr %p, ptr %p, !dbg")
+        self.assertIn("task_struct.pid", self.nodes(both)["kfunc_a"]["writes"])
+
 
 class LimitTests(unittest.TestCase):
     """B4: depth limit, stop-list and boundary files."""

@@ -60,6 +60,7 @@ class Module:
     metadata: dict[int, str]       # id -> raw text after '='
     module_asm: list[str] = field(default_factory=list)
     globals: dict[str, str] = field(default_factory=dict)   # '@name' -> IR value type
+    global_dbg: dict[str, int] = field(default_factory=dict)  # '@name' -> DIGlobalVariableExpression id
 
     def __post_init__(self) -> None:
         self._parsed: dict[int, tuple[str, dict[str, str]] | list[str]] = {}
@@ -151,6 +152,7 @@ def parse_module(path: Path) -> Module:
     metadata: dict[int, str] = {}
     module_asm: list[str] = []
     globals_: dict[str, str] = {}
+    global_dbg: dict[str, int] = {}
     current: Function | None = None
     block = "entry"
     with open(path, encoding="utf-8", errors="replace") as fh:
@@ -194,7 +196,11 @@ def parse_module(path: Path) -> Module:
             elif line.startswith("@"):
                 m = _GLOBAL.match(line)
                 if m:
-                    globals_["@" + _unquote(m.group(1))] = m.group(2).strip()
+                    name = "@" + _unquote(m.group(1))
+                    globals_[name] = m.group(2).strip()
+                    dbg = re.search(r"!dbg !(\d+)", line)
+                    if dbg:
+                        global_dbg[name] = int(dbg.group(1))
             elif line.startswith("module asm "):
                 module_asm.append(line[len("module asm "):].strip().strip('"'))
             elif line.startswith("!"):
@@ -205,7 +211,7 @@ def parse_module(path: Path) -> Module:
                 m = _TYPE.match(line.rstrip("\n"))
                 if m:
                     types[m.group(1)] = m.group(2)
-    return Module(path, functions, declarations, types, metadata, module_asm, globals_)
+    return Module(path, functions, declarations, types, metadata, module_asm, globals_, global_dbg)
 
 
 _BTF_SET = re.compile(r"__BTF_ID__set8__(\w+)")

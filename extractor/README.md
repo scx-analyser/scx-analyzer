@@ -97,8 +97,9 @@ the plain name and the others are keyed `name@file:line`.
 - A pointer is resolved to *(root struct, byte offset)* from struct GEPs (offsets from the IR type layout), byte
   GEPs on a known base, pointer-typed debug values (arguments, locals) and loads of pointer fields
   (`p->scx.dsq`). `container_of()` is followed both as a negative byte offset and as clang's folded form (a GEP of
-  `struct scx_rq` on a DSQ pointer). Pointer `phi`/`select`s resolve when all their resolvable inputs agree (e.g.
-  `idle_cpumask()`: the global mask or a node's), globals of struct type resolve to that struct, and a tracked struct
+  `struct scx_rq` on a DSQ pointer). Pointer `phi`/`select`s resolve only when every input resolves to the same place
+  (e.g. `idle_cpumask()`: the global mask or a node's). Globals resolve through their DWARF type, including loads
+  and array indexing on pointer globals (`scx_idle_node_masks[node]`), and a tracked struct
   embedded in an untracked one is named on its own (`scx_sched_pcpu.dsp_ctx` -> `scx_dsp_ctx.*`). Debug types come
   from `llvm.dbg.value` calls (LLVM 18) or `#dbg_value` records (LLVM 19+).
 - The field is read from DWARF: the members that contain the accessed bytes, down to generic containers
@@ -108,10 +109,10 @@ the plain name and the others are keyed `name@file:line`.
   lock-prefixed RMW) is both.
 - Inlined generic library code (`include/`, `arch/`: `list_add`, `atomic_long_set`, `cpumask_set_cpu`, ...) is
   attributed to the calling function at the call-site line, so its stores are the caller's writes. This also
-  removes those helpers as separate nodes (228 nodes on v7.1, 47 distinct written fields).
+  removes those helpers as separate nodes (228 nodes on v7.1, 46 distinct written fields).
 
 Limits: accesses through pointers whose type cannot be recovered (e.g. a list neighbour loaded from `node.next`,
-or a `phi` whose inputs disagree) are not attributed, and functions that are only `external` have no sets.
+or a `phi` with any unresolved input, such as the `rb_add_cached()` descent loop) are not attributed, and functions that are only `external` have no sets.
 
 ### Ordered events (B6)
 
