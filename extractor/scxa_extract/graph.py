@@ -33,7 +33,7 @@ DEFAULT_STOP = (
     r"debug_lockdep_rcu_enabled|rcu_is_watching|rcu_read_lock_held\w*|__rcu_read_(?:un)?lock|"
     r"rcu_read_(?:un)?lock(?:_sched)?(?:_notrace)?|class_rcu_\w+|rcu_lock_(?:acquire|release)|__rcu_\w+",
     r"__SCT__\w+|__SCK__\w+|__traceiter_\w+|__do_trace_\w+|trace_\w+|perf_\w+|__perf_\w+",
-    r"_?printk\w*|vprintk\w*|__warn_printk|__WARN_printf|dump_stack\w*",
+    r"_?printk\w*|vprintk\w*|__warn_printk|__WARN_printf|dump_stack(?:_lvl)?",   # not dump_stack_trace(), an ext.c function
     r"__asan_\w+|__kasan_\w+|kasan_\w+|__kcsan_\w+|kcsan_\w+|__ubsan_\w+|__sanitizer_\w+|__kmsan_\w+",
     r"__might_sleep|__might_resched|__cant_sleep|__cant_migrate|might_fault",
 )
@@ -68,6 +68,11 @@ class Limits:
     def __post_init__(self) -> None:
         if self.max_depth < 0:
             raise ValueError("max depth must be >= 0")
+        for pattern in self.stop:
+            try:
+                re.compile(pattern)
+            except re.error as exc:
+                raise ValueError(f"invalid --stop regex {pattern!r}: {exc}") from None
         self._stop = re.compile("|".join(f"(?:{p})" for p in self.stop)) if self.stop else None
 
     def stopped(self, name: str) -> bool:
