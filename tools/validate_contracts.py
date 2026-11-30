@@ -21,7 +21,10 @@ Besides JSON-Schema validation, catalog files get checks a schema cannot express
 - obligations: unique ids per rule, access names a struct/fields listed in the rule's
   objects, ordering only on atomic accesses, requires present unless an ordered
   atomic, basis backed by matching evidence, no hypothesis in a source_verified rule,
-  each path's root among the rule's applies_to and its last step a site function.
+  each path's root among the rule's applies_to and its last step a site function;
+- path-scoped predicates (paths[].requires.predicates): evaluated_at in a step or site
+  function of that path, at or before the path's line there; captures in a function of
+  the path; an obligation may omit requires only if every path has its own.
 The catalog's enforcement-mechanism enum must equal the findings schema's.
 """
 import csv
@@ -159,12 +162,49 @@ def iter_lines(rule: dict):
             yield f"{base}.sites", s
         for ev in ob.get("evidence", []):
             yield f"{base}.evidence", ev
-        for path in ob.get("paths", []):
+        for p, path in enumerate(ob.get("paths", [])):
             for s in path.get("entry", []):
                 yield f"{base}.paths.entry", s
+            for pred in path.get("requires", {}).get("predicates", []):
+                if "evaluated_at" in pred:
+                    yield f"{base}.paths[{p}].requires.predicates.evaluated_at", pred["evaluated_at"]
         for pred in ob.get("requires", {}).get("predicates", []):
             if "evaluated_at" in pred:
                 yield f"{base}.requires.predicates.evaluated_at", pred["evaluated_at"]
+
+
+def path_predicate_errors(ob: dict, path: dict, ploc: str) -> list[str]:
+    """Path-scoped predicates are evaluated on that path, before the site.
+
+    evaluated_at must be in one of the path's step functions or a site function, at or
+    before the step / site line there; captures must be taken in a function of the path
+    (entry frame, step or site).
+    """
+    errs = []
+    # (function, file) -> last line on the path in that function
+    reach = {}
+    for st in path["steps"]:
+        key = (st["function"], st["file"])
+        reach[key] = max(reach.get(key, 0), st["line"])
+    for site in ob["sites"]:
+        key = (site["function"], site["file"])
+        reach[key] = max(reach.get(key, 0), site.get("end_line", site["line"]))
+    funcs = {f for f, _ in reach} | {e["function"] for e in path.get("entry", [])}
+    for q, pred in enumerate(path.get("requires", {}).get("predicates", [])):
+        qloc = f"{ploc}.requires.predicates[{q}]"
+        at = pred["evaluated_at"]
+        key = (at["function"], at["file"])
+        if at["function"] not in {f for f, _ in reach}:
+            errs.append(f"{qloc}.evaluated_at: {at['function']!r} is not a step or site function of this path")
+        elif key not in reach:
+            errs.append(f"{qloc}.evaluated_at: {at['function']!r} is not in {at['file']} on this path")
+        elif at["line"] > reach[key]:
+            errs.append(f"{qloc}.evaluated_at: {at['file']}:{at['line']} is after the path's last line "
+                        f"in {at['function']!r} ({reach[key]}), so it does not hold before the site")
+        for c, cap in enumerate(pred.get("captures", [])):
+            if cap["function"] not in funcs:
+                errs.append(f"{qloc}.captures[{c}]: {cap['function']!r} is not a function of this path")
+    return errs
 
 
 def obligation_errors(rule: dict, loc: str) -> list[str]:
@@ -185,8 +225,11 @@ def obligation_errors(rule: dict, loc: str) -> list[str]:
             errs.append(f"{oloc}.access: fields {sorted(missing)} of {acc['struct']!r} are not listed in the rule's objects")
         if "ordering" in acc and acc["op"] != "atomic":
             errs.append(f"{oloc}.access.ordering: only allowed with op 'atomic'")
-        if "requires" not in ob and not (acc["op"] == "atomic" and "ordering" in acc):
-            errs.append(f"{oloc}: requires is mandatory unless the access is an atomic with 'ordering'")
+        paths = ob.get("paths", [])
+        path_scoped = bool(paths) and all("requires" in path for path in paths)
+        if "requires" not in ob and not (acc["op"] == "atomic" and "ordering" in acc) and not path_scoped:
+            errs.append(f"{oloc}: requires is mandatory unless the access is an atomic with 'ordering' "
+                        "or every path has its own requires")
         basis = ob["basis"]
         if basis == "hypothesis" and rule.get("status") == "source_verified":
             errs.append(f"{oloc}.basis: a hypothesis cannot be part of a source_verified rule (use a draft rule)")
@@ -199,6 +242,7 @@ def obligation_errors(rule: dict, loc: str) -> list[str]:
                 errs.append(f"{oloc}.paths[{p}].root: {path['root']!r} is not in the rule's applies_to")
             if path["steps"][-1]["function"] not in {s["function"] for s in ob["sites"]}:
                 errs.append(f"{oloc}.paths[{p}]: last step {path['steps'][-1]['function']!r} is not a site function")
+            errs += path_predicate_errors(ob, path, f"{oloc}.paths[{p}]")
     return errs
 
 

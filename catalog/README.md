@@ -97,6 +97,57 @@ obligations:
 * `paths[].steps[].held` lists the tracked locks held at that line (instances in that
   function's scope); the last step is in a site function.
 
+#### Path-scoped predicates (`paths[].requires`)
+
+Obligation-level `requires` is global: it must hold on every path to the sites, and its
+expressions are in the site function's scope. When each caller of a shared helper does its
+own check, with its own variables or its own `on_failure`, that check belongs to one path.
+Put it in that path's optional `requires.predicates` (same predicate shape, `evaluated_at`
+required): "on this path, these predicates hold before the site". Example: I3
+`migrate_task_cpu` writes `p->thread_info.cpu` in `__set_task_cpu` (sched.h 2318), and each
+of the three callers checks `task_can_run_on_remote_rq()` itself:
+
+```yaml
+- id: migrate_task_cpu
+  access: {struct: task_struct, fields: [thread_info.cpu], op: write, instance: p}
+  sites: [{function: __set_task_cpu, file: kernel/sched/sched.h, line: 2318}]
+  basis: checked
+  evidence: [...]
+  paths:
+    - root: scx_bpf_dsq_move
+      steps:
+        - {function: scx_dsq_move, file: kernel/sched/ext.c, line: 8423, held: [...]}
+        - {function: move_task_between_dsqs, file: kernel/sched/ext.c, line: 2495, held: [...]}
+        - ...
+        - {function: __set_task_cpu, file: kernel/sched/sched.h, line: 2318, held: [...]}
+      requires:
+        predicates:
+          - expr: "task_can_run_on_remote_rq(sch, p, dst_rq, true)"
+            evaluated_at: {function: move_task_between_dsqs, file: kernel/sched/ext.c, line: 2471}
+            on_failure: fallback
+    - root: scx_bpf_dsq_move_to_local___v2
+      steps:
+        - {function: consume_dispatch_q, file: kernel/sched/ext.c, line: 2549, held: [...]}
+        - ...
+      requires:
+        predicates:
+          - expr: "task_can_run_on_remote_rq(sch, p, rq, false)"
+            evaluated_at: {function: consume_dispatch_q, file: kernel/sched/ext.c, line: 2548}
+            on_failure: continue
+    # finish_dispatch -> dispatch_to_local_dsq: guard at 2601, on_failure: fallback
+```
+
+* A path predicate's `expr` and `captures` are in the scope of its `evaluated_at` function,
+  which must be a step or site function of **that** path, at or before the path's line in
+  that function (2471 < 2495, 2548 < 2549). Captures must be taken in a function of the
+  path (entry frame, step or site).
+* Path predicates add to the obligation-level `requires`; they never replace it. An
+  obligation may omit `requires` only if every path has its own (or it is an ordered
+  atomic). `basis` / `evidence` rules are unchanged: they cover the obligation as a whole.
+* `paths` are the inspected paths, not necessarily all of them. On a path not listed, only
+  the obligation-level `requires` applies; if it has none, a consumer reports UNKNOWN.
+* Consumers that ignore `paths[].requires` keep the previous (global) semantics.
+
 Vocabulary is shared with `checker/context.py` (C2): `kfunc_sets` are the BTF set names its
 `KfuncGroup`s map to (`scx_kfunc_ids_enqueue_dispatch` = `ENQUEUE`, ...), `callbacks` are
 `ops.<name>` (accepted by `get_context()`), and lock kinds follow the call-graph / C2
@@ -146,7 +197,9 @@ with `mechanisms` as in the table above; real catalogs match `/KERNEL_VERSION` a
 `/KERNEL_COMMIT` if they carry the pinned tag); in real catalogs every `applies_to` name and
 `paths[].root` is a kfunc in `kfuncs.csv`; role constraints; obligation ids unique per rule,
 accesses listed in `objects`, `ordering` only on atomics, `basis` backed by evidence, no
-`hypothesis` in a `source_verified` rule; and the mechanism enum equals the findings schema's.
+`hypothesis` in a `source_verified` rule; path-scoped predicates evaluated in a step or site
+function of their path, before the path's line there, with captures on the path; and the
+mechanism enum equals the findings schema's.
 Errors are reported as `FAIL <file>: $.json.path: message`. Negative tests:
 `python -m unittest discover -s tools/tests` (run in CI).
 

@@ -367,6 +367,95 @@ class CatalogValidatorTests(unittest.TestCase):
             {"function": "move_local_task_to_local_dsq", "file": "kernel/sched/ext.c", "line": 2266, "held": []}]}])]
         self.assert_ok(doc)
 
+    # path-scoped predicates (paths[].requires)
+
+    def scoped_path(self, **pred_over):
+        pred = {"expr": "task_can_run_on_remote_rq(sch, p, rq, false)", "on_failure": "continue",
+                "evaluated_at": {"function": "consume_dispatch_q", "file": "kernel/sched/ext.c", "line": 2540}}
+        pred.update(pred_over)
+        return {"root": "scx_bpf_dsq_move_to_local",
+                "entry": [{"function": "balance_one", "file": "kernel/sched/ext.c", "line": 2890}],
+                "steps": [{"function": "consume_dispatch_q", "file": "kernel/sched/ext.c", "line": 2543, "held": []},
+                          {"function": "move_local_task_to_local_dsq", "file": "kernel/sched/ext.c", "line": 2266,
+                           "held": []}],
+                "requires": {"predicates": [pred]}}
+
+    def doc_with_paths(self, *paths, **ob_over):
+        doc = catalog()
+        rule0(doc)["obligations"] = [obligation(paths=list(paths), **ob_over)]
+        return doc
+
+    def test_path_predicate_accepted_next_to_obligation_requires(self):
+        self.assert_ok(self.doc_with_paths(self.scoped_path()))
+
+    def test_path_predicate_at_site_function_accepted(self):
+        path = self.scoped_path(evaluated_at={"function": "move_local_task_to_local_dsq",
+                                              "file": "kernel/sched/ext.c", "line": 2260})
+        self.assert_ok(self.doc_with_paths(path))
+
+    def test_obligation_requires_may_be_omitted_if_every_path_has_requires(self):
+        doc = self.doc_with_paths(self.scoped_path(), self.scoped_path())
+        del rule0(doc)["obligations"][0]["requires"]
+        self.assert_ok(doc)
+        del rule0(doc)["obligations"][0]["paths"][1]["requires"]
+        self.assert_fails(doc, "requires is mandatory")
+
+    def test_path_predicate_needs_evaluated_at(self):
+        path = self.scoped_path()
+        del path["requires"]["predicates"][0]["evaluated_at"]
+        self.assert_fails(self.doc_with_paths(path), "'evaluated_at' is a required property")
+
+    def test_path_requires_only_takes_predicates(self):
+        path = self.scoped_path()
+        path["requires"]["locks"] = [{"lock": "rq", "instance": "rq", "state": "held"}]
+        self.assert_fails(self.doc_with_paths(path), "Additional properties are not allowed")
+
+    def test_path_predicate_off_path_function_rejected(self):
+        path = self.scoped_path(evaluated_at={"function": "dispatch_to_local_dsq",
+                                              "file": "kernel/sched/ext.c", "line": 2601})
+        self.assert_fails(self.doc_with_paths(path), "is not a step or site function of this path")
+
+    def test_path_predicate_entry_function_rejected(self):
+        path = self.scoped_path(evaluated_at={"function": "balance_one", "file": "kernel/sched/ext.c", "line": 2880})
+        self.assert_fails(self.doc_with_paths(path), "is not a step or site function of this path")
+
+    def test_path_predicate_wrong_file_rejected(self):
+        path = self.scoped_path(evaluated_at={"function": "consume_dispatch_q", "file": "kernel/sched/core.c",
+                                              "line": 2540})
+        self.assert_fails(self.doc_with_paths(path), "is not in kernel/sched/core.c on this path")
+
+    def test_path_predicate_after_the_step_rejected(self):
+        path = self.scoped_path(evaluated_at={"function": "consume_dispatch_q", "file": "kernel/sched/ext.c",
+                                              "line": 2548})
+        self.assert_fails(self.doc_with_paths(path), "does not hold before the site")
+        path["requires"]["predicates"][0]["evaluated_at"]["line"] = 2543
+        self.assert_ok(self.doc_with_paths(path))
+
+    def test_path_predicate_end_line_before_line_rejected(self):
+        path = self.scoped_path(evaluated_at={"function": "consume_dispatch_q", "file": "kernel/sched/ext.c",
+                                              "line": 2540, "end_line": 2539})
+        self.assert_fails(self.doc_with_paths(path),
+                          "paths[0].requires.predicates.evaluated_at: kernel/sched/ext.c:2540 has end_line < line")
+
+    def test_path_predicate_captures_must_be_on_the_path(self):
+        cap = {"var": "cpu", "expr": "cpu_of(rq)", "function": "balance_one", "file": "kernel/sched/ext.c",
+               "line": 2885}
+        self.assert_ok(self.doc_with_paths(self.scoped_path(captures=[cap])))
+        cap = dict(cap, function="finish_dispatch")
+        self.assert_fails(self.doc_with_paths(self.scoped_path(captures=[cap])),
+                          "'finish_dispatch' is not a function of this path")
+
+    def test_path_predicates_are_per_path(self):
+        # Each path is checked against its own functions only.
+        other = {"root": "scx_bpf_dsq_move_to_local",
+                 "steps": [{"function": "finish_dispatch", "file": "kernel/sched/ext.c", "line": 2744, "held": []},
+                           {"function": "move_local_task_to_local_dsq", "file": "kernel/sched/ext.c", "line": 2266,
+                            "held": []}],
+                 "requires": {"predicates": [{"expr": "x", "on_failure": "fallback", "evaluated_at": {
+                     "function": "consume_dispatch_q", "file": "kernel/sched/ext.c", "line": 2540}}]}}
+        self.assert_fails(self.doc_with_paths(self.scoped_path(), other),
+                          "paths[1].requires.predicates[0].evaluated_at: 'consume_dispatch_q' is not a step")
+
     def test_cross_contract_reports_missing_findings_enum(self):
         saved = vc.SCHEMAS["findings"]
         try:
