@@ -1,2 +1,4 @@
 /.dist/
 /checker/**/__pycache__/
+/validation/results/
+/validation/**/__pycache__/

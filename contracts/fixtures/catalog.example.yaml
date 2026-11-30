@@ -5,14 +5,11 @@
 # kernel/sched/ext.c at that commit. Real entries live in catalog/invariants/*.yaml
 # (tasks A3-A5); this file documents the contract by example.
 #
-# kernel_version: the facts below are from v7.1 (= KERNEL_VERSION, kernel_commit), but
-# this illustrative fixture must carry the call-graph fixture's kernel_version, because
-# the checker tests run it against that fixture and the runner rejects a mismatch
-# (tools/validate_contracts.py enforces the pairing). Real catalog files
-# (catalog/invariants/*.yaml) carry "v7.1". When Epic B moves
-# contracts/fixtures/callgraph.example.json to "v7.1", change this value (and the
-# findings fixture) in the same PR.
-kernel_version: "TBD (see KERNEL_VERSION)"
+# kernel_version: the facts below are from v7.1 (= KERNEL_VERSION, kernel_commit). This
+# illustrative fixture must carry the call-graph fixture's kernel_version, because the
+# checker tests run it against that fixture and the runner rejects a mismatch
+# (tools/validate_contracts.py enforces the pairing); both are "v7.1".
+kernel_version: "v7.1"
 kernel_commit: 8cd9520d35a6c38db6567e97dd93b1f11f185dc6
 illustrative: true
 invariants:
