@@ -12,7 +12,7 @@
     "generator": {"type": "string", "description": "Tool + version that produced the graph, or 'hand-written' for fixtures"},
     "illustrative": {"type": "boolean", "description": "true for hand-written fixtures. Their facts are taken from the source by hand and are not an extraction result: consumers must not treat them as verified kernel facts."},
     "roots": {"type": "array", "items": {"type": "string"}, "description": "kfunc names the traversal started from; each must be a key of nodes"},
-    "nodes": {"type": "object", "additionalProperties": {"$ref": "#/$defs/node"}, "description": "Keyed by function name"}
+    "nodes": {"type": "object", "additionalProperties": {"$ref": "#/$defs/node"}, "description": "Keyed by function name (the C identifier). If two different functions share a name (e.g. static functions in different files), the sched_ext definition (kernel/sched/ext*.c) keeps the plain name and the others are keyed name@file:line."}
   },
   "$defs": {
     "fieldref": {

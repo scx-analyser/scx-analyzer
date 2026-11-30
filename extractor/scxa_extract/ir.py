@@ -14,6 +14,7 @@ _DEFINE = re.compile(r'^define\b.*?@("(?:[^"\\]|\\.)*"|[\w.$]+)\(')
 _DECLARE = re.compile(r'^declare\b.*?@("(?:[^"\\]|\\.)*"|[\w.$]+)\(')
 _FUNC_DBG = re.compile(r'!dbg !(\d+)\s*\{\s*$')
 _TYPE = re.compile(r'^(%[\w.$"]+) = type (.*)$')
+_GLOBAL = re.compile(r'^@("(?:[^"\\]|\\.)*"|[\w.$]+) = (?:[a-z_]+ )*?(?:global|constant) (%[\w.$"]+|[^,]+?)(?:,| zeroinitializer| undef| null|$)')
 _META = re.compile(r'^!(\d+) = (?:distinct )?(.*)$')
 _INST_DBG = re.compile(r', !dbg !(\d+)')
 _RESULT = re.compile(r'^\s*(%[\w.$]+|%"[^"]*") = ')
@@ -58,6 +59,7 @@ class Module:
     types: dict[str, str]          # '%struct.task_struct' -> body text
     metadata: dict[int, str]       # id -> raw text after '='
     module_asm: list[str] = field(default_factory=list)
+    globals: dict[str, str] = field(default_factory=dict)   # '@name' -> IR value type
 
     def __post_init__(self) -> None:
         self._parsed: dict[int, tuple[str, dict[str, str]] | list[str]] = {}
@@ -148,6 +150,7 @@ def parse_module(path: Path) -> Module:
     types: dict[str, str] = {}
     metadata: dict[int, str] = {}
     module_asm: list[str] = []
+    globals_: dict[str, str] = {}
     current: Function | None = None
     block = "entry"
     with open(path, encoding="utf-8", errors="replace") as fh:
@@ -188,6 +191,10 @@ def parse_module(path: Path) -> Module:
                 m = _DECLARE.match(line)
                 if m:
                     declarations.add(_unquote(m.group(1)))
+            elif line.startswith("@"):
+                m = _GLOBAL.match(line)
+                if m:
+                    globals_["@" + _unquote(m.group(1))] = m.group(2).strip()
             elif line.startswith("module asm "):
                 module_asm.append(line[len("module asm "):].strip().strip('"'))
             elif line.startswith("!"):
@@ -198,7 +205,7 @@ def parse_module(path: Path) -> Module:
                 m = _TYPE.match(line.rstrip("\n"))
                 if m:
                     types[m.group(1)] = m.group(2)
-    return Module(path, functions, declarations, types, metadata, module_asm)
+    return Module(path, functions, declarations, types, metadata, module_asm, globals_)
 
 
 _BTF_SET = re.compile(r"__BTF_ID__set8__(\w+)")

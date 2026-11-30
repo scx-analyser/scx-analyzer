@@ -39,8 +39,10 @@ Output in `extractor/build/` (git-ignored):
 
 The IR is built at the kernel's normal `-O2`, so small static helpers (for example `mark_direct_dispatch`) are
 inlined. Their call sites survive as `inlinedAt` debug locations, which the extractor uses to rebuild the calls.
-`extractor/kernel.config` mirrors Epic D's `validation/vm/config` (sched_ext, BTF, lockdep) plus
-`CONFIG_SCHED_CORE`, so the call graph and the test VM describe the same options.
+`extractor/kernel.config` has the same sched_ext/BTF/lockdep fragment as Epic D's `validation/vm/config`,
+plus `CONFIG_SCHED_CORE`. The base configs differ (`defconfig` here, virtme-ng's minimal config in D), so options
+outside the fragment, such as the preemption model, can differ between the analysed kernel and the test VM.
+With `--allow-kernel-mismatch` the manifest says `kernel_mismatch: true` instead of a `kernel_tag`.
 
 ## Extracting the call graph (B3)
 
@@ -74,30 +76,42 @@ python3 -m extractor --roots catalog/kfuncs.csv --kernel ~/linux
 | `--expand GLOB` | `kernel/sched/ext*.c`, `kernel/sched/ext*.h`, `kernel/sched/sched.h`, `include/linux/sched/ext.h` | functions defined elsewhere (e.g. `kernel/sched/core.c`, generic headers) are `boundary` nodes: file and line recorded, callees not followed. Repeat to add files, e.g. `--expand kernel/sched/core.c` |
 | `--stop REGEX` | lockdep bookkeeping (`lock_acquire`, `lockdep_*` except asserts), RCU read-side bookkeeping, tracepoints (`__SCT__*`, `trace_*`), printk, sanitizers, `__might_sleep` | calls to these are left out entirely (no node, no edge): they do not touch the tracked scheduler state. `--no-default-stop` keeps them |
 
+A `boundary` node (like an `external` one) has no `reads`, `writes` or `events`: consumers must read a call to it
+as *effect unknown*, not *no effect*. For example, `move_remote_task_to_local_dsq` writes `task_struct.cpu` through
+`set_task_cpu()` in `core.c`, which is a boundary unless `--expand kernel/sched/core.c` is given.
+
 Roots are always expanded. With the defaults, v7.1 gives 267 nodes (59 kfuncs, 96 internal, 83 boundary,
 29 external, maximum depth 5); `--expand kernel/sched/core.c` gives 291.
 
 The kernel tree is inferred from the IR's debug info (pass `--kernel` if it moved); it is needed for `end_line`.
+`kernel_version`/`kernel_commit` come from `ir-manifest.txt`: the built tag (so the graph says `v7.1` even while
+`KERNEL_VERSION` is TBD), `unpinned` for a tree built with `--allow-kernel-mismatch`, and an error if the built
+commit differs from `KERNEL_COMMIT`. If two different functions share a name, the `kernel/sched/ext*.c` one keeps
+the plain name and the others are keyed `name@file:line`.
 
 ### Field reads and writes (B5)
 
 `reads`/`writes` list the fields of the tracked structs (`task_struct`, `sched_ext_entity` as `task_struct.scx`,
-`rq`, `scx_rq` as `rq.scx`, `scx_dispatch_q`) that a function loads or stores:
+`rq`, `scx_rq` as `rq.scx`, `scx_dispatch_q`, `scx_dsp_ctx`, `scx_idle_cpus`) that a function loads or stores:
 
 - A pointer is resolved to *(root struct, byte offset)* from struct GEPs (offsets from the IR type layout), byte
   GEPs on a known base, pointer-typed debug values (arguments, locals) and loads of pointer fields
   (`p->scx.dsq`). `container_of()` is followed both as a negative byte offset and as clang's folded form (a GEP of
-  `struct scx_rq` on a DSQ pointer).
+  `struct scx_rq` on a DSQ pointer). Pointer `phi`/`select`s resolve when all their resolvable inputs agree (e.g.
+  `idle_cpumask()`: the global mask or a node's), globals of struct type resolve to that struct, and a tracked struct
+  embedded in an untracked one is named on its own (`scx_sched_pcpu.dsp_ctx` -> `scx_dsp_ctx.*`). Debug types come
+  from `llvm.dbg.value` calls (LLVM 18) or `#dbg_value` records (LLVM 19+).
 - The field is read from DWARF: the members that contain the accessed bytes, down to generic containers
-  (`list_head`, `rb_node`, `atomic*_t`, `raw_spinlock_t`, `cpumask`, ...). Bitfield storage is not attributed.
+  (`list_head`, `rb_node`, `atomic*_t`, `raw_spinlock_t`, `cpumask`, ...), and into trailing flexible arrays
+  (`scx_dsp_ctx.buf[]`). Bitfield storage and accesses spanning several members name no field.
 - Loads are reads, stores (incl. `WRITE_ONCE`) are writes, and x86 memory-operand inline asm (`set_bit`,
   lock-prefixed RMW) is both.
 - Inlined generic library code (`include/`, `arch/`: `list_add`, `atomic_long_set`, `cpumask_set_cpu`, ...) is
   attributed to the calling function at the call-site line, so its stores are the caller's writes. This also
-  removes those helpers as separate nodes (228 nodes on v7.1, 40 distinct written fields).
+  removes those helpers as separate nodes (228 nodes on v7.1, 47 distinct written fields).
 
 Limits: accesses through pointers whose type cannot be recovered (e.g. a list neighbour loaded from `node.next`,
-or a pointer chosen by a `phi`) are not attributed, and functions that are only `external` have no sets.
+or a `phi` whose inputs disagree) are not attributed, and functions that are only `external` have no sets.
 
 ### Ordered events (B6)
 
