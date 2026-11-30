@@ -67,7 +67,9 @@ makes it an `rq` unlock. Writes and atomics also carry `expr`, the object writte
 an `op` read from the source (`or` for `|=`, `andnot`, `inc`, `dec`, `list_add`, ...). Calls to the out-of-line
 `rb_erase()`/`rb_insert_color()` count as writes of the node and root they are given. Guards combine the IR and the source. A conditional branch on a line `if (cond)` is a guard
 when its branch ends in `return` (`error` if it also calls `scx_error`/WARN), `goto`/`break`/`continue`, or a
-single assignment without `else` (`fallback`). Because a branch often sits in inlined callee code
+single assignment without `else` (`fallback`). A `goto` to a later label that is followed only by straight-line
+cleanup up to the end of the function (`goto out;` before `out: local_irq_restore(flags); }`) is a `return` (23 of
+the guards on v7.1); any other `goto`, such as `goto retry;`, is `continue`. Because a branch often sits in inlined callee code
 (`if (!ops_cpu_valid(...)) return;`), the enclosing call-site lines are checked too. Stores the optimizer merged
 into a line-0 location are placed on the source lines that assign the field, matched by its path below the
 root struct (`->scx.flags`, not any `->flags`).
@@ -121,8 +123,9 @@ known facts are present: the dsq lock in `consume_dispatch_q`, the `dsq`/`rq` as
   events), and loops are not represented. Consumers must not assume an event happens on every path.
 - **Aliasing.** Accesses through pointers whose type is lost (list neighbours, `phi`/`select` of pointers,
   pointers returned by out-of-line calls) are not attributed to a field. Bitfield storage is not attributed.
-- **Guards from source text.** The guard `action` is read from the source of the `if`. A `goto` is reported as
-  `continue` even when the label leads to a return, and conditions computed by `switch` are not guards.
+- **Guards from source text.** The guard `action` is read from the source of the `if` and, for a `goto`, of the
+  code after its label. A label followed by more control flow is reported as `continue` even if every path then
+  returns, and conditions computed by `switch` are not guards.
 - **Merged copies.** All inline expansions of a helper share one node, so a helper specialised differently in two
   callers shows the union of its events.
 - **Scope.** Only `build_policy.c` (sched_ext, idle) and `core.c` are compiled to IR. Calls into the rest of the
