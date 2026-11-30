@@ -102,5 +102,37 @@ class I2TaskStateEdges(unittest.TestCase):
         self.assertIn(("SCX_TASK_ENABLED", "SCX_TASK_NONE"), edges)
 
 
+
+class I2StoreSites(unittest.TestCase):
+    def test_ownership_recheck_cites_stores_not_calls(self):
+        move = obligation("I2.dsq_move.ownership_recheck", "move")
+        relink = obligation("I2.dsq_move.ownership_recheck", "move_relink")
+        self.assertEqual(site_functions(move), {"task_unlink_from_dsq", "dispatch_dequeue_locked"})
+        self.assertEqual(site_functions(relink), {"move_local_task_to_local_dsq"})
+        for ob in (move, relink):
+            for path in ob["paths"]:
+                self.assertIn("move_task_between_dsqs", [s["function"] for s in path["steps"]])
+
+    def test_nr_cited_at_write_once(self):
+        ob = obligation("I2.dsq_membership.single_dsq", "nr_with_list")
+        lines = {(s["function"], s["line"]) for s in ob["sites"]}
+        self.assertIn(("dsq_inc_nr", 1370), lines)
+        self.assertIn(("dsq_dec_nr", 1408), lines)
+        ends = {p["steps"][-1]["function"] for p in ob["paths"]}
+        self.assertEqual(ends, {"dsq_inc_nr", "dsq_dec_nr"})
+
+    def test_exit_release_has_both_direct_dispatch_stores(self):
+        ob = obligation("I2.ops_state.transitions", "exit_release")
+        lines = {s["line"] for s in ob["sites"] if s["function"] == "direct_dispatch"}
+        self.assertEqual(lines, {1849, 1854})
+
+
+class I2WarnOnlyEnforcement(unittest.TestCase):
+    def test_task_state_is_not_runtime(self):
+        enf = rules()["I2.task_state.transitions"]["enforcement"]
+        self.assertEqual(enf["expected"], "none")
+        self.assertEqual(sorted(enf["mechanisms"]), ["none", "warn"])
+
+
 if __name__ == "__main__":
     unittest.main()

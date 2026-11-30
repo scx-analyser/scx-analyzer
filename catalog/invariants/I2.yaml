@@ -15,7 +15,8 @@
 # - Rule-level requires.transitions lists the legal edges of the state field;
 #   unlisted edges are violations. QSEQ bits of ops_state are not part of the
 #   state constant; the QSEQ check is an obligation predicate.
-# - enforcement.expected counts only production checks; lockdep never counts.
+# - enforcement.expected counts only production checks that stop the access;
+#   lockdep and WARN-only checks never count.
 # - Worked example (as in I1): scx_bpf_dsq_move_to_local___v2 ->
 #   flush_dispatch_buf -> finish_dispatch -> dispatch_to_local_dsq, and
 #   -> consume_dispatch_q -> consume_remote_task -> unlink_dsq_and_lock_src_rq.
@@ -105,8 +106,10 @@ invariants:
           - id: nr_with_list
             access: {struct: scx_dispatch_q, fields: [list, priq, nr], op: write, instance: dsq}
             sites:
-              - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1568, end_line: 1613}
-              - {function: task_unlink_from_dsq, file: kernel/sched/ext.c, line: 1652, end_line: 1658, note: "rb_erase / list_del_init then dsq_dec_nr 1658 (nr 1408)"}
+              - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1568, end_line: 1605, note: "rb_add 1568, list_add* 1579-1603 (priq / list)"}
+              - {function: dsq_inc_nr, file: kernel/sched/ext.c, line: 1370, note: "WRITE_ONCE(dsq->nr, dsq->nr + 1), called from dispatch_enqueue 1613"}
+              - {function: task_unlink_from_dsq, file: kernel/sched/ext.c, line: 1652, end_line: 1657, note: "rb_erase 1652, list_del_init 1657"}
+              - {function: dsq_dec_nr, file: kernel/sched/ext.c, line: 1408, note: "WRITE_ONCE(dsq->nr, dsq->nr - 1), called from task_unlink_from_dsq 1658"}
             when: "dsq->id != SCX_DSQ_LOCAL"
             requires:
               locks:
@@ -116,6 +119,20 @@ invariants:
               - {kind: acquired_on_path, file: kernel/sched/ext.c, line: 1528, end_line: 1530, symbol: dispatch_enqueue}
               - {kind: lockdep_assert, file: kernel/sched/ext.c, line: 1729, symbol: dispatch_dequeue_locked}
               - {kind: lockdep_assert, file: kernel/sched/ext.c, line: 2412, symbol: unlink_dsq_and_lock_src_rq}
+            paths:
+              - root: scx_bpf_dsq_move
+                steps:
+                  - {function: scx_bpf_dsq_move, file: kernel/sched/ext.c, line: 8626, call: "scx_dsq_move((struct bpf_iter_scx_dsq_kern *)it__iter, p, dsq_id, enq_flags)", held: []}
+                  - {function: scx_dsq_move, file: kernel/sched/ext.c, line: 8423, call: "move_task_between_dsqs(sch, p, enq_flags, src_dsq, dst_dsq)", held: [{lock: rq, instance: src_rq}, {lock: dsq, instance: src_dsq}]}
+                  - {function: move_task_between_dsqs, file: kernel/sched/ext.c, line: 2506, call: "dispatch_enqueue(sch, dst_rq, dst_dsq, p, enq_flags)", held: [{lock: rq, instance: dst_rq}], note: "non-local destination; src_dsq->lock dropped at 2504"}
+                  - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1613, call: "dsq_inc_nr(dsq, p, enq_flags)", held: [{lock: rq, instance: rq}, {lock: dsq, instance: dsq}], note: "dsq->lock taken at 1529"}
+                  - {function: dsq_inc_nr, file: kernel/sched/ext.c, line: 1370, held: [{lock: dsq, instance: dsq}]}
+              - root: scx_bpf_dsq_move_to_local___v2
+                steps:
+                  - {function: scx_bpf_dsq_move_to_local___v2, file: kernel/sched/ext.c, line: 8538, call: "consume_dispatch_q(sch, dspc->rq, dsq, enq_flags)", held: [{lock: rq, instance: dspc->rq}]}
+                  - {function: consume_dispatch_q, file: kernel/sched/ext.c, line: 2542, call: "task_unlink_from_dsq(p, dsq)", held: [{lock: rq, instance: rq}, {lock: dsq, instance: dsq}], note: "dsq->lock taken at 2525"}
+                  - {function: task_unlink_from_dsq, file: kernel/sched/ext.c, line: 1658, call: "dsq_dec_nr(dsq, p)", held: [{lock: rq, instance: task_rq(p)}, {lock: dsq, instance: dsq}]}
+                  - {function: dsq_dec_nr, file: kernel/sched/ext.c, line: 1408, held: [{lock: dsq, instance: dsq}]}
             note: "List/priq membership and nr are updated in the same critical section, so a lock holder always sees nr == number of linked tasks. Unlocked readers (scx_bpf_dsq_nr_queued, list_empty peek in consume_dispatch_q 2522) may see a transient value."
           - id: unlink_clears_dsq
             access: {struct: task_struct, fields: [scx.dsq], op: write, instance: p}
@@ -240,6 +257,7 @@ invariants:
             sites:
               - {function: do_enqueue_task, file: kernel/sched/ext.c, line: 1964}
               - {function: direct_dispatch, file: kernel/sched/ext.c, line: 1849}
+              - {function: direct_dispatch, file: kernel/sched/ext.c, line: 1854, note: "invalid-state branch: WARN_ONCE (1852-1853), then forced to NONE with release"}
               - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1643}
               - {function: dispatch_to_local_dsq, file: kernel/sched/ext.c, line: 2622}
             basis: documented
@@ -456,12 +474,12 @@ invariants:
           - id: move
             access: {struct: task_struct, fields: [scx.dsq, scx.dsq_list.node], op: write, instance: p}
             sites:
-              - {function: move_task_between_dsqs, file: kernel/sched/ext.c, line: 2489, end_line: 2491, note: "same rq: task_unlink_from_dsq + move_local_task_to_local_dsq, src_dsq->lock still held"}
-              - {function: move_task_between_dsqs, file: kernel/sched/ext.c, line: 2503, note: "non-local destination: dispatch_dequeue_locked, src_dsq->lock still held"}
+              - {function: task_unlink_from_dsq, file: kernel/sched/ext.c, line: 1657, note: "list_del_init(&p->scx.dsq_list.node); called from move_task_between_dsqs 2489 and dispatch_dequeue_locked 1731"}
+              - {function: dispatch_dequeue_locked, file: kernel/sched/ext.c, line: 1732, note: "p->scx.dsq = NULL; called from move_task_between_dsqs 2503"}
             requires:
               locks:
-                - {lock: rq, instance: src_rq, state: held}
-                - {lock: dsq, instance: src_dsq, state: held}
+                - {lock: rq, instance: task_rq(p), state: held}
+                - {lock: dsq, instance: dsq, state: held}
               predicates:
                 - expr: "!nldsq_cursor_lost_task(&kit->cursor, src_rq, src_dsq, p)"
                   evaluated_at: {function: scx_dsq_move, file: kernel/sched/ext.c, line: 8404}
@@ -484,7 +502,42 @@ invariants:
                 steps:
                   - {function: scx_bpf_dsq_move, file: kernel/sched/ext.c, line: 8626, call: "scx_dsq_move((struct bpf_iter_scx_dsq_kern *)it__iter, p, dsq_id, enq_flags)", held: []}
                   - {function: scx_dsq_move, file: kernel/sched/ext.c, line: 8423, call: "move_task_between_dsqs(sch, p, enq_flags, src_dsq, dst_dsq)", held: [{lock: rq, instance: src_rq}, {lock: dsq, instance: src_dsq}], note: "locks taken 8391-8401, ownership re-checked 8404"}
-                  - {function: move_task_between_dsqs, file: kernel/sched/ext.c, line: 2489, held: [{lock: rq, instance: src_rq}, {lock: dsq, instance: src_dsq}], note: "src_rq = task_rq(p) (2463), both asserted at 2466-2467"}
+                  - {function: move_task_between_dsqs, file: kernel/sched/ext.c, line: 2489, call: "task_unlink_from_dsq(p, src_dsq)", held: [{lock: rq, instance: src_rq}, {lock: dsq, instance: src_dsq}], note: "same-rq local destination; src_rq = task_rq(p) (2463), both asserted at 2466-2467"}
+                  - {function: task_unlink_from_dsq, file: kernel/sched/ext.c, line: 1657, held: [{lock: rq, instance: task_rq(p)}, {lock: dsq, instance: dsq}]}
+              - root: scx_bpf_dsq_move
+                steps:
+                  - {function: scx_bpf_dsq_move, file: kernel/sched/ext.c, line: 8626, call: "scx_dsq_move((struct bpf_iter_scx_dsq_kern *)it__iter, p, dsq_id, enq_flags)", held: []}
+                  - {function: scx_dsq_move, file: kernel/sched/ext.c, line: 8423, call: "move_task_between_dsqs(sch, p, enq_flags, src_dsq, dst_dsq)", held: [{lock: rq, instance: src_rq}, {lock: dsq, instance: src_dsq}]}
+                  - {function: move_task_between_dsqs, file: kernel/sched/ext.c, line: 2503, call: "dispatch_dequeue_locked(p, src_dsq)", held: [{lock: rq, instance: src_rq}, {lock: dsq, instance: src_dsq}], note: "non-local destination"}
+                  - {function: dispatch_dequeue_locked, file: kernel/sched/ext.c, line: 1732, held: [{lock: rq, instance: task_rq(p)}, {lock: dsq, instance: dsq}], note: "asserted at 1728-1729; task_unlink_from_dsq (1731) before"}
+            note: "Applies on the paths through move_task_between_dsqs(); the same helpers reached from other callers (consume_dispatch_q, dispatch_dequeue) are covered by I2.dsq_membership.single_dsq. The ownership predicates are evaluated in scx_dsq_move before the call."
+          - id: move_relink
+            access: {struct: task_struct, fields: [scx.dsq, scx.dsq_list.node], op: write, instance: p}
+            sites:
+              - {function: move_local_task_to_local_dsq, file: kernel/sched/ext.c, line: 2262, end_line: 2264, note: "list_add / list_add_tail of dsq_list.node"}
+              - {function: move_local_task_to_local_dsq, file: kernel/sched/ext.c, line: 2267, note: "p->scx.dsq = dst_dsq"}
+            requires:
+              locks:
+                - {lock: rq, instance: dst_rq, state: held}
+                - {lock: dsq, instance: src_dsq, state: held}
+              predicates:
+                - expr: "!nldsq_cursor_lost_task(&kit->cursor, src_rq, src_dsq, p)"
+                  evaluated_at: {function: scx_dsq_move, file: kernel/sched/ext.c, line: 8404}
+                  checked_by: [nldsq_cursor_lost_task]
+                  on_failure: return
+                  note: "unlock src_dsq, goto out (8405-8406)"
+            basis: checked
+            evidence:
+              - {kind: runtime_check, file: kernel/sched/ext.c, line: 8404, end_line: 8406, symbol: scx_dsq_move}
+              - {kind: lockdep_assert, file: kernel/sched/ext.c, line: 2256, end_line: 2257, symbol: move_local_task_to_local_dsq}
+            paths:
+              - root: scx_bpf_dsq_move
+                steps:
+                  - {function: scx_bpf_dsq_move, file: kernel/sched/ext.c, line: 8626, call: "scx_dsq_move((struct bpf_iter_scx_dsq_kern *)it__iter, p, dsq_id, enq_flags)", held: []}
+                  - {function: scx_dsq_move, file: kernel/sched/ext.c, line: 8423, call: "move_task_between_dsqs(sch, p, enq_flags, src_dsq, dst_dsq)", held: [{lock: rq, instance: src_rq}, {lock: dsq, instance: src_dsq}]}
+                  - {function: move_task_between_dsqs, file: kernel/sched/ext.c, line: 2490, call: "move_local_task_to_local_dsq(sch, p, enq_flags, src_dsq, dst_rq)", held: [{lock: rq, instance: src_rq}, {lock: dsq, instance: src_dsq}], note: "same rq (dst_rq == src_rq), after task_unlink_from_dsq at 2489"}
+                  - {function: move_local_task_to_local_dsq, file: kernel/sched/ext.c, line: 2267, held: [{lock: rq, instance: dst_rq}, {lock: dsq, instance: src_dsq}]}
+            note: "Same-rq relink on the move path, still under src_dsq->lock. The consume_dispatch_q path to the same sites is I2.dsq_membership.single_dsq/relink_local."
         applies_to: [scx_bpf_dsq_move, scx_bpf_dsq_move_vtime]
         enforcement:
           expected: runtime
@@ -497,7 +550,7 @@ invariants:
           - {file: kernel/sched/ext.c, line: 673, end_line: 694, symbol: nldsq_cursor_lost_task}
           - {file: kernel/sched/ext.c, line: 8344, end_line: 8438, symbol: scx_dsq_move}
           - {file: kernel/sched/ext.c, line: 2442, end_line: 2508, symbol: move_task_between_dsqs}
-        notes: "Sites are the unlinks done with both source locks held. The relinks at 2495 (remote local DSQ) and 2506 (non-local DSQ) run after src_dsq->lock is dropped and are covered by the destination-lock rules in I1. In the remote branch (2493-2496) src_dsq is unlocked before deactivate_task() unlinks p; a concurrent consumer can claim p via holding_cpu in that window and then loses to dispatch_dequeue (1702-1713). Correct by the holding_cpu protocol, worth a stress test."
+        notes: "Sites are the stores inside the helpers move_task_between_dsqs() calls with both source locks held (unlink 1657 / 1732, same-rq relink 2262-2267). The relinks at 2495 (remote local DSQ) and 2506 (non-local DSQ) run after src_dsq->lock is dropped and are covered by the destination-lock rules in I1. In the remote branch (2493-2496) src_dsq is unlocked before deactivate_task() unlinks p; a concurrent consumer can claim p via holding_cpu in that window and then loses to dispatch_dequeue (1702-1713). Correct by the holding_cpu protocol, worth a stress test."
 
       - id: I2.task_state.transitions
         title: "The lifecycle state in p->scx.flags changes only through scx_set_task_state() along the edges it accepts"
@@ -548,8 +601,8 @@ invariants:
               - {kind: kernel_comment, file: include/linux/sched/ext.h, line: 105, end_line: 114, note: "state meanings"}
         applies_to: ["*"]
         enforcement:
-          expected: runtime
-          mechanisms: [warn]
+          expected: none
+          mechanisms: [none, warn]
           sites:
             - {file: kernel/sched/ext.c, line: 752, end_line: 753, symbol: scx_set_task_state, note: "detective only"}
             - {file: kernel/sched/ext.c, line: 3654, symbol: scx_disable_task}
