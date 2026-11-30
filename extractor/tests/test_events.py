@@ -9,7 +9,7 @@ import jsonschema
 
 from extractor.scxa_extract import extract
 from extractor.scxa_extract.debuginfo import Source
-from extractor.scxa_extract.events import atomic_op, guard_at, write_lines
+from extractor.scxa_extract.events import PRIMITIVE_FRAME, access_expr, atomic_op, guard_at, write_lines, write_op
 from extractor.scxa_extract.graph import Limits, Program
 from extractor.scxa_extract.ir import parse_module
 
@@ -126,7 +126,7 @@ class EventTests(unittest.TestCase):
             {"kind": "lock", "lock": "dsq", "expr": "&dsq->lock", "line": 14},
             {"kind": "assert_held", "lock": "dsq", "expr": "&dsq->lock", "line": 15},
             {"kind": "warn", "msg": "p->pid", "line": 16},
-            {"kind": "write", "field": "task_struct.pid", "op": "set", "line": 17},
+            {"kind": "write", "field": "task_struct.pid", "op": "set", "expr": "p", "line": 17},
             {"kind": "error", "msg": "bad thing %d", "line": 18},
             {"kind": "unlock", "lock": "dsq", "expr": "&dsq->lock", "line": 19},
             {"kind": "assert_not_held", "lock": "dsq", "expr": "&dsq->lock", "line": 20},
@@ -173,8 +173,40 @@ class HelperTests(unittest.TestCase):
         for name, op in (("atomic_long_set_release", "set_release"), ("atomic_long_try_cmpxchg", "cmpxchg"),
                          ("atomic_long_read_acquire", "read_acquire"), ("atomic_long_read", "read"),
                          ("cpumask_set_cpu", "set_bit"), ("cpumask_test_and_clear_cpu", "test_and_clear_bit"),
-                         ("atomic_long_set", "set"), ("atomic_inc", "inc")):
+                         ("atomic_long_set", "set"), ("atomic_inc", "inc"), ("atomic_long_andnot", "andnot"),
+                         ("atomic_long_and", "and")):
             self.assertEqual(op, atomic_op(name), name)
+
+    def test_primitive_frames_are_lock_wrappers_only(self):
+        for name in ("raw_spin_rq_unlock", "raw_spin_rq_lock_irqsave", "raw_spin_rq_trylock", "rq_lock_irqsave",
+                     "task_rq_unlock", "rq_unpin_lock", "rq_repin_lock", "double_rq_lock", "double_lock_balance",
+                     "_double_lock_balance", "lockdep_assert_rq_held", "__rq_lockp", "class_rq_lock_irqsave_constructor"):
+            self.assertTrue(PRIMITIVE_FRAME.fullmatch(name), name)
+        for name in ("rq_clock", "rq_clock_task", "rq_clock_pelt", "rq_clock_skip_update",
+                     "double_rq_clock_clear_update", "update_rq_clock"):
+            self.assertIsNone(PRIMITIVE_FRAME.fullmatch(name), name)
+
+    def test_write_expr_and_op_from_the_source(self):
+        lines = {1: "\tp->scx.flags |= SCX_TASK_QUEUED;", 2: "\tthis_rq()->scx.flags &= ~SCX_RQ_IN_WAKEUP;",
+                 3: "\t--dsq->nr;", 4: "\tcpu_rq(cpu)->scx.nr_running++;",
+                 5: "\tlist_add(&p->scx.dsq_list.node, &dsq->list);", 6: "\trcu_assign_pointer(rq->scx.sched, sch);",
+                 7: "\tsch->global_dsqs[node]->nr = 0;", 8: "\tatomic_long_set_release(&p->scx.ops_state, NONE);"}
+        src = Source(kernel_tree({"f.c": lines}))
+        cases = [(1, "task_struct.scx.flags", "p", "or"), (2, "rq.scx.flags", "this_rq()", "andnot"),
+                 (3, "scx_dispatch_q.nr", "dsq", "dec"), (4, "rq.scx.nr_running", "cpu_rq(cpu)", "inc"),
+                 (5, "scx_dispatch_q.list", "dsq", None), (5, "task_struct.scx.dsq_list.node", "p", None),
+                 (6, "rq.scx.sched", "rq", "rcu_assign"), (7, "scx_dispatch_q.nr", "sch->global_dsqs[node]", None),
+                 (8, "task_struct.scx.ops_state", "p", None)]
+        for line, field, expr, op in cases:
+            self.assertEqual((expr, op), (access_expr(src, "f.c", line, field), write_op(src, "f.c", line, field)), line)
+
+    def test_write_lines_use_the_path_below_the_root(self):
+        root = kernel_tree({"f.c": {1: "void f(void) {", 2: "\trq->scx.flags |= X;", 3: "\tsch->flags = 0;",
+                                    4: "\tp->scx.flags = 0;", 5: "\tdsq->nr = 0;", 6: "}"}})
+        src = Source(root)
+        # not sch->flags; rq->scx.flags has the same spelling below its root, only types could tell
+        self.assertEqual([2, 4], write_lines(src, "f.c", 1, 6, "task_struct.scx.flags"))
+        self.assertEqual([5], write_lines(src, "f.c", 1, 6, "scx_dispatch_q.nr"))
 
     def test_write_lines_for_merged_stores(self):
         root = kernel_tree({"f.c": {1: "void f(void) {", 2: "\tif (s)", 3: "\t\tp->scx.slice = s;",
@@ -240,12 +272,47 @@ class RealIREventTests(unittest.TestCase):
         self.assertIn({"kind": "guard", "cond": "unlikely(dspc->cursor >= sch->dsp_max_batch)", "action": "error",
                        "line": 8138}, self.events("scx_dsq_insert_commit"))
 
+    def test_rq_unlock_through_rq_lockp_is_an_rq_unlock(self):
+        events = self.events("move_remote_task_to_local_dsq")
+        self.assertIn({"kind": "unlock", "lock": "rq", "expr": "src_rq", "line": 2294}, events)
+        self.assertIn({"kind": "lock", "lock": "rq", "expr": "dst_rq", "line": 2295}, events)
+        tokens = {e["lock"] for node in self.graph["nodes"].values() for e in node.get("events", [])
+                  if e["kind"] in ("lock", "unlock", "assert_held", "assert_not_held")}
+        self.assertNotIn("unknown", tokens)
+        self.assertLessEqual({"rq", "dsq", "pi_lock"}, tokens)
+
+    def test_lock_token_comes_from_the_struct_declaring_the_lock(self):
+        # bypass_dsq.lock in struct scx_sched_pcpu is a DSQ lock
+        self.assertEqual([{"kind": "assert_held", "lock": "dsq", "expr": "&dsq->lock", "line": 588}],
+                         [e for e in self.events("nldsq_next_task") if e["kind"].startswith("assert")])
+
+    def test_lockdep_is_held_outside_an_assertion_is_not_an_assert(self):
+        # rcu_dereference_protected(..., lockdep_is_held(&p->pi_lock) || lockdep_is_held(rq lock))
+        self.assertEqual([], [e for e in self.events("scx_task_sched") if e["kind"].startswith("assert")])
+
+    def test_rq_clock_is_a_call_not_a_lock_wrapper(self):
+        self.assertIn("rq_clock", {c["target"] for c in self.graph["nodes"]["cpufreq_update_util"]["callees"]})
+        self.assertIn({"kind": "assert_held", "lock": "rq", "expr": "rq", "line": 1774}, self.events("rq_clock"))
+
+    def test_rbtree_calls_write_the_node_and_root(self):
+        events = self.events("task_unlink_from_dsq")
+        self.assertIn({"kind": "write", "field": "task_struct.scx.dsq_priq", "op": "rb_erase", "expr": "p", "line": 1652}, events)
+        self.assertIn({"kind": "write", "field": "scx_dispatch_q.priq", "op": "rb_erase", "expr": "dsq", "line": 1652}, events)
+        self.assertIn({"kind": "write", "field": "scx_dispatch_q.priq", "op": "rb_insert", "expr": "dsq", "line": 1568},
+                      self.events("dispatch_enqueue"))
+
+    def test_writes_carry_their_object_and_op(self):
+        events = self.events("task_unlink_from_dsq")
+        self.assertIn({"kind": "write", "field": "task_struct.scx.dsq_flags", "op": "andnot", "expr": "p", "line": 1654}, events)
+        self.assertIn({"kind": "write", "field": "rq.scx.nr_immed", "op": "dec", "expr": "rq", "line": 1417},
+                      self.events("dsq_dec_nr"))
+
     def test_errors_writes_and_atomics(self):
         self.assertIn({"kind": "error", "msg": "dispatch buffer overflow", "line": 8139}, self.events("scx_dsq_insert_commit"))
-        self.assertIn({"kind": "write", "field": "task_struct.scx.ddsp_dsq_id", "op": "set", "line": 1793},
+        self.assertIn({"kind": "write", "field": "task_struct.scx.ddsp_dsq_id", "op": "set", "expr": "p", "line": 1793},
                       self.events("mark_direct_dispatch"))
-        self.assertIn({"kind": "atomic", "field": "rq.scx.cpus_to_kick", "op": "set_bit", "line": 8921}, self.events("scx_kick_cpu"))
-        self.assertIn({"kind": "atomic", "field": "task_struct.scx.ops_state", "op": "read", "line": 8145},
+        self.assertIn({"kind": "atomic", "field": "rq.scx.cpus_to_kick", "op": "set_bit", "expr": "this_rq", "line": 8921}, self.events("scx_kick_cpu"))
+        self.assertIn({"kind": "atomic", "field": "task_struct.scx.ops_state", "op": "read", "expr": "p", "line": 8145},
                       self.events("scx_dsq_insert_commit"))
         ops = [(e["op"], e["line"]) for e in self.events("direct_dispatch") if e.get("field") == "task_struct.scx.ops_state"]
         self.assertEqual([("read", 1839), ("set_release", 1849), ("set_release", 1854)], ops)   # merged stores placed

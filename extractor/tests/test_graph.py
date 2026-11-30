@@ -193,6 +193,41 @@ class FieldTests(unittest.TestCase):
         self.assertNotIn("reads", self.nodes["leaf"])
 
 
+class FieldFollowUpTests(unittest.TestCase):
+    """B5 review follow-ups: LLVM 19+ debug records, spanning accesses."""
+
+    def nodes(self, sample):
+        path = Path(tempfile.mkdtemp()) / "f.ll"
+        path.write_text(sample, encoding="utf-8")
+        program = Program([parse_module(path)], Path("/k"))
+        program.collect()
+        return program.to_json(["kfunc_a"], {"kfunc_a"}, "v7.1", None, EXPAND_ALL)["nodes"]
+
+    def test_dbg_value_records_type_pointers_like_the_intrinsic(self):
+        sample = SAMPLE.replace(
+            "  call void @llvm.dbg.value(metadata ptr %p, metadata !60, metadata !DIExpression()), !dbg !23\n",
+            "    #dbg_value(ptr %p, !60, !DIExpression(), !23)\n")
+        self.assertNotIn("llvm.dbg.value(metadata ptr %p", sample)
+        self.assertEqual(["task_struct.pid"], self.nodes(sample)["kfunc_a"]["reads"])
+
+    def test_access_spanning_several_members_names_no_field(self):
+        sample = SAMPLE.replace("  %pid = load i32, ptr %p, align 4, !dbg !26\n",
+                                "  %pid = load i32, ptr %p, align 4, !dbg !26\n  store i64 0, ptr %p, align 8, !dbg !26\n")
+        writes = self.nodes(sample)["kfunc_a"]["writes"]
+        self.assertFalse(any(w in ("task_struct", "task_struct.pid") for w in writes), writes)
+
+    def test_pointer_phi_with_an_unresolved_input_names_no_field(self):
+        sample = SAMPLE.replace("define dso_local void @kfunc_a(ptr noundef %p)",
+                                "define dso_local void @kfunc_a(ptr noundef %p, ptr noundef %q)")
+        sample = sample.replace("  %pid = load i32, ptr %p, align 4, !dbg !26\n",
+                                "  %pid = load i32, ptr %p, align 4, !dbg !26\n"
+                                "  %pq = select i1 true, ptr %p, ptr %q, !dbg !26\n"
+                                "  store i32 3, ptr %pq, align 4, !dbg !26\n")
+        self.assertNotIn("task_struct.pid", self.nodes(sample)["kfunc_a"]["writes"])
+        both = sample.replace("ptr %p, ptr %q, !dbg", "ptr %p, ptr %p, !dbg")
+        self.assertIn("task_struct.pid", self.nodes(both)["kfunc_a"]["writes"])
+
+
 class LimitTests(unittest.TestCase):
     """B4: depth limit, stop-list and boundary files."""
 
@@ -237,6 +272,56 @@ class LimitTests(unittest.TestCase):
     def test_negative_depth_rejected(self):
         with self.assertRaises(ValueError):
             Limits(max_depth=-1)
+class KeyAndSourceTests(unittest.TestCase):
+    """Review follow-ups: deterministic keys, block comments, graph version."""
+
+    def program(self, first: str, second: str) -> Program:
+        """Two out-of-line functions named `dup`, in the given file order."""
+        ir = f"""
+define internal void @dup(ptr %p) !dbg !10 {{
+entry:
+  ret void, !dbg !11
+}}
+define internal void @dup.1(ptr %p) !dbg !20 {{
+entry:
+  ret void, !dbg !21
+}}
+!1 = !DIFile(filename: "{first}", directory: "/k")
+!2 = !DIFile(filename: "{second}", directory: "/k")
+!10 = distinct !DISubprogram(name: "dup", scope: !1, file: !1, line: 5, spFlags: DISPFlagDefinition)
+!11 = !DILocation(line: 6, column: 1, scope: !10)
+!20 = distinct !DISubprogram(name: "dup", scope: !2, file: !2, line: 9, spFlags: DISPFlagDefinition)
+!21 = !DILocation(line: 10, column: 1, scope: !20)
+"""
+        path = Path(tempfile.mkdtemp()) / "d.ll"
+        path.write_text(ir, encoding="utf-8")
+        program = Program([parse_module(path)], Path("/k"))
+        program.collect()
+        return program
+
+    def test_ext_definition_keeps_the_plain_name_in_any_order(self):
+        for first, second in (("kernel/sched/ext.c", "kernel/sched/fair.c"),
+                              ("kernel/sched/fair.c", "kernel/sched/ext.c")):
+            nodes = self.program(first, second).nodes
+            self.assertEqual("kernel/sched/ext.c", nodes["dup"].sub.file)
+            self.assertIn("dup@fair.c:" + ("5" if first.endswith("fair.c") else "9"), nodes)
+
+    def test_end_line_ignores_braces_in_block_comments(self):
+        root = Path(tempfile.mkdtemp())
+        (root / "f.c").write_text("void f(void)\n{\n\t/* } { */ int a;\n\t/* multi {\n\t   line } */\n\ta = 1; // }\n}\n",
+                                  encoding="utf-8")
+        from extractor.scxa_extract.debuginfo import Source
+        self.assertEqual(7, Source(root).end_line("f.c", 1))
+
+    def test_graph_version_comes_from_the_ir_manifest(self):
+        commit = "8cd9520d35a6c38db6567e97dd93b1f11f185dc6"
+        pinned = extract.pinned_commit()
+        manifest = {"kernel_tag": "v7.1", "kernel_commit": pinned or commit}
+        self.assertEqual(("v7.1", pinned or commit), extract.graph_version(manifest))
+        self.assertEqual("unpinned", extract.graph_version({"kernel_mismatch": "true", "kernel_commit": pinned or commit})[0])
+        if pinned:
+            with self.assertRaisesRegex(ValueError, "KERNEL_COMMIT pins"):
+                extract.graph_version({"kernel_tag": "v7.1", "kernel_commit": "0" * 40})
 
 
 @unittest.skipUnless((BUILD / "kernel/sched/build_policy.ll").exists(),
@@ -257,6 +342,8 @@ class RealIRTests(unittest.TestCase):
         node = self.graph["nodes"]["raw_spin_rq_lock_nested"]
         self.assertEqual(("boundary", "kernel/sched/core.c", []), (node["kind"], node["file"], node["callees"]))
         self.assertFalse(any(name.startswith(("lock_acquire", "__SCT__")) for name in self.graph["nodes"]))
+    def test_graph_is_labelled_with_the_built_tag(self):
+        self.assertEqual("v7.1", self.graph["kernel_version"])
 
     def test_known_v7_1_edges(self):
         def callees(name):
@@ -276,6 +363,12 @@ class RealIRTests(unittest.TestCase):
         self.assertTrue(has("dsq_dec_nr", "writes", "rq.scx.nr_immed"))                     # container_of
         self.assertTrue(has("scx_kick_cpu", "writes", "rq.scx.cpus_to_kick"))               # set_bit asm
         self.assertTrue(has("scx_bpf_cpuperf_set", "writes", "rq.scx.cpuperf_target"))
+        self.assertTrue(has("scx_dsq_insert_commit", "writes", "scx_dsp_ctx.buf"))           # flexible array
+        self.assertTrue(has("scx_dsq_insert_commit", "writes", "scx_dsp_ctx.cursor"))        # embedded in scx_sched_pcpu
+        self.assertTrue(has("scx_idle_test_and_clear_cpu", "writes", "scx_idle_cpus.cpu"))   # phi of a global
+        self.assertTrue(has("scx_idle_test_and_clear_cpu", "writes", "scx_idle_cpus.smt"))
+        fields = {f for node in self.graph["nodes"].values() for f in node.get("reads", []) + node.get("writes", [])}
+        self.assertFalse(fields & {"task_struct", "task_struct.scx", "rq", "rq.scx"})
         node = self.graph["nodes"]["mark_direct_dispatch"]
         self.assertEqual(("kernel/sched/ext.c", 1766, 1795), (node["file"], node["line"], node["end_line"]))
 

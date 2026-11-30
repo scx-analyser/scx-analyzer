@@ -21,6 +21,8 @@ TRACKED = {
     "rq": "rq",
     "scx_rq": "rq.scx",
     "scx_dispatch_q": "scx_dispatch_q",
+    "scx_dsp_ctx": "scx_dsp_ctx",          # per-CPU dispatch buffer (embedded in scx_sched_pcpu)
+    "scx_idle_cpus": "scx_idle_cpus",      # idle cpumasks (global and per node)
 }
 
 # Do not descend into these (typedef or struct names): the field is the container.
@@ -179,6 +181,13 @@ class Dwarf:
         node = self.composite(self.strip(ref)[0])
         return int(node[1].get("size", "0") or 0) // 8 if node else 0
 
+    def record(self, ref: int | None) -> tuple[str, dict[str, str]] | None:
+        """A struct or union (not an array or enum, which are DICompositeType too)."""
+        node = self.composite(ref)
+        if node and node[1].get("tag") in ("DW_TAG_structure_type", "DW_TAG_union_type", "DW_TAG_class_type"):
+            return node
+        return None
+
     def composite(self, ref: int | None) -> tuple[str, dict[str, str]] | None:
         node = self.m.node(ref)
         return node if node and node[0] == "DICompositeType" else None
@@ -246,29 +255,55 @@ class Dwarf:
     def path(self, root: int, offset: int, size: int) -> tuple[list[str], int | None]:
         """Member names leading to the bytes [offset, offset+size) of composite `root`,
         and the DWARF type at the end of the path."""
+        names, _, end, _ = self.resolve(root, offset, size)
+        return names, end
+
+    def resolve(self, root: int, offset: int, size: int) -> tuple[list[str], list[str | None], int | None, bool]:
+        """(member names, the struct declaring each member, DWARF type at the end, exact).
+
+        The walk descends into the member that contains [offset, offset+size), or into a
+        trailing flexible array (also when it is the last member of the last member,
+        e.g. scx_sched_pcpu.dsp_ctx.buf[]). It stops at generic containers
+        (STOP_TYPES), at scalars, and when the access covers a whole member. exact is
+        False when it stops because no single member contains the bytes (bitfield
+        storage, or an access spanning several members): such an access names no field."""
         names: list[str] = []
+        owners: list[str | None] = []
         current = root
         for _ in range(16):
             stripped, typedefs = self.strip(current)
-            node = self.composite(stripped)
+            node = self.record(stripped)
             if not node or (self.name_of(stripped) in STOP_TYPES) or (typedefs & STOP_TYPES):
-                return names, current
-            best = next((m for m in self.members(stripped) if m.contains(offset, size)), None)
+                return names, owners, current, True
+            members = self.members(stripped)
+            best = next((m for m in members if m.contains(offset, size)), None)
+            if best is None and members and offset >= members[-1].offset and self.flexible_tail(members[-1]):
+                best = members[-1]
             if best is None or best.bitfield:
-                # bitfield storage, or an access spanning several members: stop here
-                return names, current
+                return names, owners, current, False
             if best.name:
                 names.append(best.name)
+                owners.append(node[1].get("name"))
             offset -= best.offset
             current = best.type_ref
             stripped_child, child_typedefs = self.strip(current)
-            if not self.composite(stripped_child):
-                return names, current
+            if not self.record(stripped_child):
+                return names, owners, current, True     # scalar, pointer or array member
             if best.name and (child_typedefs & STOP_TYPES or self.name_of(stripped_child) in STOP_TYPES):
-                return names, current
+                return names, owners, current, True
             if offset == 0 and size and best.size_bits and size * 8 >= best.size_bits:
-                return names, current    # the access covers the whole member
-        return names, current
+                return names, owners, current, True    # the access covers the whole member
+        return names, owners, current, True
+
+    def flexible_tail(self, member: Member) -> bool:
+        """Whether a member is a flexible array, or a struct that ends in one."""
+        if member.size_bits == 0 and not member.bitfield:
+            return True
+        child, _ = self.strip(member.type_ref)
+        if self.record(child):
+            members = self.members(child)
+            return bool(members) and self.flexible_tail(members[-1])
+        return False
 
 
 # ------------------------------------------------------------------ pointer resolution
@@ -283,7 +318,9 @@ _LOAD = re.compile(r"load (?:atomic )?(?:volatile )?(.+?), ptr (%[\w.$]+)")
 _STORE = re.compile(r"store (?:atomic )?(volatile )?(.+?) (\S+), ptr (%[\w.$]+)")
 _ASM_RMW = re.compile(r'asm (?:sideeffect )?"[^"]*\b(?:lock|bts[bwlq]?|btr[bwlq]?|btc[bwlq]?|xchg[bwlq]?|cmpxchg\w*|xadd[bwlq]?|inc[bwlq]|dec[bwlq]|or[bwlq]|and[bwlq])\b')
 _ASM_MEM = re.compile(r"ptr elementtype\(([^)]*)\) (%[\w.$]+)")
-_DBG_VALUE = re.compile(r"llvm\.dbg\.(?:value|declare)\(metadata ptr (%[\w.$]+), metadata !(\d+)")
+# llvm.dbg.value/declare intrinsic calls (LLVM <= 18) and #dbg_value/#dbg_declare records (LLVM 19+)
+_DBG_VALUE = re.compile(r"(?:llvm\.dbg\.(?:value|declare)\(metadata ptr (%[\w.$]+), metadata !(\d+)"
+                        r"|#dbg_(?:value|declare)\(ptr (%[\w.$]+), !(\d+))")
 
 
 def _strip_attachments(text: str) -> str:
@@ -307,18 +344,48 @@ class FieldResolver:
         """Index the debug types of pointer values (arguments, locals) of one function."""
         self._fn, self._typed, self._memo = fn, {}, {}
         for inst in fn.instructions:
-            if "llvm.dbg." not in inst.text:
+            if "llvm.dbg." not in inst.text and "#dbg_" not in inst.text:
                 continue
             m = _DBG_VALUE.search(inst.text)
             if not m:
                 continue
-            var = self.m.node(int(m.group(2)))
+            value, var_ref = (m.group(1), m.group(2)) if m.group(1) else (m.group(3), m.group(4))
+            var = self.m.node(int(var_ref))
             if var and var[0] == "DILocalVariable":
                 target = self.dwarf.pointee(ref_id(var[1].get("type")))
                 if target is not None:
-                    self._typed.setdefault(m.group(1), target)
+                    self._typed.setdefault(value, target)
+
+    def pointee_type(self, value: str, depth: int = 0) -> int | None:
+        """DWARF type that a pointer value points to, from typed globals and the loads
+        and array GEPs on them (e.g. @scx_idle_node_masks is struct scx_idle_cpus **:
+        loading it and indexing gives a struct scx_idle_cpus *)."""
+        if depth > 8:
+            return None
+        if value.startswith("@"):
+            gve = self.m.node(self.m.global_dbg.get(value))
+            var = self.m.node(ref_id(gve[1].get("var"))) if gve and gve[0] == "DIGlobalVariableExpression" else None
+            return ref_id(var[1].get("type")) if var and var[0] == "DIGlobalVariable" else None
+        inst = self._fn.defs.get(value) if self._fn else None
+        if inst is None:
+            return None
+        body = _strip_attachments(inst.text.split(" = ", 1)[1])
+        m = re.match(r"load (?:atomic )?(?:volatile )?ptr, ptr (%[\w.$]+|@[\w.$]+)", body)
+        if m:
+            outer = self.pointee_type(m.group(1), depth + 1)      # the loaded slot holds a pointer
+            stripped, _ = self.dwarf.strip(outer)
+            node = self.m.node(stripped)
+            if node and node[0] == "DIDerivedType" and node[1].get("tag") == "DW_TAG_pointer_type":
+                return ref_id(node[1].get("baseType"))
+            return None
+        g = _GEP.search(body)
+        if g and g.group(1).strip() == "ptr" and len(g.group(3).split(",")[1:]) == 1:
+            return self.pointee_type(g.group(2), depth + 1)       # p[i] of a pointer array
+        return None
 
     def place(self, value: str, depth: int = 0) -> Place | None:
+        if value.startswith("@"):
+            return self.global_place(value)
         if depth > 12 or self._fn is None or not value.startswith("%"):
             return None
         if value in self._memo:
@@ -327,14 +394,34 @@ class FieldResolver:
         result = self._place(value, depth)
         if result is None and value in self._typed:
             result = Place(self._typed[value], 0)
+        if result is None:
+            target, _ = self.dwarf.strip(self.pointee_type(value))
+            if self.dwarf.record(target):
+                result = Place(target, 0)
         self._memo[value] = result
         return result
+
+    def global_place(self, value: str) -> Place | None:
+        """A global of struct type, e.g. @scx_idle_global_masks (struct scx_idle_cpus)."""
+        ty = self.m.globals.get(value, "")
+        root = self.dwarf.by_name.get(ty[len("%struct."):]) if ty.startswith("%struct.") else None
+        return Place(root, 0) if root is not None else None
 
     def _place(self, value: str, depth: int) -> Place | None:
         inst = self._fn.defs.get(value)
         if inst is None:
             return None
         body = _strip_attachments(inst.text.split(" = ", 1)[1])
+        if body.startswith(("phi ptr", "select ")):
+            # A pointer chosen among several: usable only when every incoming pointer
+            # resolves, to the same place (e.g. idle_cpumask(): the global mask or a
+            # node's mask). An unresolved input could point anywhere.
+            incoming = (re.findall(r"\[ (%[\w.$]+|@[\w.$]+|null), %[\w.$-]+ \]", body) if body.startswith("phi")
+                        else re.findall(r"ptr (%[\w.$]+|@[\w.$]+|null)", body))
+            places = [self.place(v, depth + 1) for v in incoming if v != "null"]
+            if not places or None in places or len(set(places)) != 1:
+                return None
+            return places[0]
         if "getelementptr" in body:
             m = _GEP.search(body)
             if not m:
@@ -348,7 +435,10 @@ class FieldResolver:
                     return None
                 offset = base_place.offset + int(indices[0])
                 if offset < 0 or offset >= self.dwarf.size(base_place.root):
-                    return self.container_of(base_place.root, offset)
+                    outer = self.container_of(base_place.root, offset)
+                    if outer is not None or offset < 0:
+                        return outer
+                    # past the end of the struct: a trailing flexible array
                 return Place(base_place.root, offset)
             offset = self.ir_offset(src, indices)
             if offset is None:
@@ -425,12 +515,20 @@ class FieldResolver:
     def field(self, pointer: str, size: int) -> str | None:
         """fieldref of an access of `size` bytes through `pointer`, if it is in a tracked struct."""
         place = self.place(pointer)
-        if place is None or place.root not in self.tracked:
+        if place is None:
             return None
-        names, _ = self.dwarf.path(place.root, place.offset, size)
-        if not names:
-            return None
-        ref = TRACKED[self.tracked[place.root]] + "." + ".".join(names)
+        names, owners, _, exact = self.dwarf.resolve(place.root, place.offset, size)
+        if not exact or not names:
+            return None     # bitfield storage or several members at once: no single field
+        if place.root in self.tracked:
+            prefix, rest = TRACKED[self.tracked[place.root]], names
+        else:
+            # A tracked struct embedded in an untracked one, e.g. scx_sched_pcpu.dsp_ctx
+            i = next((i for i, owner in enumerate(owners) if owner in TRACKED), None)
+            if i is None:
+                return None
+            prefix, rest = TRACKED[owners[i]], names[i:]
+        ref = prefix + "." + ".".join(rest)
         return ref if _FIELD_OK.match(ref) else None
 
     def slot(self, value: str) -> str | None:
