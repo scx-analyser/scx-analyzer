@@ -84,7 +84,7 @@ python3 -m extractor --roots catalog/kfuncs.csv --kernel ~/linux
 |---|---|---|
 | `--depth N` | 12 | nodes at depth N are recorded as `boundary` and not expanded |
 | `--expand GLOB` | `kernel/sched/ext*.c`, `kernel/sched/ext*.h`, `kernel/sched/sched.h`, `include/linux/sched/ext.h` | functions defined elsewhere (e.g. `kernel/sched/core.c`, generic headers) are `boundary` nodes: file and line recorded, callees not followed. Repeat to add files, e.g. `--expand kernel/sched/core.c` |
-| `--stop REGEX` | lockdep bookkeeping (`lock_acquire`, `lockdep_*` except asserts), RCU read-side bookkeeping, tracepoints (`__SCT__*`, `trace_*`), printk, sanitizers, `__might_sleep` | calls to these are left out entirely (no node, no edge): they do not touch the tracked scheduler state. `--no-default-stop` keeps them |
+| `--stop REGEX` | lockdep bookkeeping (`lock_acquire`, `lockdep_*` except asserts), RCU read-side bookkeeping, tracepoints (`__SCT__*`, `trace_*`), printk, sanitizers, `__might_sleep` | calls to these are left out entirely (no node, no edge): they do not touch the tracked scheduler state. `--no-default-stop` keeps them. A root whose name matches keeps its node but loses its incoming edges |
 
 A `boundary` node (like an `external` one) has no `reads`, `writes` or `events`: consumers must read a call to it
 as *effect unknown*, not *no effect*. For example, `move_remote_task_to_local_dsq` writes `task_struct.cpu` through

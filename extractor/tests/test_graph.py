@@ -181,6 +181,14 @@ class LimitTests(unittest.TestCase):
     def test_negative_depth_rejected(self):
         with self.assertRaises(ValueError):
             Limits(max_depth=-1)
+
+    def test_invalid_stop_regex_is_a_value_error_and_dump_stack_trace_is_kept(self):
+        with self.assertRaisesRegex(ValueError, "invalid --stop regex"):
+            Limits(stop=("lock_(",))
+        self.assertTrue(Limits().stopped("dump_stack"))
+        self.assertFalse(Limits().stopped("dump_stack_trace"))     # sched_ext's own dump path
+
+
 class KeyAndSourceTests(unittest.TestCase):
     """Review follow-ups: deterministic keys, block comments, graph version."""
 
