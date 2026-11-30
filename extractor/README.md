@@ -39,8 +39,10 @@ Output in `extractor/build/` (git-ignored):
 
 The IR is built at the kernel's normal `-O2`, so small static helpers (for example `mark_direct_dispatch`) are
 inlined. Their call sites survive as `inlinedAt` debug locations, which the extractor uses to rebuild the calls.
-`extractor/kernel.config` mirrors Epic D's `validation/vm/config` (sched_ext, BTF, lockdep) plus
-`CONFIG_SCHED_CORE`, so the call graph and the test VM describe the same options.
+`extractor/kernel.config` has the same sched_ext/BTF/lockdep fragment as Epic D's `validation/vm/config`,
+plus `CONFIG_SCHED_CORE`. The base configs differ (`defconfig` here, virtme-ng's minimal config in D), so options
+outside the fragment, such as the preemption model, can differ between the analysed kernel and the test VM.
+With `--allow-kernel-mismatch` the manifest says `kernel_mismatch: true` instead of a `kernel_tag`.
 
 ## Extracting the call graph (B3)
 
@@ -78,6 +80,10 @@ Roots are always expanded. With the defaults, v7.1 gives 267 nodes (59 kfuncs, 9
 29 external, maximum depth 5); `--expand kernel/sched/core.c` gives 291.
 
 The kernel tree is inferred from the IR's debug info (pass `--kernel` if it moved); it is needed for `end_line`.
+`kernel_version`/`kernel_commit` come from `ir-manifest.txt`: the built tag (so the graph says `v7.1` even while
+`KERNEL_VERSION` is TBD), `unpinned` for a tree built with `--allow-kernel-mismatch`, and an error if the built
+commit differs from `KERNEL_COMMIT`. If two different functions share a name, the `kernel/sched/ext*.c` one keeps
+the plain name and the others are keyed `name@file:line`.
 
 Notes:
 - Inlined helpers: use debug-info `inlinedAt` or build analysis IR with `-fno-inline`.

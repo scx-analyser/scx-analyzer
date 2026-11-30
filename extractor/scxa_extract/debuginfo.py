@@ -127,9 +127,9 @@ class Source:
     def end_line(self, rel: str, start: int) -> int | None:
         """Line of the closing brace of the function whose definition starts at `start`."""
         lines = self.lines(rel)
-        depth, opened = 0, False
+        depth, opened, in_comment = 0, False, False
         for i in range(max(start - 1, 0), min(len(lines), start + 5000)):
-            text = _strip_code(lines[i])
+            text, in_comment = _strip_code(lines[i], in_comment)
             for ch in text:
                 if ch == "{":
                     depth += 1
@@ -143,12 +143,17 @@ class Source:
         return None
 
 
-def _strip_code(text: str) -> str:
-    """Drop string/char literals and // comments (enough for brace counting)."""
+def _strip_code(text: str, in_comment: bool = False) -> tuple[str, bool]:
+    """Drop string/char literals and // and /* */ comments (enough for brace
+    counting). Returns the code and whether a block comment is still open."""
     out, i, quote = [], 0, ""
     while i < len(text):
         ch = text[i]
-        if quote:
+        if in_comment:
+            if text.startswith("*/", i):
+                in_comment = False
+                i += 1
+        elif quote:
             if ch == "\\":
                 i += 1
             elif ch == quote:
@@ -157,7 +162,10 @@ def _strip_code(text: str) -> str:
             quote = ch
         elif text.startswith("//", i):
             break
+        elif text.startswith("/*", i):
+            in_comment = True
+            i += 1
         else:
             out.append(ch)
         i += 1
-    return "".join(out)
+    return "".join(out), in_comment
