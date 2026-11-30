@@ -34,8 +34,8 @@ while [ $# -gt 0 ]; do
 	esac
 done
 
-# Pin: KERNEL_COMMIT (added with the A1 inventory) wins; until then the v7.1 commit
-# that catalog/, checker/ and validation/ already reference.
+# Pin: KERNEL_COMMIT and KERNEL_VERSION from the repository root (A1). The v7.1
+# values below are only a fallback for a checkout without them.
 pin_tag=v7.1
 pin_commit=8cd9520d35a6c38db6567e97dd93b1f11f185dc6
 if [ -f "$repo/KERNEL_COMMIT" ]; then
