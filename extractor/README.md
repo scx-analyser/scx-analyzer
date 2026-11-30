@@ -41,7 +41,7 @@ Output in `extractor/build/` (git-ignored):
 | `kernel/sched/core.ll` | `core.c` |
 | `src/` | the snapshot of the pinned commit that was built (debug info points here) |
 | `.config` | the exact configuration |
-| `ir-manifest.txt` | kernel tag and commit, how the source was obtained, clang version, config SHA-256, IR SHA-256s; written only when the build completes |
+| `ir-manifest.txt` | kernel tag and commit, how the source was obtained, clang version, config SHA-256, IR SHA-256s; written only when the build completes and every value was obtained (a failed `clang --version` or `sha256sum`, or a missing `.ll`, stops the script and keeps the previous manifest) |
 
 The IR is built at the kernel's normal `-O2`, so small static helpers (for example `mark_direct_dispatch`) are
 inlined. Their call sites survive as `inlinedAt` debug locations, which the extractor uses to rebuild the calls.
@@ -51,7 +51,8 @@ outside the fragment, such as the preemption model, can differ between the analy
 `--allow-kernel-mismatch` is for exploratory runs: it builds the repository's working tree as it is (HEAD plus
 any local changes). Those bytes are not verified, so the manifest says `kernel_mismatch: true` and
 `kernel_source: working tree (clean|modified; not verified)` instead of a `kernel_tag`, even when HEAD is the pinned
-commit; a failing `git status` stops the script. `extractor/tests/test_build_script.py` checks these cases with stub
+commit; a failing `git status` stops the script. A failed `make` can still have changed files in the build directory while the previous manifest stays: compare
+their SHA-256s with the manifest (or rebuild) before trusting them. `extractor/tests/test_build_script.py` checks these cases with stub
 tools (no clang needed).
 
 Notes:
