@@ -1026,7 +1026,7 @@
     {
      "kind": "guard",
      "cond": "!dsq",
-     "action": "continue",
+     "action": "return",
      "line": 4656
     },
     {
@@ -1038,7 +1038,7 @@
     {
      "kind": "guard",
      "cond": "dsq->nr",
-     "action": "continue",
+     "action": "error",
      "line": 4661
     },
     {
@@ -1049,7 +1049,7 @@
     {
      "kind": "guard",
      "cond": "rhashtable_remove_fast(&sch->dsq_hash, &dsq->hash_node, dsq_hash_params)",
-     "action": "continue",
+     "action": "return",
      "line": 4667
     },
     {
@@ -5209,13 +5209,13 @@
     {
      "kind": "guard",
      "cond": "unlikely(!sch)",
-     "action": "continue",
+     "action": "return",
      "line": 8972
     },
     {
      "kind": "guard",
      "cond": "dsq_id == SCX_DSQ_LOCAL",
-     "action": "continue",
+     "action": "return",
      "line": 8977
     },
     {
@@ -5231,7 +5231,7 @@
     {
      "kind": "guard",
      "cond": "ops_cpu_valid(sch, cpu, NULL)",
-     "action": "continue",
+     "action": "return",
      "line": 8983
     },
     {
@@ -5242,7 +5242,7 @@
     {
      "kind": "guard",
      "cond": "dsq",
-     "action": "continue",
+     "action": "return",
      "line": 8989
     }
    ],
@@ -6444,7 +6444,7 @@
     {
      "kind": "guard",
      "cond": "unlikely(!sch)",
-     "action": "continue",
+     "action": "return",
      "line": 9751
     },
     {
@@ -6455,7 +6455,7 @@
     {
      "kind": "guard",
      "cond": "!scx_kf_arg_task_ok(sch, p)",
-     "action": "continue",
+     "action": "return",
      "line": 9754
     },
     {
@@ -7102,7 +7102,6 @@
     {
      "kind": "assert_held",
      "lock": "irqs_disabled",
-     "expr": "lockdep_assert_irqs_disabled()",
      "line": 8102
     },
     {
@@ -7602,7 +7601,7 @@
     {
      "kind": "guard",
      "cond": "scx_bypassing(sch, cpu_of(this_rq))",
-     "action": "continue",
+     "action": "return",
      "line": 8898
     },
     {
@@ -7630,7 +7629,7 @@
     {
      "kind": "guard",
      "cond": "can_skip_idle_kick(target_rq)",
-     "action": "continue",
+     "action": "return",
      "line": 8913
     },
     {
@@ -7924,7 +7923,7 @@
     {
      "kind": "guard",
      "cond": "is_prev_allowed && cpus_share_cache(cpu, prev_cpu) && scx_idle_test_and_clear_cpu(prev_cpu)",
-     "action": "continue",
+     "action": "return",
      "line": 533
     },
     {
@@ -7950,13 +7949,13 @@
     {
      "kind": "guard",
      "cond": "cpumask_test_cpu(cpu, allowed)",
-     "action": "continue",
+     "action": "return",
      "line": 557
     },
     {
      "kind": "guard",
      "cond": "is_prev_allowed && cpumask_test_cpu(prev_cpu, idle_cpumask(node)->smt) && scx_idle_test_and_clear_cpu(prev_cpu)",
-     "action": "continue",
+     "action": "return",
      "line": 570
     },
     {
@@ -7977,7 +7976,7 @@
     {
      "kind": "guard",
      "cond": "cpu >= 0",
-     "action": "continue",
+     "action": "return",
      "line": 582
     },
     {
@@ -7988,7 +7987,7 @@
     {
      "kind": "guard",
      "cond": "cpu >= 0",
-     "action": "continue",
+     "action": "return",
      "line": 591
     },
     {
@@ -7999,19 +7998,19 @@
     {
      "kind": "guard",
      "cond": "cpu >= 0",
-     "action": "continue",
+     "action": "return",
      "line": 604
     },
     {
      "kind": "guard",
      "cond": "flags & SCX_PICK_IDLE_CORE",
-     "action": "continue",
+     "action": "return",
      "line": 611
     },
     {
      "kind": "guard",
      "cond": "is_prev_allowed && scx_idle_test_and_clear_cpu(prev_cpu)",
-     "action": "continue",
+     "action": "return",
      "line": 620
     },
     {
@@ -8033,7 +8032,7 @@
     {
      "kind": "guard",
      "cond": "scx_idle_test_and_clear_cpu(cpu)",
-     "action": "continue",
+     "action": "return",
      "line": 633
     },
     {
@@ -8044,7 +8043,7 @@
     {
      "kind": "guard",
      "cond": "cpu >= 0",
-     "action": "continue",
+     "action": "return",
      "line": 644
     },
     {
@@ -8055,7 +8054,7 @@
     {
      "kind": "guard",
      "cond": "cpu >= 0",
-     "action": "continue",
+     "action": "return",
      "line": 653
     },
     {
@@ -8275,7 +8274,7 @@
     {
      "kind": "guard",
      "cond": "task_rq(p) != scx_locked_rq()",
-     "action": "continue",
+     "action": "error",
      "line": 945
     },
     {
