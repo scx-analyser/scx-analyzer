@@ -318,7 +318,10 @@ entry:
         pinned = extract.pinned_commit()
         manifest = {"kernel_tag": "v7.1", "kernel_commit": pinned or commit}
         self.assertEqual(("v7.1", pinned or commit), extract.graph_version(manifest))
-        self.assertEqual("unpinned", extract.graph_version({"kernel_mismatch": "true", "kernel_commit": pinned or commit})[0])
+        # what build_kernel_ir.sh --allow-kernel-mismatch writes: another commit, no tag
+        other = "1" * 40
+        self.assertEqual(("unpinned", other),
+                         extract.graph_version({"kernel_mismatch": f"true (pinned {commit})", "kernel_commit": other}))
         if pinned:
             with self.assertRaisesRegex(ValueError, "KERNEL_COMMIT pins"):
                 extract.graph_version({"kernel_tag": "v7.1", "kernel_commit": "0" * 40})
@@ -339,7 +342,7 @@ class RealIRTests(unittest.TestCase):
         self.assertTrue(all(self.graph["nodes"][r]["kind"] == "kfunc" for r in self.graph["roots"]))
 
     def test_core_c_is_a_boundary_by_default(self):
-        node = self.graph["nodes"]["raw_spin_rq_lock_nested"]
+        node = self.graph["nodes"]["set_task_cpu"]
         self.assertEqual(("boundary", "kernel/sched/core.c", []), (node["kind"], node["file"], node["callees"]))
         self.assertFalse(any(name.startswith(("lock_acquire", "__SCT__")) for name in self.graph["nodes"]))
     def test_graph_is_labelled_with_the_built_tag(self):

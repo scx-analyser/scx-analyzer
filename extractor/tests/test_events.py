@@ -281,6 +281,19 @@ class RealIREventTests(unittest.TestCase):
         self.assertNotIn("unknown", tokens)
         self.assertLessEqual({"rq", "dsq", "pi_lock"}, tokens)
 
+    def test_rq_lock_wrappers_are_folded_and_their_retry_unlock_dropped(self):
+        node = self.graph["nodes"]["scx_bpf_cpuperf_set"]
+        self.assertFalse({"rq_lock_irqsave", "rq_unlock_irqrestore"} & {c["target"] for c in node["callees"]})
+        locks = [(e["kind"], e["lock"], e["line"]) for e in node["events"] if e["kind"] in ("lock", "unlock")]
+        self.assertEqual([("lock", "rq", 9454), ("unlock", "rq", 9462)], locks)
+        for name in ("rq_lock_irqsave", "_raw_spin_rq_lock_irqsave", "raw_spin_rq_lock", "rq_pin_lock"):
+            self.assertNotIn(name, self.graph["nodes"])
+        for name, n in self.graph["nodes"].items():
+            events = n.get("events", [])
+            for a, b in zip(events, events[1:]):
+                self.assertFalse(a["kind"] == "lock" and b["kind"] == "unlock" and a.get("lock") == b.get("lock")
+                                 and a.get("line") == b.get("line"), name)   # SCHED_CORE retry, not a release
+
     def test_lock_token_comes_from_the_struct_declaring_the_lock(self):
         # bypass_dsq.lock in struct scx_sched_pcpu is a DSQ lock
         self.assertEqual([{"kind": "assert_held", "lock": "dsq", "expr": "&dsq->lock", "line": 588}],
