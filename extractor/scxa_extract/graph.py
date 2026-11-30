@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .debuginfo import DebugInfo, Frame, Source, Subprogram
-from .events import PRIMITIVE_FRAME, Event, EventExtractor, access_expr, guard_at, write_lines, write_op
+from .events import PRIMITIVE_FRAME, Event, EventExtractor, access_expr, guard_info, write_lines, write_op
 from .fields import FieldResolver
 from .ir import Function, Instruction, Module, call_target
 
@@ -52,6 +52,17 @@ def is_collapsed(sub: Subprogram) -> bool:
     """Inlined frames attributed to their caller: library code and lock/assert wrappers."""
     return is_library(sub) or bool(PRIMITIVE_FRAME.fullmatch(sub.name))
 
+
+
+def _paren(cond: str) -> str:
+    """A condition joined with && keeps its meaning: wrap it if it has a top-level || or ?:."""
+    depth = 0
+    for i, ch in enumerate(cond):
+        depth += ch in "(["
+        depth -= ch in ")]"
+        if depth == 0 and (cond.startswith("||", i) or ch == "?"):
+            return f"({cond})"
+    return cond
 
 # Files whose functions are expanded; anything else is recorded as a boundary node.
 DEFAULT_EXPAND = ("kernel/sched/ext*.c", "kernel/sched/ext*.h", "kernel/sched/sched.h", "include/linux/sched/ext.h")
@@ -106,11 +117,14 @@ class NodeFacts:
     unplaced: list[tuple[tuple[int, int, int], dict]] = field(default_factory=list)   # line-0 accesses
 
     def add_site(self, target: str, kind: str, line: int, column: int = 0, seq: int = 0) -> None:
-        site = self.sites.get((target, kind, line))
+        """One site per call in the source: two calls to the same target on one line are
+        two sites (different columns); copies of one call from several inline
+        expansions are one (same line and column)."""
+        site = self.sites.get((target, kind, line, column))
         if site is None:
-            self.sites[(target, kind, line)] = Site(target, kind, line, column, seq)
-        elif (column, seq) < (site.column, site.seq):
-            site.column, site.seq = column, seq
+            self.sites[(target, kind, line, column)] = Site(target, kind, line, column, seq)
+        elif seq < site.seq:
+            site.seq = seq
 
     def add_event(self, line: int, column: int, seq: int, data: dict) -> None:
         """Copies of the same event (from several inline expansions) are merged,
@@ -312,10 +326,12 @@ class Program:
             facts = self.nodes[owner]
             if line <= 0 or facts.sub is None:
                 continue
-            guard = guard_at(self.source, facts.sub.file, line)
+            guard = guard_info(self.source, facts.sub.file, line)
             if guard is not None:
-                cond, action = guard
-                facts.add_event(line, column, self.seq, {"kind": "guard", "cond": cond, "action": action})
+                data = {"kind": "guard", "cond": guard.cond, "action": guard.action, "_branch": (guard.first, guard.last)}
+                if guard.msg:
+                    data["msg"] = guard.msg
+                facts.add_event(line, column, self.seq, data)
 
     # -- graph ----------------------------------------------------------------
     def node_kind(self, facts: NodeFacts, kfuncs: set[str], expanded: bool) -> str:
@@ -414,12 +430,15 @@ class Program:
         events = [e for e in events if not (e.data["kind"] == "warn" and e.line in assert_lines)]
         events += [Event(max(s.line, 0), s.column, s.seq, {"kind": "call", "target": s.target})
                    for s in sites]
-        events.sort(key=lambda e: (e.line or 10**9, e.column, e.seq))
+        events.sort(key=self.branch_order(events))
         ordered = []
         file = facts.sub.file if facts.sub else None
         for e in events:
             data = {"kind": e.data["kind"]}
-            data.update({k: v for k, v in e.data.items() if k not in ("kind", "line")})
+            data.update({k: v for k, v in e.data.items() if k not in ("kind", "line", "_branch")})
+            if e.data["kind"] != "guard" and getattr(e, "branch_cond", None):
+                own = data.get("cond")
+                data["cond"] = " && ".join(_paren(c) for c in [*e.branch_cond, *([own] if own else [])])
             if data["kind"] in ("write", "atomic") and file and e.line > 0:
                 if data.get("op") == "set":
                     data["op"] = write_op(self.source, file, e.line, data["field"]) or "set"
@@ -430,6 +449,27 @@ class Program:
                 data["line"] = e.line
             ordered.append(data)
         return ordered
+
+    @staticmethod
+    def branch_order(events: list[Event]):
+        """Sort key placing the events of a guard's branch (calls, unlocks, errors, nested
+        guards...) just before the outermost guard whose branch contains them, as the
+        contract says. Non-guard events also get the conditions of those guards
+        (outermost first) joined into `cond`; a guard keeps its own condition."""
+        guards = sorted((e for e in events if e.data["kind"] == "guard" and e.data.get("_branch")),
+                        key=lambda g: (g.line, g.column, g.seq))
+        anchor: dict[int, Event] = {}
+        for e in events:
+            enclosing = [g for g in guards if g is not e and e.line > 0
+                         and g.data["_branch"][0] <= e.line <= g.data["_branch"][1]]
+            e.branch_cond = [g.data["cond"] for g in enclosing]
+            if enclosing:
+                anchor[id(e)] = enclosing[0]
+
+        def key(e: Event):
+            a = anchor.get(id(e), e)
+            return (a.line or 10**9, a.column, a.seq, 0 if a is not e else 1, e.line or 10**9, e.column, e.seq)
+        return key
 
     def to_json(self, roots: list[str], kfuncs: set[str], kernel_version: str,
                 kernel_commit: str | None, limits: Limits | None = None) -> dict:
