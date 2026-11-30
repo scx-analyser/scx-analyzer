@@ -49,5 +49,20 @@ class I1DispatchSnapshotScope(unittest.TestCase):
                 self.assertEqual(snapshot_predicates(ob), [])
 
 
+
+class I1NrStoreSites(unittest.TestCase):
+    def test_nr_only_at_write_once_helpers(self):
+        helpers = {"dsq_inc_nr", "dsq_dec_nr"}
+        found = []
+        for rid, ob in obligations():
+            acc = ob["access"]
+            if acc["struct"] == "scx_dispatch_q" and "nr" in acc["fields"]:
+                found.append(ob["id"])
+                with self.subTest(obligation=f"{rid}/{ob['id']}"):
+                    self.assertEqual(site_functions(ob), helpers)
+                    self.assertEqual(acc["fields"], ["nr"])
+        self.assertEqual(sorted(found), ["local_nr", "nonlocal_nr"])
+
+
 if __name__ == "__main__":
     unittest.main()

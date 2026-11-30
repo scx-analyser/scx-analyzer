@@ -78,9 +78,9 @@ invariants:
             - {lock: bpf_spin_lock, state: not_held, where: access_site, note: "kfunc-wide context condition (I1.bpf_spin_lock.no_calls), not field protection"}
         obligations:
           - id: enqueue_dsq
-            access: {struct: scx_dispatch_q, fields: [list, priq, nr, seq, first_task], op: write, instance: dsq}
+            access: {struct: scx_dispatch_q, fields: [list, priq, seq, first_task], op: write, instance: dsq}
             sites:
-              - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1568, end_line: 1613, note: "rb_add 1568, list_add* 1579-1603, first_task 1584/1596/1605, seq 1610, dsq_inc_nr 1613 (nr at 1370)"}
+              - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1568, end_line: 1610, note: "rb_add 1568, list_add* 1579-1603, first_task 1584/1596/1605, seq 1610; nr is nonlocal_nr (dsq_inc_nr 1370)"}
             when: "dsq->id != SCX_DSQ_LOCAL"
             requires:
               locks:
@@ -103,9 +103,9 @@ invariants:
               - {kind: acquired_on_path, file: kernel/sched/ext.c, line: 1528, end_line: 1530, symbol: dispatch_enqueue}
             note: "p's task_rq lock is not required here: dispatch_enqueue() is also reached from finish_dispatch() (2746) on the dispatching CPU, where p is owned through SCX_OPSS_DISPATCHING, not through its rq lock."
           - id: unlink_dsq
-            access: {struct: scx_dispatch_q, fields: [list, priq, nr, first_task], op: write, instance: dsq}
+            access: {struct: scx_dispatch_q, fields: [list, priq, first_task], op: write, instance: dsq}
             sites:
-              - {function: task_unlink_from_dsq, file: kernel/sched/ext.c, line: 1652, end_line: 1664, note: "rb_erase 1652, list_del_init 1657, dsq_dec_nr 1658 (nr at 1408), first_task 1664"}
+              - {function: task_unlink_from_dsq, file: kernel/sched/ext.c, line: 1652, end_line: 1664, note: "rb_erase 1652, list_del_init 1657, first_task 1664; nr is nonlocal_nr (dsq_dec_nr 1408, called at 1658)"}
             when: "dsq->id != SCX_DSQ_LOCAL"
             requires:
               locks:
@@ -126,14 +126,42 @@ invariants:
                 steps:
                   - {function: scx_bpf_dsq_move_to_local___v2, file: kernel/sched/ext.c, line: 8538, call: "consume_dispatch_q(sch, dspc->rq, dsq, enq_flags)", held: [{lock: rq, instance: dspc->rq}]}
                   - {function: consume_dispatch_q, file: kernel/sched/ext.c, line: 2542, call: "task_unlink_from_dsq(p, dsq)", held: [{lock: rq, instance: rq}, {lock: dsq, instance: dsq}], note: "same-rq branch (rq == task_rq(p), 2541); dsq->lock taken at 2525"}
-                  - {function: task_unlink_from_dsq, file: kernel/sched/ext.c, line: 1658, held: [{lock: rq, instance: task_rq(p)}, {lock: dsq, instance: dsq}]}
+                  - {function: task_unlink_from_dsq, file: kernel/sched/ext.c, line: 1657, held: [{lock: rq, instance: task_rq(p)}, {lock: dsq, instance: dsq}]}
               - root: scx_bpf_dsq_move_to_local___v2
                 steps:
                   - {function: scx_bpf_dsq_move_to_local___v2, file: kernel/sched/ext.c, line: 8538, call: "consume_dispatch_q(sch, dspc->rq, dsq, enq_flags)", held: [{lock: rq, instance: dspc->rq}]}
                   - {function: consume_dispatch_q, file: kernel/sched/ext.c, line: 2549, call: "consume_remote_task(rq, p, enq_flags, dsq, task_rq)", held: [{lock: rq, instance: rq}, {lock: dsq, instance: dsq}], note: "remote branch, after task_can_run_on_remote_rq() (2548)"}
                   - {function: consume_remote_task, file: kernel/sched/ext.c, line: 2432, call: "unlink_dsq_and_lock_src_rq(p, dsq, src_rq)", held: [{lock: dsq, instance: dsq}], note: "this_rq unlocked at 2430"}
                   - {function: unlink_dsq_and_lock_src_rq, file: kernel/sched/ext.c, line: 2415, call: "task_unlink_from_dsq(p, dsq)", held: [{lock: dsq, instance: dsq}], note: "lockdep_assert_held(&dsq->lock) 2412; then holding_cpu = cpu (2416), unlock dsq (2418), lock src_rq (2419)"}
-                  - {function: task_unlink_from_dsq, file: kernel/sched/ext.c, line: 1658, held: [{lock: dsq, instance: dsq}], note: "no rq lock held: the DSQ lock alone protects the unlink"}
+                  - {function: task_unlink_from_dsq, file: kernel/sched/ext.c, line: 1657, held: [{lock: dsq, instance: dsq}], note: "no rq lock held: the DSQ lock alone protects the unlink"}
+          - id: nonlocal_nr
+            access: {struct: scx_dispatch_q, fields: [nr], op: write, instance: dsq}
+            sites:
+              - {function: dsq_inc_nr, file: kernel/sched/ext.c, line: 1370, note: "WRITE_ONCE(dsq->nr, dsq->nr + 1); callers dispatch_enqueue 1613, move_local_task_to_local_dsq 2266"}
+              - {function: dsq_dec_nr, file: kernel/sched/ext.c, line: 1408, note: "WRITE_ONCE(dsq->nr, dsq->nr - 1); caller task_unlink_from_dsq 1658"}
+            when: "dsq->id != SCX_DSQ_LOCAL"
+            requires:
+              locks:
+                - {lock: dsq, instance: dsq, state: held}
+            basis: observed
+            evidence:
+              - {kind: acquired_on_path, file: kernel/sched/ext.c, line: 1528, end_line: 1530, symbol: dispatch_enqueue, note: "caller 1613"}
+              - {kind: acquired_on_path, file: kernel/sched/ext.c, line: 2525, symbol: consume_dispatch_q, note: "caller chain 2542 -> 1658"}
+              - {kind: lockdep_assert, file: kernel/sched/ext.c, line: 2412, symbol: unlink_dsq_and_lock_src_rq, note: "caller chain 2415 -> 1658"}
+            paths:
+              - root: scx_bpf_dsq_move
+                steps:
+                  - {function: scx_bpf_dsq_move, file: kernel/sched/ext.c, line: 8626, call: "scx_dsq_move((struct bpf_iter_scx_dsq_kern *)it__iter, p, dsq_id, enq_flags)", held: []}
+                  - {function: scx_dsq_move, file: kernel/sched/ext.c, line: 8423, call: "move_task_between_dsqs(sch, p, enq_flags, src_dsq, dst_dsq)", held: [{lock: rq, instance: src_rq}, {lock: dsq, instance: src_dsq}]}
+                  - {function: move_task_between_dsqs, file: kernel/sched/ext.c, line: 2506, call: "dispatch_enqueue(sch, dst_rq, dst_dsq, p, enq_flags)", held: [{lock: rq, instance: dst_rq}], note: "non-local destination; src_dsq->lock dropped at 2504"}
+                  - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1613, call: "dsq_inc_nr(dsq, p, enq_flags)", held: [{lock: rq, instance: rq}, {lock: dsq, instance: dsq}], note: "dsq->lock taken at 1529"}
+                  - {function: dsq_inc_nr, file: kernel/sched/ext.c, line: 1370, held: [{lock: dsq, instance: dsq}]}
+              - root: scx_bpf_dsq_move_to_local___v2
+                steps:
+                  - {function: scx_bpf_dsq_move_to_local___v2, file: kernel/sched/ext.c, line: 8538, call: "consume_dispatch_q(sch, dspc->rq, dsq, enq_flags)", held: [{lock: rq, instance: dspc->rq}]}
+                  - {function: consume_dispatch_q, file: kernel/sched/ext.c, line: 2542, call: "task_unlink_from_dsq(p, dsq)", held: [{lock: rq, instance: rq}, {lock: dsq, instance: dsq}], note: "dsq->lock taken at 2525"}
+                  - {function: task_unlink_from_dsq, file: kernel/sched/ext.c, line: 1658, call: "dsq_dec_nr(dsq, p)", held: [{lock: rq, instance: task_rq(p)}, {lock: dsq, instance: dsq}]}
+                  - {function: dsq_dec_nr, file: kernel/sched/ext.c, line: 1408, held: [{lock: dsq, instance: dsq}]}
           - id: unlink_task_link
             access: {struct: task_struct, fields: [scx.dsq_list.node, scx.dsq_priq], op: write, instance: p}
             sites:
@@ -198,9 +226,9 @@ invariants:
             - {lock: bpf_spin_lock, state: not_held, where: access_site, note: "kfunc-wide context condition, not field protection"}
         obligations:
           - id: move_local_dst
-            access: {struct: scx_dispatch_q, fields: [list, nr], op: write, instance: dst_dsq}
+            access: {struct: scx_dispatch_q, fields: [list], op: write, instance: dst_dsq}
             sites:
-              - {function: move_local_task_to_local_dsq, file: kernel/sched/ext.c, line: 2261, end_line: 2266, note: "list_add[_tail] 2262/2264, dsq_inc_nr 2266"}
+              - {function: move_local_task_to_local_dsq, file: kernel/sched/ext.c, line: 2262, end_line: 2264, note: "list_add[_tail] 2262/2264; nr is local_nr (dsq_inc_nr 1370, called at 2266)"}
             requires:
               locks:
                 - {lock: rq, instance: dst_rq, state: held}
@@ -216,7 +244,7 @@ invariants:
                 steps:
                   - {function: scx_bpf_dsq_move_to_local___v2, file: kernel/sched/ext.c, line: 8538, call: "consume_dispatch_q(sch, dspc->rq, dsq, enq_flags)", held: [{lock: rq, instance: dspc->rq}]}
                   - {function: consume_dispatch_q, file: kernel/sched/ext.c, line: 2543, call: "move_local_task_to_local_dsq(sch, p, enq_flags, dsq, rq)", held: [{lock: rq, instance: rq}, {lock: dsq, instance: dsq}]}
-                  - {function: move_local_task_to_local_dsq, file: kernel/sched/ext.c, line: 2266, held: [{lock: rq, instance: dst_rq}, {lock: dsq, instance: src_dsq}], note: "dsq->lock dropped by the caller at 2544 after return"}
+                  - {function: move_local_task_to_local_dsq, file: kernel/sched/ext.c, line: 2264, held: [{lock: rq, instance: dst_rq}, {lock: dsq, instance: src_dsq}], note: "dsq->lock dropped by the caller at 2544 after return"}
           - id: move_local_task_link
             access: {struct: task_struct, fields: [scx.dsq_list.node, scx.dsq], op: write, instance: p}
             sites:
@@ -247,9 +275,9 @@ invariants:
             evidence:
               - {kind: kernel_comment, file: kernel/sched/ext.c, line: 2574, end_line: 2576, note: "local DSQs are protected with rq locks; IMMED tasks are only counted on a local DSQ (1381-1392, 1413)"}
           - id: enqueue_local
-            access: {struct: scx_dispatch_q, fields: [list, nr, seq], op: write, instance: dsq}
+            access: {struct: scx_dispatch_q, fields: [list, seq], op: write, instance: dsq}
             sites:
-              - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1593, end_line: 1613}
+              - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1593, end_line: 1610, note: "list_add* 1593/1603, seq 1610; nr is local_nr"}
             when: "dsq->id == SCX_DSQ_LOCAL"
             requires:
               locks:
@@ -259,6 +287,25 @@ invariants:
               - {kind: kernel_comment, file: kernel/sched/ext.c, line: 2574, end_line: 2576, symbol: dispatch_to_local_dsq}
               - {kind: kernel_comment, file: kernel/sched/ext.c, line: 1830, end_line: 1834, symbol: direct_dispatch, note: "remote local DSQ cannot be locked here, so the enqueue is deferred"}
             note: "dispatch_enqueue() itself takes no lock for a local DSQ (1528) and asserts none; the requirement is on its callers. Not every caller was audited as observed; basis is the kernel comment."
+          - id: local_nr
+            access: {struct: scx_dispatch_q, fields: [nr], op: write, instance: dsq}
+            sites:
+              - {function: dsq_inc_nr, file: kernel/sched/ext.c, line: 1370, note: "WRITE_ONCE(dsq->nr, dsq->nr + 1); callers dispatch_enqueue 1613, move_local_task_to_local_dsq 2266"}
+              - {function: dsq_dec_nr, file: kernel/sched/ext.c, line: 1408, note: "WRITE_ONCE(dsq->nr, dsq->nr - 1); caller task_unlink_from_dsq 1658"}
+            when: "dsq->id == SCX_DSQ_LOCAL"
+            requires:
+              locks:
+                - {lock: rq, instance: "container_of(dsq, struct rq, scx.local_dsq)", state: held}
+            basis: documented
+            evidence:
+              - {kind: kernel_comment, file: kernel/sched/ext.c, line: 2574, end_line: 2576, symbol: dispatch_to_local_dsq, note: "local DSQs are protected with rq locks"}
+            paths:
+              - root: scx_bpf_dsq_move_to_local___v2
+                steps:
+                  - {function: scx_bpf_dsq_move_to_local___v2, file: kernel/sched/ext.c, line: 8538, call: "consume_dispatch_q(sch, dspc->rq, dsq, enq_flags)", held: [{lock: rq, instance: dspc->rq}]}
+                  - {function: consume_dispatch_q, file: kernel/sched/ext.c, line: 2543, call: "move_local_task_to_local_dsq(sch, p, enq_flags, dsq, rq)", held: [{lock: rq, instance: rq}, {lock: dsq, instance: dsq}]}
+                  - {function: move_local_task_to_local_dsq, file: kernel/sched/ext.c, line: 2266, call: "dsq_inc_nr(dst_dsq, p, enq_flags)", held: [{lock: rq, instance: dst_rq}, {lock: dsq, instance: src_dsq}], note: "dst_rq asserted at 2257"}
+                  - {function: dsq_inc_nr, file: kernel/sched/ext.c, line: 1370, held: [{lock: rq, instance: "container_of(dsq, struct rq, scx.local_dsq)"}]}
         applies_to: [scx_bpf_dsq_move_to_local, scx_bpf_dsq_move_to_local___v2, scx_bpf_dsq_move, scx_bpf_dsq_move_vtime]
         enforcement:
           expected: runtime
