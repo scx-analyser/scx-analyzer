@@ -273,7 +273,7 @@
       "properties": {
         "expected": {
           "enum": ["static", "runtime", "static+runtime", "none", "unknown"],
-          "description": "Checks active on a production kernel. static = at BPF load / verify time (mechanisms kfunc_set, verifier); runtime = during execution on every kernel (lock, scx_error, warn, guard, atomic, kf_mask); static+runtime = both; none = neither (potential bug; mechanisms [none], optionally plus lockdep, never unknown); unknown = not determined. lockdep never counts toward runtime because it only runs with CONFIG_LOCKDEP. Same enum as findings.schema.json static_or_runtime; tools/validate_contracts.py checks it against 'mechanisms'."
+          "description": "Checks active on a production kernel. static = at BPF load / verify time (mechanisms kfunc_set, verifier); runtime = during execution on every kernel (lock, scx_error, guard, atomic, kf_mask); static+runtime = both; none = neither (potential bug; mechanisms [none], optionally plus lockdep and/or warn, never unknown); unknown = not determined. lockdep never counts toward runtime because it only runs with CONFIG_LOCKDEP; warn never counts because a WARN only detects the violation (a WARN followed by a return is guard + warn). Same enum as findings.schema.json static_or_runtime; tools/validate_contracts.py checks it against 'mechanisms'."
         },
         "mechanisms": {
           "type": "array",
@@ -287,7 +287,7 @@
     },
     "mechanism": {
       "enum": ["kfunc_set", "verifier", "kf_mask", "lock", "lockdep", "scx_error", "warn", "guard", "atomic", "none", "unknown"],
-      "description": "kfunc_set = membership of a BTF kfunc set registered for a program type (static); verifier = verifier-time check, incl. the set's .filter scx_kfunc_context_filter() (static); kf_mask = legacy runtime current->scx.kf_mask / scx_kf_allowed() (absent in v7.1); lock = lock taken / held; lockdep = lockdep_assert_*(), active only with CONFIG_LOCKDEP and therefore not counted toward enforcement.expected runtime; scx_error = scx_error() aborts the BPF scheduler; warn = WARN_ON*(); guard = condition check with early return / fallback; atomic = atomic op or cmpxchg; none = not enforced (only with expected none); unknown = not determined."
+      "description": "kfunc_set = membership of a BTF kfunc set registered for a program type (static); verifier = verifier-time check, incl. the set's .filter scx_kfunc_context_filter() (static); kf_mask = legacy runtime current->scx.kf_mask / scx_kf_allowed() (absent in v7.1); lock = lock taken / held; lockdep = lockdep_assert_*(), active only with CONFIG_LOCKDEP and therefore not counted toward enforcement.expected runtime; scx_error = scx_error() aborts the BPF scheduler; warn = WARN_ON*(), detection only and therefore not counted toward enforcement.expected runtime (a WARN that stops the access is listed as guard + warn); guard = condition check with early return / fallback; atomic = atomic op or cmpxchg; none = not enforced (only with expected none); unknown = not determined."
     },
     "reference": {
       "type": "object",
@@ -407,8 +407,8 @@
       "additionalProperties": false,
       "properties": {
         "kind": {
-          "enum": ["lockdep_assert", "runtime_check", "acquired_on_path", "kernel_comment"],
-          "description": "lockdep_assert = lockdep_assert_*() of this lock instance; runtime_check = production check (scx_error/WARN/BUG with return) enforcing it; acquired_on_path = the lock is taken on the path before the site; kernel_comment = a kernel comment states the rule."
+          "enum": ["lockdep_assert", "runtime_check", "warn_only", "acquired_on_path", "kernel_comment"],
+          "description": "lockdep_assert = lockdep_assert_*() of this lock instance; runtime_check = production check that stops the access on failure (scx_error/WARN followed by a return, or BUG); warn_only = production WARN that reports a violation but lets the access proceed (detection, not enforcement); acquired_on_path = the lock is taken on the path before the site; kernel_comment = a kernel comment states the rule."
         },
         "file": {"$ref": "#/$defs/path"},
         "line": {"type": "integer", "minimum": 1},
@@ -476,7 +476,7 @@
         },
         "basis": {
           "enum": ["checked", "documented", "observed", "hypothesis"],
-          "description": "Why this is a requirement. checked = the source checks it on every path to the sites (needs lockdep_assert or runtime_check evidence); documented = a kernel comment states it (needs kernel_comment evidence); observed = the lock is acquired or held on every inspected path but the kernel states no rule (needs acquired_on_path or lockdep_assert evidence); hypothesis = proposed, not established by the source (draft rules only)."
+          "description": "Why this is a requirement. checked = the source checks it on every path to the sites (needs lockdep_assert or runtime_check evidence); documented = a kernel comment states it, or a WARN-only check expects it without enforcing it (needs kernel_comment or warn_only evidence); observed = the lock is acquired or held on every inspected path but the kernel states no rule (needs acquired_on_path or lockdep_assert evidence); hypothesis = proposed, not established by the source (draft rules only)."
         },
         "evidence": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/evidence"}},
         "paths": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/call_path"}},

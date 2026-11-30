@@ -42,9 +42,9 @@ invariants:
             - {lock: bpf_spin_lock, state: not_held, where: access_site, note: "kfunc-wide context condition, not field protection"}
         obligations:
           - id: dst_local_dsq
-            access: {struct: scx_dispatch_q, fields: [list, nr], op: write, instance: dst_dsq}
+            access: {struct: scx_dispatch_q, fields: [list], op: write, instance: dst_dsq}
             sites:
-              - {function: move_local_task_to_local_dsq, file: kernel/sched/ext.c, line: 2261, end_line: 2266}
+              - {function: move_local_task_to_local_dsq, file: kernel/sched/ext.c, line: 2262, end_line: 2264, note: "list_add / list_add_tail; nr is dst_local_nr"}
             requires:
               locks:
                 - {lock: rq, instance: dst_rq, state: held}
@@ -60,7 +60,26 @@ invariants:
                 steps:
                   - {function: scx_bpf_dsq_move_to_local___v2, file: kernel/sched/ext.c, line: 8538, call: "consume_dispatch_q(sch, dspc->rq, dsq, enq_flags)", held: [{lock: rq, instance: dspc->rq}]}
                   - {function: consume_dispatch_q, file: kernel/sched/ext.c, line: 2543, call: "move_local_task_to_local_dsq(sch, p, enq_flags, dsq, rq)", held: [{lock: rq, instance: rq}, {lock: dsq, instance: dsq}]}
-                  - {function: move_local_task_to_local_dsq, file: kernel/sched/ext.c, line: 2266, held: [{lock: rq, instance: dst_rq}, {lock: dsq, instance: src_dsq}]}
+                  - {function: move_local_task_to_local_dsq, file: kernel/sched/ext.c, line: 2264, held: [{lock: rq, instance: dst_rq}, {lock: dsq, instance: src_dsq}]}
+          - id: dst_local_nr
+            access: {struct: scx_dispatch_q, fields: [nr], op: write, instance: dsq}
+            sites:
+              - {function: dsq_inc_nr, file: kernel/sched/ext.c, line: 1370, note: "WRITE_ONCE(dsq->nr, dsq->nr + 1)"}
+            when: "dsq->id == SCX_DSQ_LOCAL"
+            requires:
+              locks:
+                - {lock: rq, instance: "container_of(dsq, struct rq, scx.local_dsq)", state: held}
+            basis: documented
+            evidence:
+              - {kind: kernel_comment, file: kernel/sched/ext.c, line: 2574, end_line: 2576, symbol: dispatch_to_local_dsq, note: "local DSQs are protected with rq locks"}
+            paths:
+              - root: scx_bpf_dsq_move_to_local___v2
+                steps:
+                  - {function: scx_bpf_dsq_move_to_local___v2, file: kernel/sched/ext.c, line: 8538, call: "consume_dispatch_q(sch, dspc->rq, dsq, enq_flags)", held: [{lock: rq, instance: dspc->rq}]}
+                  - {function: consume_dispatch_q, file: kernel/sched/ext.c, line: 2543, call: "move_local_task_to_local_dsq(sch, p, enq_flags, dsq, rq)", held: [{lock: rq, instance: rq}, {lock: dsq, instance: dsq}]}
+                  - {function: move_local_task_to_local_dsq, file: kernel/sched/ext.c, line: 2266, call: "dsq_inc_nr(dst_dsq, p, enq_flags)", held: [{lock: rq, instance: dst_rq}, {lock: dsq, instance: src_dsq}], note: "dst_rq asserted at 2257"}
+                  - {function: dsq_inc_nr, file: kernel/sched/ext.c, line: 1370, held: [{lock: rq, instance: "container_of(dsq, struct rq, scx.local_dsq)"}]}
+            note: "The nr store is in the helper, not at the call 2266; instances differ from dst_local_dsq (dsq vs dst_dsq), hence a separate obligation."
         applies_to: [scx_bpf_dsq_move_to_local, scx_bpf_dsq_move_to_local___v2]
         enforcement:
           expected: runtime
