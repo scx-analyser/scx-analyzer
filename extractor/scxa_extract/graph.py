@@ -235,9 +235,10 @@ class Program:
             if root in self.nodes and root not in depth:
                 depth[root] = 0
                 queue.append(root)
+        root_set = set(roots)
         while queue:
             name = queue.popleft()
-            if not self.expanded(name, depth[name], set(roots), limits):
+            if not self.expanded(name, depth[name], root_set, limits):
                 continue
             expanded.add(name)
             for site in self.callees(self.nodes[name]):
