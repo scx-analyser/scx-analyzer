@@ -11,8 +11,8 @@
       "type": "object", "additionalProperties": false,
       "required": ["version", "commit"],
       "properties": {
-        "version": {"const": "v7.1"},
-        "commit": {"const": "8cd9520d35a6c38db6567e97dd93b1f11f185dc6"}
+        "version": {"$ref": "#/$defs/text"},
+        "commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"}
       }
     },
     "graph_sha256": {"$ref": "#/$defs/sha256"},

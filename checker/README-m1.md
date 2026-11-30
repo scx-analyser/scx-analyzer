@@ -1,183 +1,182 @@
-# M1 integration slice: proposed handoff contract and blocked-input preflight
+# M1: integration readiness preflight
 
-As inspected on 2026-11-25, the repository has no published Epic B branch, PR
-or extraction artifact. Main's `extractor/` contains only its README. Published
-`harness-results` artifacts belong to Epic D. There is no extracted graph to
-connect to the semantic analyzers yet.
+As inspected on 2026-11-30, C1/C2/C3/C4, A1/A2/I1/I2 and B1 (#62) are merged.
+Real Epic B extraction is published in open B8 [PR #69](https://github.com/scx-analyser/scx-analyzer/pull/69).
+M1 accepts that graph under B1's contract and reports available inputs and
+missing semantic evidence. **It does not perform end-to-end verification.**
 
-This fallback is based on reviewed main `e3693c818c3c2115c288ec83e25f68f6fc6fe704`
-(merged C1). `checker.m1` validates proposed handoff inputs and emits explicit
-UNKNOWN readiness coverage. It does not extract events, call C2/C3/C4, compile
-catalog policies, verify source/publication, or register a semantic plugin.
-The C2/C3/C4 PR branches and shared contracts remain unchanged.
+`checker.m1` calls no analyzer and registers no plugin. Valid inputs always
+produce six UNKNOWN readiness records and exit **3 (blocked)**. Matching source
+headers or a sidecar cannot change that. C1 and shared schemas are unchanged.
 
-## Scope and source boundary
+## Published extraction inspected
 
-The requested real roots are:
+Inspected producer: `bff5441e77515e28460f482f8b683a7cbc3e3671`.
+`extractor/out/v7.1.callgraph.json` has 59 roots and 199 nodes, and validates
+against the merged callgraph schema. Its raw-file SHA-256 is
+`2f0a0bfa07f576be71128e620108394d129d43e537edde7034a91c153ba1f10c`;
+its canonical graph fingerprint (defined below) is
+`8bfaf07f5d32e1a4e02f750e2b4efa595601e9d3e1f61c15e38027a3f6d08171`.
 
-| Root | Candidate shared-state target, requiring reviewed access bindings |
-|---|---|
-| `scx_bpf_kick_cpu` | Calling rq's kick masks; existing C4 source example targets the atomic normal-mask update at ext.c:8921. |
-| `scx_bpf_cpuperf_set` | Target rq's `scx.cpuperf_target`. |
-| `scx_bpf_test_and_clear_cpu_idle` | Idle-mask updates through the idle helper. |
+All requested roots are expanded kfunc nodes with located calls and events:
 
-These are discovery targets, not installed policies. No site annotations or
-graphs for them are shipped as extracted data. Tests use invented `synthetic.c`
-events with `illustrative: true`; an invalid example URL explicitly identifies
-the test publication claim as fictitious.
+| Root | Recorded shared-state access examples | Current catalog binding |
+|---|---|---|
+| `scx_bpf_kick_cpu` | `scx_kick_cpu`: `rq.scx.cpus_to_*`, ext.c:8919/8921/8924/8926, atomic, expression `this_rq` | Merged I1 supplies entry context only; I3 is not merged. |
+| `scx_bpf_cpuperf_set` | `rq.scx.cpuperf_target`, ext.c:9458, write, expression `rq` | Exact structural match to `I1.rq_scx.rq_lock/cpuperf_target`; applicability and protection remain unproved. |
+| `scx_bpf_test_and_clear_cpu_idle` | `scx_idle_test_and_clear_cpu`: idle-mask events, ext_idle.c:103/105/109 | Merged I1 supplies entry context only; I3 is not merged. |
 
-The proposed slice accepts only reference version `v7.1`, full commit
-`8cd9520d35a6c38db6567e97dd93b1f11f185dc6`. A mismatch is an explicit input error.
-This pins the proposed analysis scope, not a change to `KERNEL_VERSION` or a
-claim about another kernel. Main still has the TBD pin; A1 PR #50 records the
-course-kernel confirmation. Central pin/configuration reconciliation remains
-necessary before real integration. Supplying the expected SHA is not evidence
-that a graph was actually extracted from that source.
+These are **extracted claims**, not independently reconstructed source semantics.
+The idle SMT event at 103 is classified as `write`; the event at 105 is
+`atomic/rmw`. M1 reports these labels verbatim and does not resolve outstanding
+B5/I3 classification questions. Conditional acquisitions/releases and branch
+outcomes cannot be proved from this stream.
 
-## Implemented input contract
+The adjacent published `v7.1.ir-manifest.txt` records clang 18.1.3, configuration
+SHA-256 `eff72ca65cb9d386713c2a4fc5a3b16e764c1f2fcf96593cec17269f126ceae4`
+and two IR digests. M1 does not ingest/authenticate that manifest, rebuild the
+kernel or verify source/configuration fidelity. A missing configuration digest
+**input** does not mean no manifest has been published.
 
-`preflight(callgraph=None, sidecar=None) -> dict` accepts two separate objects:
+## Provenance and inputs
 
-1. **Callgraph:** unchanged `contracts/callgraph.schema.json`. No default graph
-   is loaded. Only real published B output should be used as extraction in a
-   demonstration. Partial/illustrative data can be inspected, but stays UNKNOWN.
-   Declared roots must exist as nodes. Missing requested roots receive coverage
-   records instead of silently disappearing.
-2. **Sidecar:** proposed, checker-owned `m1-sidecar.schema.json`. This is a
-   site-binding preflight profile, not a shared contract change or a complete
-   executable proof format. A sidecar without its graph is rejected.
+`preflight(callgraph=None, sidecar=None, *, catalogs=None) -> dict` reads
+`KERNEL_VERSION` and `KERNEL_COMMIT` on each call. Both graph fields must match:
+currently `v7.1` and full commit
+`8cd9520d35a6c38db6567e97dd93b1f11f185dc6`. Missing commits, abbreviated SHAs,
+other versions (including TBD) and mismatches are errors. Pin files are unchanged.
+Matching these strings does not verify how extraction ran.
 
-Sidecar fields:
+- **Graph:** unchanged B1 `contracts/callgraph.schema.json`. No default graph
+  is loaded. Declared roots must exist as nodes. Absent requested roots keep
+  their UNKNOWN records. Illustrative inputs stay explicitly flagged.
+- **Catalogs:** available merged `catalog/invariants/I1.yaml` and `I3.yaml` by
+  default; I3 is currently absent. Optional `catalogs=[...]` or repeated M1-only
+  `--catalog FILE` arguments accept explicit documents. Every document must pass
+  the shared schema and match both repository pins. Duplicate family/rule/
+  obligation identities and wrong rule-family prefixes are rejected. This does
+  not replace Epic A's semantic validator or authenticate catalog claims.
+- **Sidecar:** optional checker-owned `m1-sidecar.schema.json`, separate from
+  extraction. This proposed site inventory is not an executable proof/CFG
+  format. A sidecar without its exact graph is rejected.
 
-| Field | Meaning |
-|---|---|
-| `format` | Exactly `scxa.m1.sidecar.v1`. |
-| `origin` | Exactly `hand_reviewed_source_annotations`; annotations stay separate from extracted facts. |
-| `source.version`, `source.commit` | Exact reference version/full kernel commit for every annotation/reference in this sidecar. |
-| `graph_sha256` | SHA-256 of UTF-8 canonical JSON: `json.dumps(graph, sort_keys=True, separators=(",", ":"), allow_nan=False)`. Matches C4's fingerprint definition. Array order is retained. |
-| `extraction_claim` | Claimed repository, full **producer** revision, HTTPS publication URL and generator; optional `.config` SHA-256. The producer revision and kernel commit have different meanings. Claims are never authenticated by this preflight. |
-| `sites` | Hand-reviewed site inventory, each bound to root, A2 rule/obligation IDs, function/file/line/event index, field, write/atomic kind, accessed-object identity and source reference. Empty means no supplied site bindings. |
+The sidecar fixes `format: scxa.m1.sidecar.v1` and
+`origin: hand_reviewed_source_annotations`. It binds the kernel version/full
+commit, generator and graph fingerprint. `extraction_claim` records the
+repository, full **producer** revision, HTTPS URL and optional configuration
+digest. Producer revision and kernel commit differ. All claims stay unauthenticated.
 
-Each site must match an existing defined graph function, exact event kind,
-field and location. Its source reference must cover that line in the same
-function/file, with repository-relative POSIX paths. Duplicate bindings are
-rejected; different objects and different conjunctive obligations remain
-separate. Object strings are **claims**, not alias proofs. Event existence does
-not establish a root-to-helper path. Unordered `writes` cannot supply an event.
-JSON Schema's integral numeric indices (including `0.0`) are accepted for
-lookup; fractional/boolean indices are rejected and input annotations stay unchanged.
+The fingerprint is SHA-256 of UTF-8 canonical JSON:
+`json.dumps(graph, sort_keys=True, separators=(",", ":"), allow_nan=False)`.
+This matches C4 and retains array order. A stale fingerprint is an error;
+a matching fingerprint does not prove extraction correctness.
 
-A matching hash detects stale annotation binding, not incorrect extraction.
-A matching URL/generator/config hash proves no publication, source fidelity,
-CFG completeness, predicate, lock ownership or object relationship. The profile
-therefore rejects injected CFG/proof/completeness flags rather than treating
-them as analysis evidence. Those inputs require a separately agreed executable
-model/translation once B output and the reviewed analyzer stack are available.
+Each proposed site must match:
 
-## Output contract
+- An available non-illustrative, `source_verified`, `role: protection` rule,
+  its `applies_to` root and one non-hypothesis obligation. Draft/entry-state
+  rules cannot become access obligations. Status labels are still untrusted.
+- A graph function reachable through recorded direct call edges with matching
+  call events. This is reported connectivity, not a feasible execution,
+  argument-binding or dominance proof. Adjacency alone and indirect calls do
+  not supply a sidecar binding.
+- Exact event index, function/file/line, field, write/atomic kind and object
+  expression, plus the obligation's field/kind/instance and site range. No
+  expression normalization or alias inference occurs. Missing expressions or
+  another rq/DSQ instance are rejected.
+- A covering reference in the same function/file with relative POSIX paths.
 
-The returned `scxa.m1.preflight.v1` object contains:
+Duplicates are rejected. Different events/objects and conjunctive obligations
+stay separate; a range needs one binding per relevant event. Integral JSON
+indices such as `0.0` work without changing input; fractional/bool indices fail.
+Unknown keys at every sidecar level reject injected CFG/proof/completeness/
+trust/runtime flags. Structurally consistent annotations never become trusted.
+
+## Output and exit codes
+
+The `scxa.m1.preflight.v1` wrapper contains:
 
 - `status: blocked`, `analysis_performed: false`, `analyzers_called: []`.
-- `expected_source`: the intended reference, explicitly distinct from verified
-  graph provenance.
-- `extraction`: the supplied publication claim, or null, with both
-  `publication_verified` and `source_verified` false.
-- `coverage`: exactly one record per requested root, whether it is present in
-  graph roots, and explicit blockers. Root presence is not path coverage.
-- `annotations`: whether provided, how many site bindings were structurally
-  checked, and `semantics_evaluated: false`.
-- `static_findings`: an envelope validated against the **real unchanged**
-  findings schema. It contains six UNKNOWN readiness records: I1 and I3 for each
-  requested root. They describe requested coverage, including unavailable roots,
-  and contain no fabricated access/call path. Matching site claims retain their
-  rule/obligation, field, object, source reference, expected commit and graph
-  fingerprint in evidence. With no graph, `kernel_version` is `unknown` and
-  `callgraph` is omitted. These records are not production-plugin results.
-  Each record explicitly states `record_kind: requested_coverage` and
-  `applicability: unknown`; it does not assert that the family applies to the
-  root. Publication/source verification, site-binding trust and runtime
-  inclusion are false **inside the envelope**, with annotation origin retained,
-  so exporting it independently cannot lose these qualifications.
-- `runtime_results`: excluded, with no correlation performed.
+- Repository pins and supplied headers/claims, with matching metadata separate
+  from false source/publication/configuration verification.
+- Three coverage rows with requested-root presence, reported graph reachability,
+  raw located accesses, event counts, opaque/missing functions, indirect calls,
+  unsequenced calls and unordered field metadata. These are not executed paths
+  or completeness attestations. Cycles are visited once.
+- Catalog candidates and declared obligation IDs, plus exact recorded-site
+  matches where available. Candidates do not establish applicability: `when`,
+  captures, predicates, locks and all conjuncts still need semantic translation.
+- `static_findings`: the real shared findings envelope, with **six UNKNOWN**
+  records (I1 and I3 for each root). Each retains `record_kind: requested_coverage`,
+  `applicability: unknown`, blockers and false trust/analysis/runtime flags when
+  exported alone. No access assessment or invented call path is attached. With
+  no graph the version is `unknown` and `callgraph` is absent; otherwise it holds
+  the canonical digest. These are not production-plugin findings.
+- Sidecar counts with `semantics_evaluated: false`; runtime results excluded.
 
-There is no I2/C5 analysis in this slice. Neither permissions nor callback entry
-locks constitute a field-protection policy. The no-input report has no source
-access facts, locks, CFG edges or asserted completeness to bind or evaluate.
+Exit **3** means a valid blocked report; **2** means invalid input, with concise
+errors/JSON paths. No positive semantic exit exists. No input reports
+`extraction_input_missing`, not absence of published Epic B work. Empty C1
+plugin findings do not prove safety.
 
-## Exact missing handoff inputs and API translation
+## Remaining handoff requirements
 
-Inspected API revisions: C2 `dc7e147` (#49), C3 `0cc197d` (#51), C4 `fe11573`
-(#54), revised A2 `fa34ff0` (#52), and A5 `80c465f` (#56). No unmerged analyzer
-code is copied into this branch. The current base has the original C1 catalog
-schema, so a real A2 catalog adapter is pending.
+- **Epic B / Haytam:** finish B2/B5/B6 reviews and the B merge chain. Supply
+  accurately classified located ordered effects, explicit opaque/indirect
+  boundaries, branch outcomes/joins/exits/cleanup, argument/object relationships,
+  extraction limits and build/configuration provenance. Array or line order
+  cannot prove dominance, conditional acquisition success or release coverage.
+  Expressions alone do not establish aliases across scopes.
+- **Epic A / Adenis:** resolve I3 #56 correctness blockers and review exact
+  field/site/object obligations. Entry permissions and callback locks are
+  supporting context, not graded shared-state protection requirements. Draft
+  hypotheses and observations alone must not become mandatory policies.
+  WARN-only detection is not prevention.
+- **Epic C / Houssam:** review catalog-to-policy translation and graph-bound
+  evidence. C2 needs actual callback/program type/configuration and identities.
+  C3 needs justified entry state, object-specific locks/modes, complete effects/
+  exit joins and `ControlSemantics`. C4 needs predicates, polarity, argument
+  bindings/stability and reviewed per-access dominance. Branched functions must
+  not be labelled linear. C3's function/field policy must not widen a site rule.
+  Module-specific C2/C3/C4 types differ; preserve provenance, budgets and UNKNOWN.
+- **Epic D / Othmane:** keep D4 runtime observations independent. A future join
+  needs root/family/rule and kernel/configuration/scenario identity. Runtime
+  `ok` is not static safety; a runtime error does not prove all writes prevented.
+  M1 neither downloads nor ingests D4 observations.
 
-| Consumer | Required input / future mapping |
-|---|---|
-| C1 `runner.check(callgraph, catalog)` | Actual graph plus a catalog valid against the agreed merged A2 schema, matching full provenance. Load only explicitly enabled reviewed family plugins. An empty registry is not a safety claim. |
-| C2 `context.get_context(...)` | Explicit BPF callback, program type, attachment, full source version/commit and enabled CONFIGs. Map subject-task/cpu/object identities explicitly. Kernel kfunc roots alone do not identify their BPF caller context. These scenario facts may come from D, rather than B's kernel graph. |
-| C3 `lockset.analyze(...)` | Reviewed `ProtectionPolicy`; precise symbolic-to-object lock bindings and modes; justified entry state; `Provenance`; per-event `ControlSemantics`; complete ordered calls, writes/atomics, successful acquisitions and all releases/cleanup paths. Never turn lockdep assertions into ownership. |
-| C4 `guards.analyze(...)` | Exact root/site/object `GuardPolicy`s; `Model` bound to graph/config/source; complete per-function evidence; guard polarity and exits; argument/object bindings, stability/preservation and, for branched sites, reviewed `DominanceEvidence`. Mark branched functions nonlinear. |
+The first genuine verdict needs one reviewed applicable obligation and a
+correctly extracted, identity-bound access path with sufficient branch/effect/
+provenance evidence, then explicit analyzer dispatch and faithful aggregation.
+The current 9458 I1 match is a binding candidate, not that proof. Full end-to-end
+integration remains blocked and PR #61 stays draft.
 
-Epic B's minimum deliverable is schema-valid extraction for the three roots,
-including recursive located direct calls, ordered side effects and explicit
-opaque/indirect boundaries. The supplemental evidence must identify function
-entry, both branch outcomes, joins/exits, scoped releases, conditional effects,
-parameter/return/object relationships, build/configuration, extraction limits
-and completeness. CFG order cannot be reconstructed from source line order or
-LLVM basic-block print order. Missing scope releases or uncertain aliases stay
-UNKNOWN. Unsupported returns/fallback target rewriting require explicit gaps.
+## Commands and regression data
 
-A/C must supply a reviewed catalog-to-policy translation, not ask B to invent
-obligations. Validate actual A2 `obligations`, resolve root applicability and
-every `when`, predicate, capture, access kind, site, object and lock mode. Keep
-`entry_state`, draft/hypothesis and merely observed facts out of mandatory
-protection policies. `source_verified` alone does not establish an obligation.
-WARN/reporting-only checks do not imply prevention. C3 policies currently match
-function/field/access, so a site-specific rule cannot be widened unless it is
-proved uniform at every matching site. All applicable conjuncts remain required.
-
-Construct module-qualified C2/C3/C4 types explicitly; similarly named source
-and lock identity classes are not interchangeable. Retain all UNKNOWN coverage
-and budgets. Only then dispatch the analyzers and use their schema-compatible
-UNKNOWN adapters. Defining reviewed kernel-level HOLDS/VIOLATED aggregation is
-separate work; it is not needed to show honest model diagnostics in M1.
-
-## D4 remains separate
-
-PR #60's [published run](https://github.com/scx-analyser/scx-analyzer/actions/runs/45254243117)
-has D4 pass/fail observations for these three roots. Those observations are
-runtime harness results, not extracted events or static protection evidence.
-This preflight neither downloads nor imports them. A future report may join on
-root/family/rule plus exact kernel/configuration/scenario identity, preserving
-the independent static and runtime columns. A runtime error does not prove
-that every relevant write was prevented; an `ok` result does not prove safety.
-
-## Commands and observed results
-
-Python 3.12+ and C1's `checker/requirements.txt` dependencies suffice.
+Python 3.12+ and `checker/requirements.txt` suffice:
 
 ```text
 python -m checker.m1
+python -m checker.m1 --callgraph path/to/published-v7.1.callgraph.json
+python -m checker.m1 --callgraph graph.json --sidecar sites.json --catalog catalog.yaml
 python -m unittest discover -s checker/tests -p test_m1.py -v
 python -m unittest discover -s checker/tests -v
+python -m unittest discover -s catalog/scripts -p "test_*.py" -v
+python -m unittest discover -s tools/tests -v
 python tools/validate_contracts.py
 python -m checker check
 git diff --check
 ```
 
-The first command emits JSON: `blocked`, no analyzers called, six UNKNOWN
-readiness records and missing-extraction/sidecar/policy-adapter/dispatch blockers.
-Its exit code is **3 (blocked)**, not success. Malformed/mismatched inputs use
-**2** with a concise error/path. No command substitutes the illustrative fixture
-for missing extraction. A future actual handoff can be structurally inspected
-with `python -m checker.m1 --callgraph <published.json> --sidecar <reviewed.json>`;
-this still returns blocked because structural consistency is not semantic
-integration. Extract `static_findings` when a consumer needs only the shared
-findings envelope; the whole preflight report has its own wrapper contract.
+No-input and full published-graph runs exit 3 with six UNKNOWN findings and zero
+analyzer calls. The latter identifies all three expanded roots and recorded
+sites above, retaining opaque/CFG/alias/provenance and adapter blockers.
+Wrong/missing commits exit 2 without a report.
 
-Current tests exercise consistency, source/hash mismatches, exact sites,
-missing roots/events, separate identities/obligations, non-inference of paths,
-publication claims and runtime separation. They establish host contract
-behavior, not real Linux analysis. Until B publishes extraction and the A/C
-model/adapter inputs are reviewed, the 3-root end-to-end goal remains blocked.
+`tests/data/m1-b8-projection.json` is a **labelled regression projection**, not
+an original/full extractor artifact: five nodes copied verbatim from the
+published revision, three roots, omitted destinations still referenced. Its
+wrapper records original raw/canonical digests. It adds no events, source
+annotations or completeness claims. The full unmodified artifact is separately
+tested in a disposable integration copy. Other tests use visibly invented
+`synthetic.c` data; even adversarial `source_verified` labels stay untrusted.
+Host tests establish preflight behavior, not Linux runtime safety.
