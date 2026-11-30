@@ -392,7 +392,7 @@ invariants:
             evidence:
               - {kind: acquired_on_path, file: kernel/sched/ext.c, line: 2419, symbol: unlink_dsq_and_lock_src_rq}
               - {kind: acquired_on_path, file: kernel/sched/ext.c, line: 2625, end_line: 2628, symbol: dispatch_to_local_dsq, note: "locked_rq = src_rq"}
-            note: "These reads are the check, so only the lock is required here; either outcome is valid. holding_cpu != this CPU means dispatch_dequeue() won and cleared the token (1690 / 1713): unlink_dsq_and_lock_src_rq returns false and consume_remote_task restores this_rq (2435-2438); dispatch_to_local_dsq skips the move and restores rq (2655-2658). That is a correct cancellation, not a violation. The success facts bind to the dependent writes in owned_continuation and release_same_rq. Expected-accept case: dequeue wins the handoff."
+            note: "These reads are the check, so only the lock is required here; either outcome is valid. holding_cpu != this CPU means dispatch_dequeue() won and cleared the token (1690 / 1713): unlink_dsq_and_lock_src_rq returns false and consume_remote_task restores this_rq (2435-2438); dispatch_to_local_dsq skips the move and restores rq (2655-2658). That is a correct cancellation, not a violation. The success facts bind to the dependent writes in owned_continuation and release_same_rq. Expected-accept case: dequeue wins the handoff. This is a read obligation (op: read): a checker matches it against the call-graph node's reads list, not against its write/atomic events."
           - id: owned_continuation
             access: {struct: task_struct, fields: [scx.sticky_cpu], op: write, instance: p}
             sites:

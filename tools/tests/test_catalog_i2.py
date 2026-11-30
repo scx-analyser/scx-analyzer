@@ -78,6 +78,7 @@ class I2ReadObligations(unittest.TestCase):
 
     def test_revalidate_requires_only_the_lock(self):
         ob = obligation("I2.holding_cpu.handoff", "revalidate")
+        self.assertEqual(ob["access"]["op"], "read")
         self.assertEqual(exprs(ob), [])
         locks = ob["requires"]["locks"]
         self.assertEqual([(l["lock"], l["instance"]) for l in locks], [("rq", "src_rq")])
