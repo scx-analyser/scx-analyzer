@@ -64,5 +64,36 @@ class I1NrStoreSites(unittest.TestCase):
         self.assertEqual(sorted(found), ["local_nr", "nonlocal_nr"])
 
 
+
+class I1DraftOneFieldPerSetter(unittest.TestCase):
+    STORES = {
+        ("scx_bpf_task_set_slice", "scx.slice"),
+        ("scx_bpf_task_set_dsq_vtime", "scx.dsq_vtime"),
+        ("scx_bpf_dsq_insert___v2", "scx.slice"),
+        ("scx_dsq_insert_vtime", "scx.slice"),
+        ("scx_dsq_insert_vtime", "scx.dsq_vtime"),
+    }
+
+    def test_each_field_bound_only_to_its_setters(self):
+        pairs = set()
+        for rid, ob in obligations():
+            if rid != "I1.task_slice_vtime.unlocked_writers":
+                continue
+            for s in ob["sites"]:
+                for f in ob["access"]["fields"]:
+                    pairs.add((s["function"], f))
+        self.assertEqual(pairs, self.STORES)
+
+
+class I1IndirectSitesHavePaths(unittest.TestCase):
+    def test_paths_present(self):
+        obs = {ob["id"]: ob for _, ob in obligations()}
+        for ob_id, site in (("balance_flags", "balance_one"), ("dequeue_claim_cmpxchg", "ops_dequeue")):
+            with self.subTest(obligation=ob_id):
+                self.assertTrue(obs[ob_id].get("paths"))
+                for path in obs[ob_id]["paths"]:
+                    self.assertEqual(path["steps"][-1]["function"], site)
+
+
 if __name__ == "__main__":
     unittest.main()

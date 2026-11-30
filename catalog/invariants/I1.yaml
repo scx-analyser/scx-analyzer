@@ -390,6 +390,14 @@ invariants:
             basis: checked
             evidence:
               - {kind: lockdep_assert, file: kernel/sched/ext.c, line: 2890, symbol: balance_one}
+            paths:
+              - root: scx_bpf_dsq_move_to_local___v2
+                entry:
+                  - {function: pick_task_scx, file: kernel/sched/ext.c, line: 3240, note: "ext_sched_class.pick_task (4554): do_pick_task_scx(rq, rf, false)"}
+                  - {function: do_pick_task_scx, file: kernel/sched/ext.c, line: 3175, note: "balance_one(rq, prev)"}
+                steps:
+                  - {function: balance_one, file: kernel/sched/ext.c, line: 2891, held: [{lock: rq, instance: rq}], note: "entry prefix, not called by the root: the flags are written here (2891-2892), then balance_one -> scx_dispatch_sched (2931) -> SCX_CALL_OP(dispatch) (2844) runs the callback that calls the root, on the same rq"}
+            note: "Entry-state write: it happens before ops.dispatch is invoked, so no kfunc reaches it by direct calls. The path lists the callers that lead to it and to the root's callback."
         applies_to: [scx_bpf_cpuperf_set, scx_bpf_dsq_move_to_local, scx_bpf_dsq_move_to_local___v2, scx_bpf_dsq_move, scx_bpf_dsq_move_vtime]
         enforcement:
           expected: runtime
@@ -491,6 +499,18 @@ invariants:
               - {kind: kernel_comment, file: kernel/sched/ext.c, line: 2089, end_line: 2093, symbol: ops_dequeue, note: "caller holds p's rq lock, so QUEUEING cannot be observed"}
               - {kind: kernel_comment, file: kernel/sched/ext.c, line: 2095, end_line: 2103, symbol: ops_dequeue, note: "QUEUED implies custody; retry is bounded"}
               - {kind: runtime_check, file: kernel/sched/ext.c, line: 2104, end_line: 2106, symbol: ops_dequeue}
+            paths:
+              - root: scx_bpf_dsq_move_to_local___v2
+                steps:
+                  - {function: scx_bpf_dsq_move_to_local___v2, file: kernel/sched/ext.c, line: 8538, call: "consume_dispatch_q(sch, dspc->rq, dsq, enq_flags)", held: [{lock: rq, instance: dspc->rq}]}
+                  - {function: consume_dispatch_q, file: kernel/sched/ext.c, line: 2549, call: "consume_remote_task(rq, p, enq_flags, dsq, task_rq)", held: [{lock: rq, instance: rq}, {lock: dsq, instance: dsq}]}
+                  - {function: consume_remote_task, file: kernel/sched/ext.c, line: 2433, call: "move_remote_task_to_local_dsq(p, enq_flags, src_rq, this_rq)", held: [{lock: rq, instance: src_rq}]}
+                  - {function: move_remote_task_to_local_dsq, file: kernel/sched/ext.c, line: 2291, call: "deactivate_task(src_rq, p, 0)", held: [{lock: rq, instance: src_rq}]}
+                  - {function: deactivate_task, file: kernel/sched/core.c, line: 2223, call: "dequeue_task(rq, p, flags)", held: [{lock: rq, instance: rq}]}
+                  - {function: dequeue_task, file: kernel/sched/core.c, line: 2197, call: "p->sched_class->dequeue_task(rq, p, flags)", held: [{lock: rq, instance: rq}], note: "indirect call through sched_class; for an SCX task it is dequeue_task_scx (ext.c:4548)"}
+                  - {function: dequeue_task_scx, file: kernel/sched/ext.c, line: 2166, call: "ops_dequeue(rq, p, deq_flags)", held: [{lock: rq, instance: rq}]}
+                  - {function: ops_dequeue, file: kernel/sched/ext.c, line: 2109, held: [{lock: rq, instance: rq}], note: "on this path p was just taken off a DSQ, so ops_state is NONE and the switch breaks at 2086-2087; the cmpxchg runs when p is QUEUED in BPF custody, i.e. from the core's own dequeue_task / set_next_task_scx (2974)"}
+            note: "Reached from the kfunc only through the indirect sched_class.dequeue_task call (core.c:2197); the core-sched entry set_next_task_scx (2974) is not under any kfunc."
         applies_to: [scx_bpf_dsq_move_to_local, scx_bpf_dsq_move_to_local___v2]
         enforcement:
           expected: runtime
@@ -647,22 +667,41 @@ invariants:
           locks:
             - {lock: bpf_spin_lock, state: not_held, where: access_site}
         obligations:
-          - id: task_set
-            access: {struct: task_struct, fields: [scx.slice, scx.dsq_vtime], op: write, instance: p}
+          - id: task_set_slice
+            access: {struct: task_struct, fields: [scx.slice], op: write, instance: p}
             sites:
-              - {function: scx_bpf_task_set_slice, file: kernel/sched/ext.c, line: 8854}
-              - {function: scx_bpf_task_set_dsq_vtime, file: kernel/sched/ext.c, line: 8877}
+              - {function: scx_bpf_task_set_slice, file: kernel/sched/ext.c, line: 8854, note: "p->scx.slice = slice"}
             requires:
               locks:
                 - {lock: rq, instance: task_rq(p), state: held, note: "hypothesis; not required or checked by the kernel"}
             basis: hypothesis
             evidence:
               - {kind: kernel_comment, file: include/linux/sched/ext.h, line: 210, end_line: 231, note: "fields documented as BPF-modifiable; no lock rule stated"}
-          - id: dsq_insert
-            access: {struct: task_struct, fields: [scx.slice, scx.dsq_vtime], op: write, instance: p}
+          - id: task_set_dsq_vtime
+            access: {struct: task_struct, fields: [scx.dsq_vtime], op: write, instance: p}
             sites:
-              - {function: scx_bpf_dsq_insert___v2, file: kernel/sched/ext.c, line: 8207, end_line: 8210}
-              - {function: scx_dsq_insert_vtime, file: kernel/sched/ext.c, line: 8233, end_line: 8238}
+              - {function: scx_bpf_task_set_dsq_vtime, file: kernel/sched/ext.c, line: 8877, note: "p->scx.dsq_vtime = vtime"}
+            requires:
+              locks:
+                - {lock: rq, instance: task_rq(p), state: held, note: "hypothesis; not required or checked by the kernel"}
+            basis: hypothesis
+            evidence:
+              - {kind: kernel_comment, file: include/linux/sched/ext.h, line: 210, end_line: 231, note: "fields documented as BPF-modifiable; no lock rule stated"}
+          - id: dsq_insert_slice
+            access: {struct: task_struct, fields: [scx.slice], op: write, instance: p}
+            sites:
+              - {function: scx_bpf_dsq_insert___v2, file: kernel/sched/ext.c, line: 8207, end_line: 8210, note: "p->scx.slice at 8208 / 8210"}
+              - {function: scx_dsq_insert_vtime, file: kernel/sched/ext.c, line: 8233, end_line: 8236, note: "p->scx.slice at 8234 / 8236"}
+            requires:
+              locks:
+                - {lock: rq, instance: task_rq(p), state: held, note: "hypothesis; from ops.dispatch p may be any task, whose rq is not held"}
+            basis: hypothesis
+            evidence:
+              - {kind: kernel_comment, file: kernel/sched/ext.c, line: 8175, end_line: 8182, symbol: scx_bpf_dsq_insert, note: "no restrictions on @p from ops.dispatch; 'doesn't have any locking restrictions'"}
+          - id: dsq_insert_vtime
+            access: {struct: task_struct, fields: [scx.dsq_vtime], op: write, instance: p}
+            sites:
+              - {function: scx_dsq_insert_vtime, file: kernel/sched/ext.c, line: 8238, note: "p->scx.dsq_vtime = vtime; scx_bpf_dsq_insert___v2 never writes dsq_vtime"}
             requires:
               locks:
                 - {lock: rq, instance: task_rq(p), state: held, note: "hypothesis; from ops.dispatch p may be any task, whose rq is not held"}
