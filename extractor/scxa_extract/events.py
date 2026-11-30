@@ -8,7 +8,7 @@ order of straight-line code; it is not a control-flow graph.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from .debuginfo import Frame, Source
 from .fields import FieldResolver
@@ -44,6 +44,9 @@ LOCK_CALLS.update({
 # changed meanwhile (core.c:644, 670): their net effect is one acquisition, so the
 # retry unlock is not an event.
 RETRY_LOCK_FRAMES = {"raw_spin_rq_lock_nested", "raw_spin_rq_trylock"}
+# WARN()/WARN_ONCE() with a format on x86-64 (HAVE_ARCH_BUG_FORMAT_ARGS): a __bug_table
+# entry plus a call through this static-call trampoline, with no ud2.
+WARN_TRAP = "__SCT__WARN_trap"
 ASSERT_CALL = "lock_is_held_type"
 ERROR_CALLS = ("scx_exit", "scx_vexit", "__scx_exit")
 SCX_EXIT_ERROR = 1024            # enum scx_exit_kind: SCX_EXIT_ERROR and above are errors
@@ -70,7 +73,7 @@ def atomic_op(name: str) -> str:
                        ("clear_bit", "clear_bit"), ("change_bit", "change_bit"),
                        ("set_release", "set_release"), ("read_acquire", "read_acquire"),
                        ("inc", "inc"), ("dec", "dec"), ("add", "add"), ("sub", "sub"), ("fetch_or", "or"),
-                       ("fetch_and", "and"), ("andnot", "andnot"), ("_or", "or"), ("_and", "and"),
+                       ("andnot", "andnot"), ("fetch_and", "and"), ("_or", "or"), ("_and", "and"),
                        ("_set", "set"), ("_read", "read")):
         if needle in name:
             return op
@@ -129,6 +132,7 @@ class Event:
     column: int
     seq: int
     data: dict
+    branch_cond: list = field(default_factory=list)   # conditions of the guards whose branch holds it
 
     def key(self) -> tuple:
         return tuple(sorted(self.data.items()))
@@ -163,12 +167,35 @@ def _balanced(text: str, start: int) -> int:
 
 
 def _strip_comments(text: str) -> str:
-    text = re.sub(r"/\*.*?\*/", " ", text, flags=re.S)
-    return re.sub(r"//[^\n]*", " ", text)
+    """Comments blanked out in place (same length, newlines kept), so offsets still map
+    to source lines."""
+    text = re.sub(r"/\*.*?\*/", lambda m: re.sub(r"[^\n]", " ", m.group(0)), text, flags=re.S)
+    return re.sub(r"//[^\n]*", lambda m: " " * len(m.group(0)), text)
+
+
+# An error branch: scx_error()/scx_exit(), BUG(), or an unconditional WARN. A WARN_ON(cond)
+# sanity check inside an ordinary branch does not make the branch an error path.
+_ERRORING = re.compile(r"(?:scx_error|scx_exit|BUG)\s*\(|WARN\w*\s*\(\s*(?:1|true)\s*[,)]")
+
+
+@dataclass
+class Guard:
+    cond: str
+    action: str
+    first: int          # first source line of the branch body (after the if line)
+    last: int           # last source line of the branch body
+    msg: str | None = None
 
 
 def guard_at(source: Source, file: str, line: int) -> tuple[str, str] | None:
     """(cond, action) of an `if` at `line` whose branch leaves the normal path."""
+    guard = guard_info(source, file, line)
+    return (guard.cond, guard.action) if guard else None
+
+
+def guard_info(source: Source, file: str, line: int) -> Guard | None:
+    """The guard at `line` with the extent of its branch body and, for an error
+    branch, the scx_error() message."""
     text = source.line(file, line)
     m = _IF.search(text)
     if not m:
@@ -181,12 +208,32 @@ def guard_at(source: Source, file: str, line: int) -> tuple[str, str] | None:
         return None
     cond = " ".join(block[start + 1:end - 1].split())
     rest = block[end:].lstrip()
+    rest_at = len(block) - len(rest)
     close = -1
     if rest.startswith("{"):
         close = _balanced(rest, 0)
         body = rest[1:close - 1] if close > 0 else ""
+        body_at = rest_at + 1
     else:
         body = rest.split(";", 1)[0] + ";"
+        body_at = rest_at
+    content = len(body) - len(body.lstrip())
+    first = line + block.count("\n", 0, body_at + content)
+    last = line + block.count("\n", 0, body_at + max(len(body.rstrip()) - 1, 0))
+    result = _guard_action(source, file, line, cond, body, rest, close)
+    if result is None:
+        return None
+    action, tail = result
+    msg = None
+    if action == "error":
+        found = re.search(r"\bscx_(?:error|exit)\s*\([^\"]*\"((?:[^\"\\]|\\.)*)\"", body + "\n" + (tail or ""))
+        msg = found.group(1) if found else None
+    return Guard(cond, action, max(first, line + 1), last, msg)
+
+
+def _guard_action(source: Source, file: str, line: int, cond: str, body: str, rest: str,
+                  close: int) -> tuple[str, str | None] | None:
+    """(action, code after a goto's label) for a guard's branch, or None."""
     has_else = re.match(r"else\b", rest[close:].lstrip() if rest.startswith("{") and close > 0
                         else rest.split(";", 1)[1].lstrip() if ";" in rest else "") is not None
     statements = _top_level_statements(body)
@@ -196,17 +243,16 @@ def guard_at(source: Source, file: str, line: int) -> tuple[str, str] | None:
     first_word = re.match(r"[A-Za-z_]\w*", last)
     leaves = first_word.group(0) if first_word else ""
     if leaves == "return":
-        erroring = any(re.match(r"(?:scx_error|scx_exit|WARN\w*|BUG\w*)\s*\(", st) for st in statements)
-        return cond, "error" if erroring else "return"
+        erroring = any(_ERRORING.match(st) for st in statements)
+        return ("error" if erroring else "return"), None
     tail = _label_tail(source, file, line, last.split()[-1]) if leaves == "goto" else None
     if tail is not None:
-        erroring = any(re.match(r"(?:scx_error|scx_exit|WARN\w*|BUG\w*)\s*\(", st)
-                       for st in statements + _top_level_statements(tail))
-        return cond, "error" if erroring else "return"
+        erroring = any(_ERRORING.match(st) for st in statements + _top_level_statements(tail))
+        return ("error" if erroring else "return"), tail
     if leaves in ("goto", "break", "continue"):
-        return cond, "continue"
+        return "continue", None
     if not has_else and len(statements) == 1 and re.match(r"^[\w\->.\[\]*]+\s*=[^=]", last):
-        return cond, "fallback"
+        return "fallback", None
     return None
 
 
@@ -369,6 +415,14 @@ class EventExtractor:
             expr = call_expr(self.source, file, line)
             if expr:
                 ev["expr"] = expr
+            return [ev]
+        if target == WARN_TRAP:
+            if any(f.sub.name.startswith(("trace_", "__trace_", "__do_trace_")) for f in frames[:k]):
+                return []           # a tracepoint's own debug WARN: tracepoints are left out
+            ev = {"kind": "warn"}
+            msg = warn_msg(self.source, file, line)
+            if msg:
+                ev["msg"] = msg
             return [ev]
         if target in ERROR_CALLS:
             exit_kind = re.match(r"i32 (?:noundef )?(-?\d+)", args[1]) if len(args) > 1 else None

@@ -164,6 +164,15 @@ class GuardSourceTests(unittest.TestCase):
         self.assertEqual(("c", "error"), self.guard("if (c)", "\tgoto cross;", "\treturn 0;", "cross:",
                                                     '\tscx_error(sch, "x");', "\treturn -EINVAL;", "}"))
 
+    def test_branch_extent_and_error_message(self):
+        from extractor.scxa_extract.events import guard_info
+        root = kernel_tree({"f.c": {1: "if (a &&", 2: "    b) {", 3: "\t/* x", 4: "\t   y */ unlock(r);",
+                                    5: '\tscx_error(sch, "bad %d", a);', 6: "\treturn;", 7: "\t}", 8: "}"}})
+        g = guard_info(Source(root), "f.c", 1)
+        self.assertEqual(("a && b", "error", 4, 6, "bad %d"), (g.cond, g.action, g.first, g.last, g.msg))
+        self.assertEqual(("x", "return"), self.guard("if (x) {", "\tWARN_ON_ONCE(y);", "\treturn;", "}"))
+        self.assertEqual(("x", "error"), self.guard("if (x) {", "\tWARN_ON_ONCE(1);", "\treturn;", "}"))
+
     def test_goto_back_or_into_more_control_flow_is_continue(self):
         self.assertEqual(("a", "continue"), self.guard("if (a)", "\tgoto retry;", "\twork();", "}"))
         self.assertEqual(("b", "continue"), self.guard("if (b)", "\tgoto out;", "\twork();", "out:",
@@ -189,6 +198,7 @@ class HelperTests(unittest.TestCase):
                          ("atomic_long_read_acquire", "read_acquire"), ("atomic_long_read", "read"),
                          ("cpumask_set_cpu", "set_bit"), ("cpumask_test_and_clear_cpu", "test_and_clear_bit"),
                          ("atomic_long_set", "set"), ("atomic_inc", "inc"), ("atomic_long_andnot", "andnot"),
+                         ("atomic_long_fetch_andnot", "andnot"), ("atomic_long_fetch_and", "and"),
                          ("atomic_long_and", "and")):
             self.assertEqual(op, atomic_op(name), name)
 
@@ -286,10 +296,11 @@ class RealIREventTests(unittest.TestCase):
         self.assertIn({"kind": "guard", "cond": "!ops_cpu_valid(sch, cpu, NULL)", "action": "return", "line": 8886}, events)
         # goto out; where out: only restores IRQs and returns
         self.assertIn({"kind": "guard", "cond": "can_skip_idle_kick(target_rq)", "action": "return", "line": 8913}, events)
-        self.assertIn({"kind": "guard", "cond": "task_rq(p) != scx_locked_rq()", "action": "error", "line": 945},
+        self.assertIn({"kind": "guard", "cond": "task_rq(p) != scx_locked_rq()", "action": "error",
+                       "msg": "select_cpu kfunc called cross-task on %s[%d]", "line": 945},
                       self.events("select_cpu_from_kfunc"))           # cross_task: scx_error(); return
         self.assertIn({"kind": "guard", "cond": "unlikely(dspc->cursor >= sch->dsp_max_batch)", "action": "error",
-                       "line": 8138}, self.events("scx_dsq_insert_commit"))
+                       "msg": "dispatch buffer overflow", "line": 8138}, self.events("scx_dsq_insert_commit"))
 
     def test_rq_unlock_through_rq_lockp_is_an_rq_unlock(self):
         events = self.events("move_remote_task_to_local_dsq")
@@ -342,8 +353,28 @@ class RealIREventTests(unittest.TestCase):
         self.assertIn({"kind": "write", "field": "rq.scx.nr_immed", "op": "dec", "expr": "rq", "line": 1417},
                       self.events("dsq_dec_nr"))
 
+    def test_branch_events_come_before_their_guard_with_its_cond(self):
+        events = self.events("consume_dispatch_q")
+        at = {(e["kind"], e.get("line")): i for i, e in enumerate(events)}
+        for kind, line in (("call", 2542), ("call", 2543), ("unlock", 2544)):
+            self.assertLess(at[(kind, line)], at[("guard", 2541)], line)
+            self.assertEqual("rq == task_rq", events[at[(kind, line)]]["cond"])
+        # nested: the returning guard at 2549 is inside the branch of the guard at 2548
+        self.assertLess(at[("guard", 2549)], at[("guard", 2548)])
+        self.assertEqual("likely(consume_remote_task(rq, p, enq_flags, dsq, task_rq))", events[at[("guard", 2549)]]["cond"])
+        # only the fall-through path reaches the final unlock
+        self.assertNotIn("cond", events[at[("unlock", 2555)]])
+
+    def test_warn_trap_and_sanity_warns(self):
+        warns = [e for e in self.events("direct_dispatch") if e["kind"] == "warn"]
+        self.assertIn(1852, [e["line"] for e in warns])                 # WARN_ONCE(true, fmt...) via WARN_trap
+        guards = {e["line"]: e["action"] for e in self.graph["nodes"]["dsq_inc_nr"]["events"] if e["kind"] == "guard"}
+        self.assertEqual("return", guards[1381])                       # WARN_ON_ONCE(cond); return;
+        self.assertFalse([e for e in self.events("dump_newline") if e["kind"] == "warn"])   # tracepoint's own WARN
+
     def test_errors_writes_and_atomics(self):
-        self.assertIn({"kind": "error", "msg": "dispatch buffer overflow", "line": 8139}, self.events("scx_dsq_insert_commit"))
+        self.assertIn({"kind": "error", "msg": "dispatch buffer overflow", "cond": "unlikely(dspc->cursor >= sch->dsp_max_batch)",
+                       "line": 8139}, self.events("scx_dsq_insert_commit"))
         self.assertIn({"kind": "write", "field": "task_struct.scx.ddsp_dsq_id", "op": "set", "expr": "p", "line": 1793},
                       self.events("mark_direct_dispatch"))
         self.assertIn({"kind": "atomic", "field": "rq.scx.cpus_to_kick", "op": "set_bit", "expr": "this_rq", "line": 8921}, self.events("scx_kick_cpu"))

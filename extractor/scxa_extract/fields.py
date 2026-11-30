@@ -25,10 +25,10 @@ TRACKED = {
     "scx_idle_cpus": "scx_idle_cpus",      # idle cpumasks (global and per node)
 }
 
-# Do not descend into these (typedef or struct names): the field is the container.
 # The analysis IR is x86-64 only (extractor/README.md): function pointers are 8 bytes.
 POINTER_SIZE = 8
 
+# Do not descend into these (typedef or struct names): the field is the container.
 STOP_TYPES = {
     "list_head", "hlist_head", "hlist_node", "llist_node", "llist_head", "rb_node", "rb_root",
     "rb_root_cached", "cpumask", "cpumask_t", "cpumask_var_t", "atomic_t", "atomic64_t", "atomic_long_t",
@@ -301,10 +301,24 @@ _GEP = re.compile(r"getelementptr (?:inbounds |nuw |nusw |inrange\(\S+\) )*(.+?)
 _LOAD = re.compile(r"load (?:atomic )?(?:volatile )?(.+?), ptr (%[\w.$]+)")
 _STORE = re.compile(r"store (?:atomic )?(volatile )?(.+?) (\S+), ptr (%[\w.$]+)")
 _ASM_RMW = re.compile(r'asm (?:sideeffect )?"[^"]*\b(?:lock|bts[bwlq]?|btr[bwlq]?|btc[bwlq]?|xchg[bwlq]?|cmpxchg\w*|xadd[bwlq]?|inc[bwlq]|dec[bwlq]|or[bwlq]|and[bwlq])\b')
-_ASM_MEM = re.compile(r"ptr elementtype\(([^)]*)\) (%[\w.$]+)")
+_ASM_MEM = re.compile(r"ptr (?:[a-z]\w*(?:\([^)]*\))? )*?elementtype\(([^)]*)\) (%[\w.$]+)")
 # llvm.dbg.value/declare intrinsic calls (LLVM <= 18) and #dbg_value/#dbg_declare records (LLVM 19+)
 _DBG_VALUE = re.compile(r"(?:llvm\.dbg\.(?:value|declare)\(metadata ptr (%[\w.$]+), metadata !(\d+)"
-                        r"|#dbg_(?:value|declare)\(ptr (%[\w.$]+), !(\d+))")
+                        r"|#dbg_(?:value|declare)\(ptr (%[\w.$]+), !(\d+))"
+                        r"(?:, (?:metadata )?!DIExpression\(([^)]*)\))?")
+
+
+def dbg_offset(expr: str | None) -> int | None:
+    """Byte offset of the described variable's pointee within the value's pointee:
+    0 for an empty DIExpression, N for `DW_OP_constu, N, DW_OP_minus` (the variable is
+    value - N: container_of folded into the value). None when the expression is not
+    understood: the value is then not typed at all."""
+    ops = [op.strip() for op in (expr or "").split(",") if op.strip() and op.strip() != "DW_OP_stack_value"]
+    if not ops:
+        return 0
+    if len(ops) == 3 and ops[0] == "DW_OP_constu" and ops[2] == "DW_OP_minus" and ops[1].isdigit():
+        return int(ops[1])
+    return None
 
 
 def _strip_attachments(text: str) -> str:
@@ -320,7 +334,7 @@ class FieldResolver:
         self.dwarf = Dwarf(module)
         self.tracked = {self.dwarf.by_name[n]: n for n in TRACKED if n in self.dwarf.by_name}
         self._fn: Function | None = None
-        self._typed: dict[str, int] = {}
+        self._typed: dict[str, tuple[int, int]] = {}     # value -> (DWARF type, offset)
         self._memo: dict[str, Place | None] = {}
         self._embed_cache: dict[int, list[tuple[int, int]]] = {}
 
@@ -334,11 +348,12 @@ class FieldResolver:
             if not m:
                 continue
             value, var_ref = (m.group(1), m.group(2)) if m.group(1) else (m.group(3), m.group(4))
+            offset = dbg_offset(m.group(5))
             var = self.m.node(int(var_ref))
-            if var and var[0] == "DILocalVariable":
+            if offset is not None and var and var[0] == "DILocalVariable":
                 target = self.dwarf.pointee(ref_id(var[1].get("type")))
-                if target is not None:
-                    self._typed.setdefault(value, target)
+                if target is not None and offset < max(self.dwarf.size(target), 1):
+                    self._typed.setdefault(value, (target, offset))
 
     def pointee_type(self, value: str, depth: int = 0) -> int | None:
         """DWARF type that a pointer value points to, from typed globals and the loads
@@ -377,7 +392,7 @@ class FieldResolver:
         self._memo[value] = None
         result = self._place(value, depth)
         if result is None and value in self._typed:
-            result = Place(self._typed[value], 0)
+            result = Place(*self._typed[value])
         if result is None:
             target, _ = self.dwarf.strip(self.pointee_type(value))
             if self.dwarf.record(target):
@@ -454,15 +469,22 @@ class FieldResolver:
         return (struct, place.offset) in self._embeddings(place.root)
 
     def container_of(self, inner: int, offset: int) -> Place | None:
-        """container_of(): a negative offset from an embedded struct, e.g. the rq that
-        embeds a local DSQ at rq.scx.local_dsq. Only tracked containers are tried, and
+        """container_of(): an offset outside an embedded struct, e.g. the rq that embeds
+        a local DSQ at rq.scx.local_dsq. Only from a tracked struct: being the only
+        tracked container of an untracked type (a timer_list, a list_head) does not make
+        it the real one. Only tracked containers are tried; candidates that are the same
+        memory (an rq and the scx_rq inside it) count once, as the outermost; otherwise
         only an unambiguous match is used."""
-        matches = []
+        if inner not in self.tracked:
+            return None
+        matches = set()
         for outer in self.tracked:
             for ref, at in self._embeddings(outer):
                 if ref == inner and 0 <= at + offset < self.dwarf.size(outer):
-                    matches.append(Place(outer, at + offset))
-        return matches[0] if len(set(matches)) == 1 else None
+                    matches.add(Place(outer, at + offset))
+        outermost = {m for m in matches
+                     if not any((m.root, other.offset - m.offset) in self._embeddings(other.root) for other in matches)}
+        return outermost.pop() if len(outermost) == 1 else None
 
     def _embeddings(self, outer: int) -> list[tuple[int, int]]:
         cached = self._embed_cache.get(outer)
@@ -529,7 +551,21 @@ class FieldResolver:
         place = self.place(m.group(2))
         if place is None:
             return None
-        names, owners, _, _ = self.dwarf.resolve(place.root, place.offset, POINTER_SIZE)
+        names, owners, end, exact = self.dwarf.resolve(place.root, place.offset, POINTER_SIZE)
+        if not exact:
+            return None                 # a load that is not one whole member: name no slot
+        # resolve() stops at a member the load covers whole; when that member is a struct
+        # whose first member is the pointer (struct { void (*cb)(void); } u;), name the pointer.
+        for _ in range(4):
+            stripped, _ = self.dwarf.strip(end)
+            node = self.dwarf.record(stripped)
+            inner = next((m for m in self.dwarf.members(stripped) if m.offset == 0 and m.contains(0, POINTER_SIZE)),
+                         None) if node else None
+            if inner is None:
+                break
+            if inner.name:
+                names, owners = [*names, inner.name], [*owners, node[1].get("name")]
+            end = inner.type_ref
         if not names:
             return None
         owner = owners[-1]

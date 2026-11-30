@@ -26,6 +26,12 @@ def infer_kernel_root(module_text_paths: list[Path], modules) -> Path | None:
     return None
 
 
+def _ir_build_dir(ir: Path) -> Path:
+    """<build> for <build>/kernel/sched/x.ll; the IR's own directory otherwise."""
+    ir = ir.resolve()
+    return ir.parents[2] if ir.parent.match("kernel/sched") else ir.parent
+
+
 def read_manifest(build_dir: Path) -> dict[str, str]:
     values = {}
     try:
@@ -73,10 +79,10 @@ def graph_version(manifest: dict[str, str]) -> tuple[str, str | None]:
     build_kernel_ir.sh says which tree was built. A tree built on purpose with
     --allow-kernel-mismatch (the manifest says kernel_mismatch) is labelled "unpinned".
     Otherwise the built commit must be KERNEL_COMMIT (an error means the IR is stale,
-    e.g. built before the pin moved) and the built tag is used. Without a manifest
-    (--ir), KERNEL_VERSION is used."""
+    e.g. built before the pin moved) and the built tag is used. IR without a manifest
+    (--ir on files from elsewhere) says nothing about its tree: "unpinned", no commit."""
     commit = manifest.get("kernel_commit")
-    if "kernel_mismatch" in manifest:
+    if "kernel_mismatch" in manifest or not commit:
         return "unpinned", commit
     pinned = pinned_commit()
     if commit and pinned and commit != pinned:
@@ -132,7 +138,8 @@ def run(args: argparse.Namespace) -> dict:
     roots, kfuncs = parse_roots(args.roots, modules)
     program = Program(modules, kernel)
     program.collect()
-    manifest = read_manifest(args.build_dir) if not args.ir else {}
+    # --ir: the manifest of the build the IR came from (<build>/kernel/sched/x.ll), if any.
+    manifest = read_manifest(_ir_build_dir(args.ir[0]) if args.ir else args.build_dir)
     version, commit = graph_version(manifest)
     limits = Limits(args.depth,
                     (() if args.no_default_stop else Limits().stop) + tuple(args.stop or ()),
