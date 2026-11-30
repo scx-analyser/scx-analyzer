@@ -179,10 +179,36 @@ class CatalogValidatorTests(unittest.TestCase):
                 errs = vc.catalog_errors(catalog(), REAL_REL, root)
                 self.assertTrue(any(needle in e for e in errs), f"{kw}: {needle!r} not in {errs}")
 
+    def test_pin_errors_name_the_pin_file(self):
+        for kw, source in (({"version": None}, "KERNEL_VERSION"), ({"commit": None}, "KERNEL_COMMIT")):
+            tmp, root = pin_tree(**kw)
+            with tmp:
+                errs = vc.catalog_errors(catalog(), REAL_REL, root)
+                self.assertTrue(any(e.startswith(f"{source}: ") and "needed to check $.kernel_version" in e
+                                    for e in errs), f"{kw}: {errs}")
+                self.assertFalse(any(e.startswith("$.kernel_version") for e in errs), errs)
+
+    def test_uppercase_kernel_commit_says_lowercase(self):
+        tmp, root = pin_tree(commit=V71.upper() + "\n")
+        with tmp:
+            errs = vc.catalog_errors(catalog(), REAL_REL, root)
+            self.assertTrue(any(e.startswith("KERNEL_COMMIT: ") and "hex digits must be lowercase" in e
+                                for e in errs), errs)
+
     def test_fixture_does_not_need_the_pin(self):
         tmp, root = pin_tree(version=None, commit=None)
         with tmp:
             self.assertEqual([], vc.catalog_errors(vc.load(FIXTURE), FIXTURE_REL, root))
+
+    def test_fixture_paired_with_callgraph_fixture_without_the_pin(self):
+        doc = vc.load(FIXTURE)
+        doc["kernel_version"] = "v0.0"
+        for kw in ({"version": "TBD\n"}, {"version": None, "commit": None}, {}):
+            tmp, root = pin_tree(**kw)
+            with tmp:
+                errs = vc.catalog_errors(doc, FIXTURE_REL, root)
+                self.assertTrue(any("'v0.0' != callgraph.example.json kernel_version" in e for e in errs),
+                                f"{kw}: {errs}")
 
     # kfunc names against catalog/kfuncs.csv (real catalogs)
 
@@ -220,7 +246,8 @@ class CatalogValidatorTests(unittest.TestCase):
         tmp, root = pin_tree(kfuncs=None)
         with tmp:
             errs = vc.catalog_errors(catalog(), REAL_REL, root)
-            self.assertTrue(any("cannot read kfunc names from catalog/kfuncs.csv" in e for e in errs), errs)
+            self.assertTrue(any(e.startswith("catalog/kfuncs.csv: cannot read kfunc names") for e in errs), errs)
+            self.assertFalse(any(e.startswith("$:") for e in errs), errs)
 
     # contexts
 

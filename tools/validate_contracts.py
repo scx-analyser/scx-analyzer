@@ -75,7 +75,14 @@ def load(p: Path):
 
 
 class PinError(Exception):
-    """KERNEL_VERSION / KERNEL_COMMIT / kfuncs.csv missing or malformed."""
+    """KERNEL_VERSION / KERNEL_COMMIT / kfuncs.csv missing or malformed.
+
+    source: the repo file at fault, used as the error path instead of a catalog path.
+    """
+
+    def __init__(self, source: str, msg: str):
+        super().__init__(msg)
+        self.source = source
 
 
 def read_pin_file(path: Path):
@@ -97,9 +104,11 @@ def kernel_pin(root: Path = None) -> tuple[str, str]:
     tag = read_pin_file(root / "KERNEL_VERSION")
     commit = read_pin_file(root / "KERNEL_COMMIT")
     if not tag or tag.upper().startswith("TBD"):
-        raise PinError(f"KERNEL_VERSION is missing, empty or TBD (got {tag!r})")
+        raise PinError("KERNEL_VERSION", f"KERNEL_VERSION is missing, empty or TBD (got {tag!r})")
     if not commit or not RE_SHA.match(commit):
-        raise PinError(f"KERNEL_COMMIT must hold the full 40-hex commit SHA of {tag} (got {commit!r})")
+        hint = "; hex digits must be lowercase" if RE_SHA.match(commit.lower() if commit else "") else ""
+        raise PinError("KERNEL_COMMIT", f"KERNEL_COMMIT must hold the full 40-hex lowercase commit SHA "
+                                        f"of {tag} (got {commit!r}{hint})")
     return tag, commit
 
 
@@ -110,9 +119,9 @@ def known_kfuncs(root: Path = None) -> set[str]:
         with path.open(encoding="utf-8", newline="") as f:
             names = {row["name"] for row in csv.DictReader(f) if row.get("name")}
     except (OSError, KeyError, csv.Error) as e:
-        raise PinError(f"cannot read kfunc names from {KFUNCS_CSV}: {e!r}") from e
+        raise PinError(KFUNCS_CSV, f"cannot read kfunc names from {KFUNCS_CSV}: {e!r}") from e
     if not names:
-        raise PinError(f"{KFUNCS_CSV} lists no kfuncs")
+        raise PinError(KFUNCS_CSV, f"{KFUNCS_CSV} lists no kfuncs")
     return names
 
 
@@ -247,18 +256,21 @@ def catalog_semantic_errors(doc: dict) -> list[str]:
 def kernel_version_errors(doc: dict, rel: str, root: Path = None) -> list[str]:
     kv, errs = doc["kernel_version"], []
     real = rel.startswith(CATALOG_NAMESPACE)
-    try:
-        tag, commit = kernel_pin(root)
-    except PinError as e:
-        # Real catalogs cannot be checked without the pin; fixtures do not depend on it.
-        return [f"$.kernel_version: cannot check against the pin: {e}"] if real else []
-    if real and kv != tag:
-        errs.append(f"$.kernel_version: {kv!r} != KERNEL_VERSION {tag!r}")
-    elif not real and CALLGRAPH_FIXTURE.exists():
+    # Fixtures are paired with the call-graph fixture, whatever the pin says.
+    if not real and CALLGRAPH_FIXTURE.exists():
         cg = load(CALLGRAPH_FIXTURE).get("kernel_version")
         if kv != cg:
             errs.append(f"$.kernel_version: {kv!r} != {CALLGRAPH_FIXTURE.name} kernel_version {cg!r} "
                         "(the checker pairs the fixtures; change them together)")
+    try:
+        tag, commit = kernel_pin(root)
+    except PinError as e:
+        # Real catalogs cannot be checked without the pin; the fault is in the pin file.
+        if real:
+            errs.append(f"{e.source}: {e} (needed to check $.kernel_version)")
+        return errs
+    if real and kv != tag:
+        errs.append(f"$.kernel_version: {kv!r} != KERNEL_VERSION {tag!r}")
     if kv == tag and "kernel_commit" in doc and doc["kernel_commit"] != commit:
         errs.append(f"$.kernel_commit: {doc['kernel_commit']!r} is not the commit of {kv} "
                     f"(KERNEL_COMMIT: {commit})")
@@ -270,7 +282,7 @@ def kfunc_name_errors(doc: dict, root: Path = None) -> list[str]:
     try:
         names = known_kfuncs(root)
     except PinError as e:
-        return [f"$: {e}"]
+        return [f"{e.source}: {e} (needed to check applies_to and paths[].root)"]
     errs = []
     for i, fam in enumerate(doc["invariants"]):
         for j, rule in enumerate(fam["rules"]):
