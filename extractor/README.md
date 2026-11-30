@@ -109,7 +109,8 @@ the plain name and the others are keyed `name@file:line`.
   lock-prefixed RMW) is both.
 - Inlined generic library code (`include/`, `arch/`: `list_add`, `atomic_long_set`, `cpumask_set_cpu`, ...) is
   attributed to the calling function at the call-site line, so its stores are the caller's writes. This also
-  removes those helpers as separate nodes (228 nodes on v7.1, 46 distinct written fields).
+  removes those helpers as separate nodes (on v7.1: 208 nodes once the lock wrappers below are
+  folded too, 47 distinct written fields).
 
 Limits: accesses through pointers whose type cannot be recovered (e.g. a list neighbour loaded from `node.next`,
 or a `phi` with any unresolved input, such as the `rb_add_cached()` descent loop) are not attributed, and functions that are only `external` have no sets.
@@ -121,23 +122,28 @@ code, not a control-flow graph. Encoding (see the descriptions in `contracts/cal
 
 | Event | Produced from | Fields |
 |---|---|---|
-| `lock` / `unlock` | calls to `_raw_spin_{lock,unlock}*`, `raw_spin_rq_{lock_nested,trylock,unlock}`, `_task_rq_lock` (pi_lock + rq), `task_rq_unlock`, `double_rq_{lock,unlock}`, `mutex_*`, `percpu_{down,up}_*` | `lock` token (`rq`, `dsq`, `pi_lock`, global name), `expr` = the argument in the source (`&dsq->lock`, `target_rq`), `op: trylock` |
-| `assert_held` / `assert_not_held` | `lock_is_held_type()` (polarity from the compared constant), `lockdep_assert_irqs_{disabled,enabled}()` | `lock`, `expr`; the WARN on the same line is folded into the assertion |
+| `lock` / `unlock` | calls to `_raw_spin_{lock,unlock}*`, `raw_spin_rq_{lock_nested,trylock,unlock}`, `_task_rq_lock` (pi_lock + rq), `task_rq_unlock`, `double_rq_{lock,unlock}`, `mutex_*`, `percpu_{down,up}_*` | `lock` token (`rq`, `dsq`, `pi_lock`, global name) from the struct that declares the lock member (`&pcpu->bypass_dsq.lock` is `dsq`), or `rq` inside an rq lock wrapper (`raw_spin_rq_unlock()` locks through `rq_lockp()`); `expr` = the argument in the source (`&dsq->lock`, `target_rq`), `op: trylock` |
+| `assert_held` / `assert_not_held` | `lock_is_held_type()` under `lockdep_assert*()` (polarity from the compared constant; `lockdep_is_held()` elsewhere, e.g. in `rcu_dereference_protected()`, is not an assertion), `lockdep_assert_irqs_{disabled,enabled}()` | `lock`, `expr`; the WARN on the same line is folded into the assertion |
 | `error` | `scx_exit()`/`scx_vexit()` with an `SCX_EXIT_ERROR*` kind, i.e. `scx_error()` | `msg` = the format string |
 | `warn` | x86 `ud2` + `__bug_table` asm (`WARN_ON*`, `BUG*`) | `msg` = the WARN condition |
 | `guard` | a conditional branch on a source line `if (cond)` whose branch ends in `return` (`action: return`, or `error` if it also calls `scx_error`/WARN), `goto`/`break`/`continue` (`continue`), or a single assignment without `else` (`fallback`) | `cond` = source condition; also found on the caller line when the branch is in inlined callee code (`if (!ops_cpu_valid(...)) return;`) |
-| `write` | stores to tracked fields | `field`, `op` (`set`, `write_once`, `list_add`, `list_del`, `rb_*`, `set_bit` for non-atomic bit ops) |
-| `atomic` | accesses inside inlined `atomic*_*`, `*_bit`, `cpumask_*_cpu`, `*cmpxchg*`, `*xchg*`, lock-prefixed asm | `field`, `op` (`read`, `read_acquire`, `set`, `set_release`, `cmpxchg`, `set_bit`, ...) |
+| `write` | stores to tracked fields; calls to the out-of-line `rb_erase()`/`rb_insert_color()` write the node and root they are given | `field`, `op` (`set`, `or` for `\|=`, `andnot` for `&= ~`, `inc`, `dec`, `rcu_assign`, `write_once`, `list_add`, `list_del`, `rb_insert`, `rb_erase`, `set_bit` for non-atomic bit ops), `expr` |
+| `atomic` | accesses inside inlined `atomic*_*`, `*_bit`, `cpumask_*_cpu`, `*cmpxchg*`, `*xchg*`, lock-prefixed asm | `field`, `op` (`read`, `read_acquire`, `set`, `set_release`, `cmpxchg`, `set_bit`, ...), `expr` |
 | `call` | one per callee (direct, inline expansion, indirect) | `target` |
 
 Lock, lockdep-assertion and `scx_exit` calls are events, not callees; the inline wrappers around them in
 `kernel/sched/sched.h` (`rq_lock*`, `lockdep_assert_rq_held`, `class_*lock*` guards, ...) are folded into their
-caller like library code. Copies of an event from several inline expansions are merged. Stores the optimizer
-merged into a line-0 location are placed on the source lines that assign the field.
+caller like library code (`rq_clock*()` is not a wrapper and stays a callee). Copies of an event from several
+inline expansions are merged. Stores the optimizer merged into a line-0 location are placed on the source lines
+that assign the field, spelled with its path below the root struct (`->scx.flags`, not any `->flags`).
+
+`expr` on `write`/`atomic` is the object written, read from the source line: the expression before
+`->field`/`.field` (`p`, `dsq`, `this_rq()`, `sch->global_dsqs[node]`), else the pointer argument of the helper
+call. It is the source spelling: a local alias (`this_scx->cpus_to_kick`) is not followed back to its owner.
 
 Not modelled: `cond` on non-guard events (which branch an event is in), loops, and conditions computed by
 `switch` statements. Every `writes` entry has a `write`/`atomic` event and every callee a `call` event.
-On v7.1: 188 guards, 25 locks, 33 unlocks, 29 assertions, 44 errors, 35 warns, 84 writes, 17 atomics.
+On v7.1: 188 guards, 25 locks, 33 unlocks, 24 assertions, 44 errors, 35 warns, 98 writes, 19 atomics.
 
 Notes:
 - Inlined helpers: use debug-info `inlinedAt` or build analysis IR with `-fno-inline`.

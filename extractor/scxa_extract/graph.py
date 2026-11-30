@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .debuginfo import DebugInfo, Frame, Source, Subprogram
-from .events import PRIMITIVE_FRAME, Event, EventExtractor, guard_at, write_lines
+from .events import PRIMITIVE_FRAME, Event, EventExtractor, access_expr, guard_at, write_lines, write_op
 from .fields import FieldResolver
 from .ir import Function, Instruction, Module, call_target
 
@@ -137,7 +137,6 @@ class Program:
         self.source = Source(kernel_root)
         self.extractors = {id(m): EventExtractor(self.fields[id(m)], self.source) for m in modules}
         self.seq = 0
-        self.source = Source(kernel_root)
         self.nodes: dict[str, NodeFacts] = {}
         self._key_of_sub: dict[tuple[str, str, int], str] = {}
         self._preferred: dict[str, tuple[str, int]] = {}
@@ -273,6 +272,10 @@ class Program:
                 if events is None:
                     self.facts(callee)
                     facts.add_site(callee, "direct", *at)
+                    for ref, event in extractor.rb_writes(inst, callee):
+                        facts.writes.add(ref)
+                        if ctx.line > 0:
+                            facts.add_event(*at, event)
                 else:
                     for event in events:
                         facts.add_event(*at, event)
@@ -401,9 +404,16 @@ class Program:
                    for s in sites]
         events.sort(key=lambda e: (e.line or 10**9, e.column, e.seq))
         ordered = []
+        file = facts.sub.file if facts.sub else None
         for e in events:
             data = {"kind": e.data["kind"]}
             data.update({k: v for k, v in e.data.items() if k not in ("kind", "line")})
+            if data["kind"] in ("write", "atomic") and file and e.line > 0:
+                if data.get("op") == "set":
+                    data["op"] = write_op(self.source, file, e.line, data["field"]) or "set"
+                expr = access_expr(self.source, file, e.line, data["field"])
+                if expr:
+                    data["expr"] = expr
             if e.line > 0:
                 data["line"] = e.line
             ordered.append(data)
