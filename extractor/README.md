@@ -11,7 +11,7 @@ Planned components:
 |---|---|---|
 | `build_kernel_ir.sh` | B2 | clang (`LLVM=1`) build emitting IR for `kernel/sched/build_policy.o` (includes `ext.c`, `ext_idle.c`) and `core.o`, with debug info |
 | `pass/` or `src/` | B3-B7 | IR analysis (LLVM pass in C++ or IR parser) |
-| CLI | B8 | `scxa extract --kernel <dir> --roots catalog/kfuncs.csv --depth N -o callgraph.json`, `scxa dot <kfunc>` |
+| CLI | B8 | `scxa extract --kernel <dir> --depth N -o callgraph.json`, `scxa dot <kfunc>` |
 
 ## Building the analysis IR (B2)
 
@@ -39,13 +39,16 @@ Output in `extractor/build/` (git-ignored):
 
 The IR is built at the kernel's normal `-O2`, so small static helpers (for example `mark_direct_dispatch`) are
 inlined. Their call sites survive as `inlinedAt` debug locations, which the extractor uses to rebuild the calls.
-`extractor/kernel.config` mirrors Epic D's `validation/vm/config` (sched_ext, BTF, lockdep) plus
-`CONFIG_SCHED_CORE`, so the call graph and the test VM describe the same options.
+`extractor/kernel.config` has the same sched_ext/BTF/lockdep fragment as Epic D's `validation/vm/config`,
+plus `CONFIG_SCHED_CORE`. The base configs differ (`defconfig` here, virtme-ng's minimal config in D), so options
+outside the fragment, such as the preemption model, can differ between the analysed kernel and the test VM.
+With `--allow-kernel-mismatch` the manifest says `kernel_mismatch: true` instead of a `kernel_tag`.
 
 ## Command line (B8)
 
 ```sh
-./scxa extract --kernel ~/linux --roots catalog/kfuncs.csv --depth 12 -o extractor/out/v7.1.callgraph.json
+./scxa extract --kernel ~/linux --depth 12 -o extractor/out/v7.1.callgraph.json
+cp extractor/build/ir-manifest.txt extractor/out/v7.1.ir-manifest.txt
 ./scxa extract --roots scx_bpf_kick_cpu,scx_bpf_dsq_insert            # some roots, to stdout
 ./scxa dot scx_bpf_dsq_move_to_local --depth 4 -o g.dot && dot -Tsvg g.dot -o g.svg
 ./scxa dot scx_bpf_kick_cpu --callgraph extractor/out/v7.1.callgraph.json --no-details
@@ -55,11 +58,18 @@ inlined. Their call sites survive as `inlinedAt` debug locations, which the extr
 given, builds it first with `build_kernel_ir.sh` (`--no-build` to refuse). `python3 -m extractor` is the same
 command. `scxa dot [kfunc]` renders the nodes reachable from `kfunc` (whole graph without it) within `--depth`
 calls: kfuncs bold, boundary nodes dashed yellow, external nodes grey, indirect edges dashed to their ops/method
-slot, call-site lines on the edges, and per node a summary of its events, lock tokens and written fields.
+slot, call-site lines on the edges, and per node a summary of its events, lock tokens and written fields. A node
+whose callees were cut by `--depth` has a double border and a `... N callee(s) beyond --depth` line. Without
+`--callgraph` it extracts from `extractor/build/`, or, when there is no IR (no clang), reads the reference graph
+below and says so on stderr.
 `scxa check` (Epic C) is unchanged.
 
 `extractor/out/v7.1.callgraph.json` is the reference extraction for the pinned kernel (all 59 kfuncs, default
-limits), checked by the contracts CI. Regenerate it with the first command above after extractor changes.
+limits), checked by the contracts CI. Regenerate it with the first two commands above after extractor changes.
+Inlining at -O2 decides which helpers are nodes, so the graph depends on the toolchain and config: `generator`
+names the clang version and the `.config` hash, and `extractor/out/v7.1.ir-manifest.txt` is the manifest of the
+build it came from (kernel commit, clang, config and IR SHA-256s). A regenerated graph is comparable when these
+match.
 
 ## Extraction (B3)
 
@@ -87,30 +97,44 @@ limits), checked by the contracts CI. Regenerate it with the first command above
 | `--expand GLOB` | `kernel/sched/ext*.c`, `kernel/sched/ext*.h`, `kernel/sched/sched.h`, `include/linux/sched/ext.h` | functions defined elsewhere (e.g. `kernel/sched/core.c`, generic headers) are `boundary` nodes: file and line recorded, callees not followed. Repeat to add files, e.g. `--expand kernel/sched/core.c` |
 | `--stop REGEX` | lockdep bookkeeping (`lock_acquire`, `lockdep_*` except asserts), RCU read-side bookkeeping, tracepoints (`__SCT__*`, `trace_*`), printk, sanitizers, `__might_sleep` | calls to these are left out entirely (no node, no edge): they do not touch the tracked scheduler state. `--no-default-stop` keeps them |
 
+A `boundary` node (like an `external` one) has no `reads`, `writes` or `events`: consumers must read a call to it
+as *effect unknown*, not *no effect*. For example, `move_remote_task_to_local_dsq` writes `task_struct.cpu` through
+`set_task_cpu()` in `core.c`, which is a boundary unless `--expand kernel/sched/core.c` is given.
+
 Roots are always expanded. With the defaults, v7.1 gives 267 nodes (59 kfuncs, 96 internal, 83 boundary,
 29 external, maximum depth 5); `--expand kernel/sched/core.c` gives 291.
 
 The kernel tree is inferred from the IR's debug info (pass `--kernel` if it moved); it is needed for `end_line`.
+`kernel_version`/`kernel_commit` come from `ir-manifest.txt`: the built tag (so the graph says `v7.1` even while
+`KERNEL_VERSION` is TBD), `unpinned` for a tree built with `--allow-kernel-mismatch`, and an error if the built
+commit differs from `KERNEL_COMMIT`. If two different functions share a name, the `kernel/sched/ext*.c` one keeps
+the plain name and the others are keyed `name@file:line`.
 
 ### Field reads and writes (B5)
 
 `reads`/`writes` list the fields of the tracked structs (`task_struct`, `sched_ext_entity` as `task_struct.scx`,
-`rq`, `scx_rq` as `rq.scx`, `scx_dispatch_q`) that a function loads or stores:
+`rq`, `scx_rq` as `rq.scx`, `scx_dispatch_q`, `scx_dsp_ctx`, `scx_idle_cpus`) that a function loads or stores:
 
 - A pointer is resolved to *(root struct, byte offset)* from struct GEPs (offsets from the IR type layout), byte
   GEPs on a known base, pointer-typed debug values (arguments, locals) and loads of pointer fields
   (`p->scx.dsq`). `container_of()` is followed both as a negative byte offset and as clang's folded form (a GEP of
-  `struct scx_rq` on a DSQ pointer).
+  `struct scx_rq` on a DSQ pointer). Pointer `phi`/`select`s resolve only when every input resolves to the same place
+  (e.g. `idle_cpumask()`: the global mask or a node's). Globals resolve through their DWARF type, including loads
+  and array indexing on pointer globals (`scx_idle_node_masks[node]`), and a tracked struct
+  embedded in an untracked one is named on its own (`scx_sched_pcpu.dsp_ctx` -> `scx_dsp_ctx.*`). Debug types come
+  from `llvm.dbg.value` calls (LLVM 18) or `#dbg_value` records (LLVM 19+).
 - The field is read from DWARF: the members that contain the accessed bytes, down to generic containers
-  (`list_head`, `rb_node`, `atomic*_t`, `raw_spinlock_t`, `cpumask`, ...). Bitfield storage is not attributed.
+  (`list_head`, `rb_node`, `atomic*_t`, `raw_spinlock_t`, `cpumask`, ...), and into trailing flexible arrays
+  (`scx_dsp_ctx.buf[]`). Bitfield storage and accesses spanning several members name no field.
 - Loads are reads, stores (incl. `WRITE_ONCE`) are writes, and x86 memory-operand inline asm (`set_bit`,
   lock-prefixed RMW) is both.
 - Inlined generic library code (`include/`, `arch/`: `list_add`, `atomic_long_set`, `cpumask_set_cpu`, ...) is
   attributed to the calling function at the call-site line, so its stores are the caller's writes. This also
-  removes those helpers as separate nodes (228 nodes on v7.1, 40 distinct written fields).
+  removes those helpers as separate nodes (on v7.1: 208 nodes once the lock wrappers below are
+  folded too, 47 distinct written fields).
 
 Limits: accesses through pointers whose type cannot be recovered (e.g. a list neighbour loaded from `node.next`,
-or a pointer chosen by a `phi`) are not attributed, and functions that are only `external` have no sets.
+or a `phi` with any unresolved input, such as the `rb_add_cached()` descent loop) are not attributed, and functions that are only `external` have no sets.
 
 ### Ordered events (B6)
 
@@ -119,23 +143,28 @@ code, not a control-flow graph. Encoding (see the descriptions in `contracts/cal
 
 | Event | Produced from | Fields |
 |---|---|---|
-| `lock` / `unlock` | calls to `_raw_spin_{lock,unlock}*`, `raw_spin_rq_{lock_nested,trylock,unlock}`, `_task_rq_lock` (pi_lock + rq), `task_rq_unlock`, `double_rq_{lock,unlock}`, `mutex_*`, `percpu_{down,up}_*` | `lock` token (`rq`, `dsq`, `pi_lock`, global name), `expr` = the argument in the source (`&dsq->lock`, `target_rq`), `op: trylock` |
-| `assert_held` / `assert_not_held` | `lock_is_held_type()` (polarity from the compared constant), `lockdep_assert_irqs_{disabled,enabled}()` | `lock`, `expr`; the WARN on the same line is folded into the assertion |
+| `lock` / `unlock` | calls to `_raw_spin_{lock,unlock}*`, `raw_spin_rq_{lock_nested,trylock,unlock}`, `_task_rq_lock` (pi_lock + rq), `task_rq_unlock`, `double_rq_{lock,unlock}`, `mutex_*`, `percpu_{down,up}_*` | `lock` token (`rq`, `dsq`, `pi_lock`, global name) from the struct that declares the lock member (`&pcpu->bypass_dsq.lock` is `dsq`), or `rq` inside an rq lock wrapper (`raw_spin_rq_unlock()` locks through `rq_lockp()`); `expr` = the argument in the source (`&dsq->lock`, `target_rq`), `op: trylock` |
+| `assert_held` / `assert_not_held` | `lock_is_held_type()` under `lockdep_assert*()` (polarity from the compared constant; `lockdep_is_held()` elsewhere, e.g. in `rcu_dereference_protected()`, is not an assertion), `lockdep_assert_irqs_{disabled,enabled}()` | `lock`, `expr`; the WARN on the same line is folded into the assertion |
 | `error` | `scx_exit()`/`scx_vexit()` with an `SCX_EXIT_ERROR*` kind, i.e. `scx_error()` | `msg` = the format string |
 | `warn` | x86 `ud2` + `__bug_table` asm (`WARN_ON*`, `BUG*`) | `msg` = the WARN condition |
 | `guard` | a conditional branch on a source line `if (cond)` whose branch ends in `return` (`action: return`, or `error` if it also calls `scx_error`/WARN), `goto`/`break`/`continue` (`continue`), or a single assignment without `else` (`fallback`) | `cond` = source condition; also found on the caller line when the branch is in inlined callee code (`if (!ops_cpu_valid(...)) return;`) |
-| `write` | stores to tracked fields | `field`, `op` (`set`, `write_once`, `list_add`, `list_del`, `rb_*`, `set_bit` for non-atomic bit ops) |
-| `atomic` | accesses inside inlined `atomic*_*`, `*_bit`, `cpumask_*_cpu`, `*cmpxchg*`, `*xchg*`, lock-prefixed asm | `field`, `op` (`read`, `read_acquire`, `set`, `set_release`, `cmpxchg`, `set_bit`, ...) |
+| `write` | stores to tracked fields; calls to the out-of-line `rb_erase()`/`rb_insert_color()` write the node and root they are given | `field`, `op` (`set`, `or` for `\|=`, `andnot` for `&= ~`, `inc`, `dec`, `rcu_assign`, `write_once`, `list_add`, `list_del`, `rb_insert`, `rb_erase`, `set_bit` for non-atomic bit ops), `expr` |
+| `atomic` | accesses inside inlined `atomic*_*`, `*_bit`, `cpumask_*_cpu`, `*cmpxchg*`, `*xchg*`, lock-prefixed asm | `field`, `op` (`read`, `read_acquire`, `set`, `set_release`, `cmpxchg`, `set_bit`, ...), `expr` |
 | `call` | one per callee (direct, inline expansion, indirect) | `target` |
 
 Lock, lockdep-assertion and `scx_exit` calls are events, not callees; the inline wrappers around them in
 `kernel/sched/sched.h` (`rq_lock*`, `lockdep_assert_rq_held`, `class_*lock*` guards, ...) are folded into their
-caller like library code. Copies of an event from several inline expansions are merged. Stores the optimizer
-merged into a line-0 location are placed on the source lines that assign the field.
+caller like library code (`rq_clock*()` is not a wrapper and stays a callee). Copies of an event from several
+inline expansions are merged. Stores the optimizer merged into a line-0 location are placed on the source lines
+that assign the field, spelled with its path below the root struct (`->scx.flags`, not any `->flags`).
+
+`expr` on `write`/`atomic` is the object written, read from the source line: the expression before
+`->field`/`.field` (`p`, `dsq`, `this_rq()`, `sch->global_dsqs[node]`), else the pointer argument of the helper
+call. It is the source spelling: a local alias (`this_scx->cpus_to_kick`) is not followed back to its owner.
 
 Not modelled: `cond` on non-guard events (which branch an event is in), loops, and conditions computed by
 `switch` statements. Every `writes` entry has a `write`/`atomic` event and every callee a `call` event.
-On v7.1: 188 guards, 25 locks, 33 unlocks, 29 assertions, 44 errors, 35 warns, 84 writes, 17 atomics.
+On v7.1: 188 guards, 25 locks, 33 unlocks, 24 assertions, 44 errors, 35 warns, 98 writes, 19 atomics.
 
 ### Indirect calls (B7)
 
@@ -143,8 +172,8 @@ Calls through a function pointer are always kept as `kind: indirect` edges (and 
 slot the pointer is loaded from, read from DWARF: `ops.<op>` for `struct sched_ext_ops` (the `SCX_CALL_OP*`
 calls into the BPF scheduler, e.g. `ops.enqueue` at ext.c:1948, `ops.dispatch` at 2840/2844),
 `sched_class.<method>` for scheduling-class methods (visible with `--expand kernel/sched/core.c`), otherwise
-`<struct>.<member>`. A pointer whose origin cannot be traced is `<indirect>`. Targets are not resolved to
-implementations: the BPF ops are not in the kernel image, and a `sched_class` method can belong to any class.
+`<struct>.<member>` (`<anon>.<member>` for a member of an unnamed struct or union). A pointer whose origin
+cannot be traced is `<indirect>`. Targets are not resolved to implementations: the BPF ops are not in the kernel image, and a `sched_class` method can belong to any class.
 
 Notes:
 - Inlined helpers: use debug-info `inlinedAt` or build analysis IR with `-fno-inline`.

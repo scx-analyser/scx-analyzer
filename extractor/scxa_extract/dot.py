@@ -38,7 +38,7 @@ def subgraph(graph: dict, root: str | None, depth: int | None) -> dict[str, int]
     return seen
 
 
-def label(name: str, node: dict, details: bool) -> str:
+def label(name: str, node: dict, details: bool, cut: int = 0) -> str:
     lines = [name]
     if node.get("file"):
         lines.append(f'{node["file"]}:{node.get("line", "?")}')
@@ -56,6 +56,8 @@ def label(name: str, node: dict, details: bool) -> str:
         if writes:
             shown = ", ".join(w.split(".", 1)[1] if "." in w else w for w in writes[:4])
             lines.append("writes: " + shown + (f" (+{len(writes) - 4})" if len(writes) > 4 else ""))
+    if cut:
+        lines.append(f"... {cut} callee(s) beyond --depth")
     return "\\n".join(line.replace('"', '\\"') for line in lines)
 
 
@@ -68,7 +70,10 @@ def to_dot(graph: dict, root: str | None = None, depth: int | None = None, detai
            '  node [fontname="Helvetica", fontsize=10]; edge [fontname="Helvetica", fontsize=8];']
     for name in sorted(keep, key=lambda n: (keep[n], n)):
         node = nodes[name]
-        out.append(f'  {_quote(name)} [label="{label(name, node, details)}", {KIND_STYLE.get(node["kind"], "")}];')
+        # callees left out by --depth: a double border, so the node does not look like a leaf
+        cut = len({c["target"] for c in node.get("callees", []) if c["target"] in nodes and c["target"] not in keep})
+        style = KIND_STYLE.get(node["kind"], "") + (", peripheries=2" if cut else "")
+        out.append(f'  {_quote(name)} [label="{label(name, node, details, cut)}", {style}];')
     indirect_targets = set()
     for name in sorted(keep):
         for callee in nodes[name].get("callees", []):

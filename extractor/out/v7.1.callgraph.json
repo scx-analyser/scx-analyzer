@@ -1,7 +1,7 @@
 {
- "kernel_version": "TBD (see KERNEL_VERSION)",
+ "kernel_version": "v7.1",
  "kernel_commit": "8cd9520d35a6c38db6567e97dd93b1f11f185dc6",
- "generator": "scxa-extract 0.1",
+ "generator": "scxa-extract 0.1 (Ubuntu clang version 18.1.3 (1ubuntu1); config sha256 eff72ca65cb9)",
  "roots": [
   "scx_bpf_dsq_insert",
   "scx_bpf_dsq_insert___v2",
@@ -535,6 +535,7 @@
      "kind": "atomic",
      "field": "task_struct.perf_event_mutex",
      "op": "read",
+     "expr": "sch->bypass_dsp_enable_depth",
      "line": 391
     }
    ],
@@ -657,7 +658,8 @@
     {
      "kind": "write",
      "field": "task_struct.scx.flags",
-     "op": "set",
+     "op": "andnot",
+     "expr": "p",
      "line": 1455
     }
    ],
@@ -744,12 +746,14 @@
      "kind": "write",
      "field": "task_struct.scx.ddsp_dsq_id",
      "op": "set",
+     "expr": "p",
      "line": 1814
     },
     {
      "kind": "write",
      "field": "task_struct.scx.ddsp_enq_flags",
      "op": "set",
+     "expr": "p",
      "line": 1815
     }
    ],
@@ -982,11 +986,6 @@
    "line": 3497,
    "end_line": 3505,
    "depth": 1,
-   "reads": [
-    "rq.clock",
-    "rq.core",
-    "rq.core_enabled"
-   ],
    "events": [
     {
      "kind": "call",
@@ -1001,12 +1000,6 @@
     {
      "kind": "call",
      "target": "update_util_data.func",
-     "line": 3504
-    },
-    {
-     "kind": "assert_held",
-     "lock": "rq",
-     "expr": "rq",
      "line": 3504
     },
     {
@@ -1142,12 +1135,14 @@
      "kind": "write",
      "field": "scx_dispatch_q.id",
      "op": "set",
+     "expr": "dsq",
      "line": 4677
     },
     {
      "kind": "write",
      "field": "scx_dispatch_q.free_node",
      "op": "list_add",
+     "expr": "dsq",
      "line": 4678
     },
     {
@@ -1231,7 +1226,8 @@
     {
      "kind": "write",
      "field": "task_struct.scx.ddsp_enq_flags",
-     "op": "set",
+     "op": "or",
+     "expr": "p",
      "line": 1828
     },
     {
@@ -1244,18 +1240,21 @@
      "kind": "atomic",
      "field": "task_struct.scx.ops_state",
      "op": "read",
+     "expr": "p",
      "line": 1839
     },
     {
      "kind": "atomic",
      "field": "task_struct.scx.ops_state",
      "op": "set_release",
+     "expr": "p",
      "line": 1849
     },
     {
      "kind": "atomic",
      "field": "task_struct.scx.ops_state",
      "op": "set_release",
+     "expr": "p",
      "line": 1854
     },
     {
@@ -1273,6 +1272,7 @@
      "kind": "write",
      "field": "task_struct.scx.dsq_list.node",
      "op": "list_add",
+     "expr": "p",
      "line": 1859
     },
     {
@@ -1354,6 +1354,7 @@
      "kind": "write",
      "field": "task_struct.scx.dsq_list.node",
      "op": "list_del",
+     "expr": "p",
      "line": 1681
     },
     {
@@ -1366,6 +1367,7 @@
      "kind": "write",
      "field": "task_struct.scx.holding_cpu",
      "op": "set",
+     "expr": "p",
      "line": 1690
     },
     {
@@ -1388,12 +1390,14 @@
      "kind": "write",
      "field": "task_struct.scx.holding_cpu",
      "op": "set",
+     "expr": "p",
      "line": 1713
     },
     {
      "kind": "write",
      "field": "task_struct.scx.dsq",
      "op": "set",
+     "expr": "p",
      "line": 1715
     },
     {
@@ -1447,6 +1451,7 @@
      "kind": "write",
      "field": "task_struct.scx.dsq",
      "op": "set",
+     "expr": "p",
      "line": 1732
     }
    ],
@@ -1481,6 +1486,7 @@
    "writes": [
     "scx_dispatch_q.first_task",
     "scx_dispatch_q.list",
+    "scx_dispatch_q.priq",
     "scx_dispatch_q.seq",
     "task_struct.scx.dsq",
     "task_struct.scx.dsq_flags",
@@ -1547,7 +1553,8 @@
     {
      "kind": "write",
      "field": "task_struct.scx.dsq_flags",
-     "op": "set",
+     "op": "or",
+     "expr": "p",
      "line": 1567
     },
     {
@@ -1559,6 +1566,14 @@
      "kind": "write",
      "field": "task_struct.scx.dsq_priq",
      "op": "rb_insert",
+     "expr": "p",
+     "line": 1568
+    },
+    {
+     "kind": "write",
+     "field": "scx_dispatch_q.priq",
+     "op": "rb_insert",
+     "expr": "dsq",
      "line": 1568
     },
     {
@@ -1575,24 +1590,28 @@
      "kind": "write",
      "field": "task_struct.scx.dsq_list.node",
      "op": "list_add",
+     "expr": "p",
      "line": 1579
     },
     {
      "kind": "write",
      "field": "task_struct.scx.dsq_list.node",
      "op": "list_add",
+     "expr": "p",
      "line": 1582
     },
     {
      "kind": "write",
      "field": "scx_dispatch_q.list",
      "op": "list_add",
+     "expr": "dsq",
      "line": 1582
     },
     {
      "kind": "write",
      "field": "scx_dispatch_q.first_task",
      "op": "write_once",
+     "expr": "dsq",
      "line": 1584
     },
     {
@@ -1604,48 +1623,56 @@
      "kind": "write",
      "field": "task_struct.scx.dsq_list.node",
      "op": "list_add",
+     "expr": "p",
      "line": 1593
     },
     {
      "kind": "write",
      "field": "scx_dispatch_q.list",
      "op": "list_add",
+     "expr": "dsq",
      "line": 1593
     },
     {
      "kind": "write",
      "field": "scx_dispatch_q.first_task",
      "op": "write_once",
+     "expr": "dsq",
      "line": 1596
     },
     {
      "kind": "write",
      "field": "scx_dispatch_q.list",
      "op": "list_add",
+     "expr": "dsq",
      "line": 1603
     },
     {
      "kind": "write",
      "field": "task_struct.scx.dsq_list.node",
      "op": "list_add",
+     "expr": "p",
      "line": 1603
     },
     {
      "kind": "write",
      "field": "scx_dispatch_q.first_task",
      "op": "write_once",
+     "expr": "dsq",
      "line": 1605
     },
     {
      "kind": "write",
      "field": "scx_dispatch_q.seq",
      "op": "write_once",
+     "expr": "dsq",
      "line": 1610
     },
     {
      "kind": "write",
      "field": "task_struct.scx.dsq_seq",
      "op": "set",
+     "expr": "p",
      "line": 1611
     },
     {
@@ -1657,6 +1684,7 @@
      "kind": "write",
      "field": "task_struct.scx.dsq",
      "op": "set",
+     "expr": "p",
      "line": 1614
     },
     {
@@ -1672,7 +1700,8 @@
     {
      "kind": "write",
      "field": "task_struct.scx.flags",
-     "op": "set",
+     "op": "or",
+     "expr": "p",
      "line": 1633
     },
     {
@@ -1685,6 +1714,7 @@
      "kind": "atomic",
      "field": "task_struct.scx.ops_state",
      "op": "set_release",
+     "expr": "p",
      "line": 1643
     }
    ],
@@ -1785,12 +1815,14 @@
      "kind": "write",
      "field": "task_struct.scx.holding_cpu",
      "op": "set",
+     "expr": "p",
      "line": 2619
     },
     {
      "kind": "atomic",
      "field": "task_struct.scx.ops_state",
      "op": "set_release",
+     "expr": "p",
      "line": 2622
     },
     {
@@ -1814,6 +1846,7 @@
      "kind": "write",
      "field": "task_struct.scx.holding_cpu",
      "op": "set",
+     "expr": "p",
      "line": 2640
     },
     {
@@ -1928,7 +1961,8 @@
     {
      "kind": "write",
      "field": "task_struct.scx.flags",
-     "op": "set",
+     "op": "andnot",
+     "expr": "p",
      "line": 1903
     },
     {
@@ -1990,13 +2024,15 @@
     {
      "kind": "write",
      "field": "rq.scx.ops_qseq",
-     "op": "set",
+     "op": "inc",
+     "expr": "rq",
      "line": 1939
     },
     {
      "kind": "atomic",
      "field": "task_struct.scx.ops_state",
      "op": "read",
+     "expr": "p",
      "line": 1941
     },
     {
@@ -2008,6 +2044,7 @@
      "kind": "atomic",
      "field": "task_struct.scx.ops_state",
      "op": "set",
+     "expr": "p",
      "line": 1942
     },
     {
@@ -2049,13 +2086,15 @@
     {
      "kind": "write",
      "field": "task_struct.scx.flags",
-     "op": "set",
+     "op": "or",
+     "expr": "p",
      "line": 1958
     },
     {
      "kind": "atomic",
      "field": "task_struct.scx.ops_state",
      "op": "set_release",
+     "expr": "p",
      "line": 1964
     },
     {
@@ -2208,6 +2247,7 @@
      "kind": "write",
      "field": "scx_dispatch_q.nr",
      "op": "write_once",
+     "expr": "dsq",
      "line": 1408
     },
     {
@@ -2229,7 +2269,8 @@
     {
      "kind": "write",
      "field": "rq.scx.nr_immed",
-     "op": "set",
+     "op": "dec",
+     "expr": "rq",
      "line": 1417
     }
    ],
@@ -2257,6 +2298,7 @@
      "kind": "write",
      "field": "scx_dispatch_q.nr",
      "op": "write_once",
+     "expr": "dsq",
      "line": 1370
     },
     {
@@ -2273,7 +2315,8 @@
     {
      "kind": "write",
      "field": "task_struct.scx.flags",
-     "op": "set",
+     "op": "or",
+     "expr": "p",
      "line": 1385
     },
     {
@@ -2290,7 +2333,8 @@
     {
      "kind": "write",
      "field": "rq.scx.nr_immed",
-     "op": "set",
+     "op": "inc",
+     "expr": "rq",
      "line": 1394
     },
     {
@@ -2604,6 +2648,7 @@
      "kind": "atomic",
      "field": "task_struct.scx.ops_state",
      "op": "read",
+     "expr": "p",
      "line": 2695
     },
     {
@@ -2627,6 +2672,7 @@
      "kind": "atomic",
      "field": "task_struct.scx.ops_state",
      "op": "cmpxchg",
+     "expr": "p",
      "line": 2724
     },
     {
@@ -2710,11 +2756,34 @@
    "line": 2749,
    "end_line": 2763,
    "depth": 1,
+   "reads": [
+    "scx_dsp_ctx.buf",
+    "scx_dsp_ctx.cursor",
+    "scx_dsp_ctx.nr_tasks"
+   ],
+   "writes": [
+    "scx_dsp_ctx.cursor",
+    "scx_dsp_ctx.nr_tasks"
+   ],
    "events": [
     {
      "kind": "call",
      "target": "finish_dispatch",
      "line": 2757
+    },
+    {
+     "kind": "write",
+     "field": "scx_dsp_ctx.nr_tasks",
+     "op": "set",
+     "expr": "dspc",
+     "line": 2761
+    },
+    {
+     "kind": "write",
+     "field": "scx_dsp_ctx.cursor",
+     "op": "set",
+     "expr": "dspc",
+     "line": 2762
     }
    ],
    "callees": [
@@ -2764,24 +2833,28 @@
      "kind": "write",
      "field": "scx_dispatch_q.list",
      "op": "list_add",
+     "expr": "dsq",
      "line": 4589
     },
     {
      "kind": "write",
      "field": "scx_dispatch_q.id",
      "op": "set",
+     "expr": "dsq",
      "line": 4590
     },
     {
      "kind": "write",
      "field": "scx_dispatch_q.sched",
      "op": "set",
+     "expr": "dsq",
      "line": 4591
     },
     {
      "kind": "write",
      "field": "scx_dispatch_q.pcpu",
      "op": "set",
+     "expr": "dsq",
      "line": 4593
     },
     {
@@ -2900,6 +2973,7 @@
      "kind": "write",
      "field": "task_struct.scx.slice",
      "op": "set",
+     "expr": "rq->curr",
      "line": 1513
     },
     {
@@ -2932,6 +3006,9 @@
    "line": 4017,
    "end_line": 4034,
    "depth": 2,
+   "reads": [
+    "task_struct.wake_entry.llist"
+   ],
    "events": [
     {
      "kind": "guard",
@@ -2999,12 +3076,14 @@
      "kind": "write",
      "field": "task_struct.scx.ddsp_dsq_id",
      "op": "set",
+     "expr": "p",
      "line": 1793
     },
     {
      "kind": "write",
      "field": "task_struct.scx.ddsp_enq_flags",
      "op": "set",
+     "expr": "p",
      "line": 1794
     }
    ],
@@ -3048,12 +3127,14 @@
      "kind": "write",
      "field": "task_struct.scx.dsq_list.node",
      "op": "set",
+     "expr": "p",
      "line": 2262
     },
     {
      "kind": "write",
      "field": "task_struct.scx.dsq_list.node",
      "op": "set",
+     "expr": "p",
      "line": 2264
     },
     {
@@ -3065,6 +3146,7 @@
      "kind": "write",
      "field": "task_struct.scx.dsq",
      "op": "set",
+     "expr": "p",
      "line": 2267
     },
     {
@@ -3113,6 +3195,7 @@
      "kind": "write",
      "field": "task_struct.scx.sticky_cpu",
      "op": "set",
+     "expr": "p",
      "line": 2290
     },
     {
@@ -3166,6 +3249,7 @@
      "kind": "write",
      "field": "rq.scx.extra_enq_flags",
      "op": "set",
+     "expr": "dst_rq",
      "line": 2304
     },
     {
@@ -3177,6 +3261,7 @@
      "kind": "write",
      "field": "rq.scx.extra_enq_flags",
      "op": "set",
+     "expr": "dst_rq",
      "line": 2306
     }
    ],
@@ -3450,12 +3535,6 @@
     {
      "kind": "assert_held",
      "lock": "dsq",
-     "expr": "&dsq->lock",
-     "line": 588
-    },
-    {
-     "kind": "assert_held",
-     "lock": "lock",
      "expr": "&dsq->lock",
      "line": 588
     },
@@ -3848,8 +3927,22 @@
     },
     {
      "kind": "write",
+     "field": "task_struct.wake_entry.llist",
+     "op": "set",
+     "line": 4083
+    },
+    {
+     "kind": "write",
+     "field": "task_struct.thread_info.flags",
+     "op": "list_add",
+     "expr": "p->scx.dsq_list.node",
+     "line": 4085
+    },
+    {
+     "kind": "write",
      "field": "task_struct.thread_info.flags",
      "op": "list_del",
+     "expr": "p->scx.dsq_list.node",
      "line": 4089
     },
     {
@@ -3911,6 +4004,7 @@
      "kind": "write",
      "field": "task_struct.scx.slice",
      "op": "set",
+     "expr": "p",
      "line": 1423
     }
    ],
@@ -3945,7 +4039,18 @@
    "line": 1772,
    "end_line": 1778,
    "depth": 2,
+   "reads": [
+    "rq.clock",
+    "rq.core",
+    "rq.core_enabled"
+   ],
    "events": [
+    {
+     "kind": "assert_held",
+     "lock": "rq",
+     "expr": "rq",
+     "line": 1774
+    },
     {
      "kind": "call",
      "target": "assert_clock_updated",
@@ -4212,7 +4317,8 @@
     {
      "kind": "write",
      "field": "rq.scx.flags",
-     "op": "set",
+     "op": "or",
+     "expr": "rq",
      "line": 1204
     },
     {
@@ -4267,6 +4373,7 @@
      "kind": "write",
      "field": "rq.scx.deferred_reenq_locals",
      "op": "list_add",
+     "expr": "rq",
      "line": 1246
     },
     {
@@ -4294,6 +4401,7 @@
      "kind": "write",
      "field": "rq.scx.deferred_reenq_users",
      "op": "list_add",
+     "expr": "rq",
      "line": 1267
     },
     {
@@ -4679,6 +4787,7 @@
      "kind": "write",
      "field": "rq.scx.cpuperf_target",
      "op": "set",
+     "expr": "rq",
      "line": 9458
     },
     {
@@ -4778,6 +4887,7 @@
      "kind": "write",
      "field": "scx_dispatch_q.sched",
      "op": "set",
+     "expr": "dsq",
      "line": 8797
     },
     {
@@ -4813,6 +4923,7 @@
      "kind": "write",
      "field": "scx_dispatch_q.hash_node",
      "op": "write_once",
+     "expr": "dsq",
      "line": 8798
     },
     {
@@ -4924,6 +5035,12 @@
    "line": 8468,
    "end_line": 8485,
    "depth": 0,
+   "reads": [
+    "scx_dsp_ctx.cursor"
+   ],
+   "writes": [
+    "scx_dsp_ctx.cursor"
+   ],
    "events": [
     {
      "kind": "call",
@@ -4935,6 +5052,13 @@
      "cond": "unlikely(!sch)",
      "action": "return",
      "line": 8476
+    },
+    {
+     "kind": "write",
+     "field": "scx_dsp_ctx.cursor",
+     "op": "dec",
+     "expr": "dspc",
+     "line": 8482
     },
     {
      "kind": "error",
@@ -5037,12 +5161,14 @@
      "kind": "write",
      "field": "task_struct.scx.slice",
      "op": "set",
+     "expr": "p",
      "line": 8208
     },
     {
      "kind": "write",
      "field": "task_struct.scx.slice",
      "op": "set",
+     "expr": "p",
      "line": 8210
     },
     {
@@ -5183,6 +5309,13 @@
    "line": 8512,
    "end_line": 8550,
    "depth": 0,
+   "reads": [
+    "scx_dsp_ctx.nr_tasks",
+    "scx_dsp_ctx.rq"
+   ],
+   "writes": [
+    "scx_dsp_ctx.nr_tasks"
+   ],
    "events": [
     {
      "kind": "call",
@@ -5237,6 +5370,13 @@
      "cond": "consume_dispatch_q(sch, dspc->rq, dsq, enq_flags)",
      "action": "return",
      "line": 8538
+    },
+    {
+     "kind": "write",
+     "field": "scx_dsp_ctx.nr_tasks",
+     "op": "inc",
+     "expr": "dspc",
+     "line": 8545
     }
    ],
    "callees": [
@@ -6644,6 +6784,7 @@
      "kind": "write",
      "field": "task_struct.scx.dsq_vtime",
      "op": "set",
+     "expr": "p",
      "line": 8877
     }
    ],
@@ -6690,6 +6831,7 @@
      "kind": "write",
      "field": "task_struct.scx.slice",
      "op": "set",
+     "expr": "p",
      "line": 8854
     }
    ],
@@ -6796,13 +6938,16 @@
    "reads": [
     "rq.scx.flags",
     "rq.scx.local_dsq.nr",
+    "scx_dsp_ctx.nr_tasks",
     "task_struct.sched_class",
     "task_struct.scx.flags",
     "task_struct.scx.slice"
    ],
    "writes": [
     "rq.scx.flags",
-    "rq.scx.sub_dispatch_prev"
+    "rq.scx.sub_dispatch_prev",
+    "scx_dsp_ctx.nr_tasks",
+    "scx_dsp_ctx.rq"
    ],
    "events": [
     {
@@ -6880,6 +7025,20 @@
      "line": 2824
     },
     {
+     "kind": "write",
+     "field": "scx_dsp_ctx.rq",
+     "op": "set",
+     "expr": "dspc",
+     "line": 2827
+    },
+    {
+     "kind": "write",
+     "field": "scx_dsp_ctx.nr_tasks",
+     "op": "set",
+     "expr": "dspc",
+     "line": 2837
+    },
+    {
      "kind": "call",
      "target": "ops.dispatch",
      "line": 2840
@@ -6898,6 +7057,7 @@
      "kind": "write",
      "field": "rq.scx.sub_dispatch_prev",
      "op": "set",
+     "expr": "rq",
      "line": 2843
     },
     {
@@ -6919,6 +7079,7 @@
      "kind": "write",
      "field": "rq.scx.sub_dispatch_prev",
      "op": "set",
+     "expr": "rq",
      "line": 2845
     },
     {
@@ -6935,7 +7096,8 @@
     {
      "kind": "write",
      "field": "rq.scx.flags",
-     "op": "set",
+     "op": "or",
+     "expr": "rq",
      "line": 2851
     },
     {
@@ -7108,7 +7270,12 @@
    "end_line": 8149,
    "depth": 1,
    "reads": [
+    "scx_dsp_ctx.cursor",
     "task_struct.scx.ops_state"
+   ],
+   "writes": [
+    "scx_dsp_ctx.buf",
+    "scx_dsp_ctx.cursor"
    ],
    "events": [
     {
@@ -7134,9 +7301,24 @@
      "line": 8139
     },
     {
+     "kind": "write",
+     "field": "scx_dsp_ctx.cursor",
+     "op": "inc",
+     "expr": "dspc",
+     "line": 8143
+    },
+    {
+     "kind": "write",
+     "field": "scx_dsp_ctx.buf",
+     "op": "set",
+     "expr": "dspc",
+     "line": 8143
+    },
+    {
      "kind": "atomic",
      "field": "task_struct.scx.ops_state",
      "op": "read",
+     "expr": "p",
      "line": 8145
     }
    ],
@@ -7248,18 +7430,21 @@
      "kind": "write",
      "field": "task_struct.scx.slice",
      "op": "set",
+     "expr": "p",
      "line": 8234
     },
     {
      "kind": "write",
      "field": "task_struct.scx.slice",
      "op": "set",
+     "expr": "p",
      "line": 8236
     },
     {
      "kind": "write",
      "field": "task_struct.scx.dsq_vtime",
      "op": "set",
+     "expr": "p",
      "line": 8238
     },
     {
@@ -7388,6 +7573,7 @@
      "kind": "write",
      "field": "task_struct.scx.dsq_vtime",
      "op": "set",
+     "expr": "p",
      "line": 8418
     },
     {
@@ -7400,6 +7586,7 @@
      "kind": "write",
      "field": "task_struct.scx.slice",
      "op": "set",
+     "expr": "p",
      "line": 8420
     },
     {
@@ -7506,6 +7693,14 @@
    "line": 77,
    "end_line": 110,
    "depth": 1,
+   "reads": [
+    "scx_idle_cpus.cpu",
+    "scx_idle_cpus.smt"
+   ],
+   "writes": [
+    "scx_idle_cpus.cpu",
+    "scx_idle_cpus.smt"
+   ],
    "events": [
     {
      "kind": "call",
@@ -7521,6 +7716,25 @@
      "kind": "call",
      "target": "idle_cpumask",
      "line": 90
+    },
+    {
+     "kind": "write",
+     "field": "scx_idle_cpus.smt",
+     "op": "set",
+     "line": 103
+    },
+    {
+     "kind": "atomic",
+     "field": "scx_idle_cpus.smt",
+     "op": "rmw",
+     "line": 105
+    },
+    {
+     "kind": "atomic",
+     "field": "scx_idle_cpus.cpu",
+     "op": "test_and_clear_bit",
+     "expr": "idle_cpus",
+     "line": 109
     }
    ],
    "callees": [
@@ -7673,24 +7887,28 @@
      "kind": "atomic",
      "field": "rq.scx.cpus_to_kick_if_idle",
      "op": "set_bit",
+     "expr": "this_rq",
      "line": 8919
     },
     {
      "kind": "atomic",
      "field": "rq.scx.cpus_to_kick",
      "op": "set_bit",
+     "expr": "this_rq",
      "line": 8921
     },
     {
      "kind": "atomic",
      "field": "rq.scx.cpus_to_preempt",
      "op": "set_bit",
+     "expr": "this_rq",
      "line": 8924
     },
     {
      "kind": "atomic",
      "field": "rq.scx.cpus_to_wait",
      "op": "set_bit",
+     "expr": "this_rq",
      "line": 8926
     },
     {
@@ -7879,6 +8097,7 @@
      "kind": "write",
      "field": "rq.scx.flags",
      "op": "write_once",
+     "expr": "rq",
      "line": 1860
     }
    ],
@@ -7916,6 +8135,7 @@
    "depth": 2,
    "reads": [
     "rq.scx.local_dsq.nr",
+    "scx_idle_cpus.cpu",
     "task_struct.cpus_ptr",
     "task_struct.flags"
    ],
@@ -8232,28 +8452,7 @@
     "task_struct.scx.sched",
     "task_struct.thread_info.cpu"
    ],
-   "events": [
-    {
-     "kind": "assert_held",
-     "lock": "pi_lock",
-     "line": 1396
-    },
-    {
-     "kind": "assert_held",
-     "lock": "rq",
-     "line": 1396
-    },
-    {
-     "kind": "assert_held",
-     "lock": "ptrace_entry",
-     "line": 1396
-    },
-    {
-     "kind": "assert_held",
-     "lock": "lockdep_map",
-     "line": 1396
-    }
-   ],
+   "events": [],
    "callees": []
   },
   "scx_vet_enq_flags": {
@@ -8582,6 +8781,7 @@
    ],
    "writes": [
     "scx_dispatch_q.first_task",
+    "scx_dispatch_q.priq",
     "task_struct.scx.dsq_flags",
     "task_struct.scx.dsq_list.node",
     "task_struct.scx.dsq_priq"
@@ -8593,6 +8793,20 @@
      "line": 1649
     },
     {
+     "kind": "write",
+     "field": "task_struct.scx.dsq_priq",
+     "op": "rb_erase",
+     "expr": "p",
+     "line": 1652
+    },
+    {
+     "kind": "write",
+     "field": "scx_dispatch_q.priq",
+     "op": "rb_erase",
+     "expr": "dsq",
+     "line": 1652
+    },
+    {
      "kind": "call",
      "target": "rb_erase",
      "line": 1652
@@ -8601,18 +8815,21 @@
      "kind": "write",
      "field": "task_struct.scx.dsq_priq",
      "op": "set",
+     "expr": "p",
      "line": 1653
     },
     {
      "kind": "write",
      "field": "task_struct.scx.dsq_flags",
-     "op": "set",
+     "op": "andnot",
+     "expr": "p",
      "line": 1654
     },
     {
      "kind": "write",
      "field": "task_struct.scx.dsq_list.node",
      "op": "list_del",
+     "expr": "p",
      "line": 1657
     },
     {
@@ -8629,6 +8846,7 @@
      "kind": "write",
      "field": "scx_dispatch_q.first_task",
      "op": "write_once",
+     "expr": "dsq",
      "line": 1664
     }
    ],
@@ -8695,6 +8913,7 @@
      "kind": "write",
      "field": "task_struct.scx.core_sched_at",
      "op": "set",
+     "expr": "p",
      "line": 1314
     },
     {
@@ -8800,6 +9019,7 @@
      "kind": "write",
      "field": "task_struct.scx.holding_cpu",
      "op": "set",
+     "expr": "p",
      "line": 2416
     },
     {
@@ -8918,6 +9138,7 @@
      "kind": "atomic",
      "field": "task_struct.scx.ops_state",
      "op": "read_acquire",
+     "expr": "p",
      "line": 1080
     }
    ],

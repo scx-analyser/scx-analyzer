@@ -46,10 +46,12 @@ SCX_EXIT_ERROR = 1024            # enum scx_exit_kind: SCX_EXIT_ERROR and above 
 
 # Inline wrappers from kernel/sched/sched.h & co. that only lock/assert: collapsed into
 # their caller, their inner lock/assert calls become events at the caller's line.
+# The lock word is anchored after an underscore so that rq_clock*() (c+lock) is not one.
 PRIMITIVE_FRAME = re.compile(
-    r"(?:_|__)?(?:raw_spin_rq|rq|task_rq|this_rq|double_rq|double_raw|double_lock|_double_lock)_\w*lock\w*"
-    r"|lockdep_assert_\w+|__rq_lockp|rq_lockp|rq_(?:un|re)?pin_lock|class_\w*lock\w*|sched_core_enabled")
-RQ_FRAME = re.compile(r"rq|__rq_lockp")
+    r"(?:_|__)?(?:raw_spin_rq|rq|task_rq|this_rq|double_rq|double_raw)_(?:\w+_)?(?:try|un|re)?(?:pin_)?lock(?:_\w+)?"
+    r"|_{0,2}double_(?:un)?lock(?:_\w+)?|lockdep_assert_\w+|__rq_lockp|rq_lockp|class_\w*lock\w*"
+    r"|sched_core_enabled")
+RQ_FRAME = re.compile(r"(?:^|_)rq(?:_|$)")
 
 ATOMIC_FRAME = re.compile(
     r"(?:raw_|arch_)?atomic(?:64|_long)?_\w+|(?:arch_)?(?:test_and_)?(?:set|clear|change)_bit(?:_lock|_unlock)?"
@@ -64,7 +66,7 @@ def atomic_op(name: str) -> str:
                        ("clear_bit", "clear_bit"), ("change_bit", "change_bit"),
                        ("set_release", "set_release"), ("read_acquire", "read_acquire"),
                        ("inc", "inc"), ("dec", "dec"), ("add", "add"), ("sub", "sub"), ("fetch_or", "or"),
-                       ("fetch_and", "and"), ("_or", "or"), ("_and", "and"), ("andnot", "andnot"),
+                       ("fetch_and", "and"), ("andnot", "andnot"), ("_or", "or"), ("_and", "and"),
                        ("_set", "set"), ("_read", "read")):
         if needle in name:
             return op
@@ -80,21 +82,41 @@ def list_op(name: str) -> str:
 
 
 def lock_token(resolver: FieldResolver, pointer: str) -> str | None:
-    """rq / dsq / pi_lock / <global name> / <field> for a lock pointer."""
+    """rq / dsq / pi_lock / <global name> / <field> for a lock pointer. The token comes
+    from the struct that declares the lock member, not from the root of the pointer:
+    &pcpu->bypass_dsq.lock (root scx_sched_pcpu) is a dsq lock."""
     if pointer.startswith("@"):
-        return pointer[1:]
-    place = resolver.place(pointer)
+        place = resolver.global_place(pointer)
+        if place is None or place.offset == 0:
+            return pointer[1:]
+    else:
+        place = resolver.place(pointer)
     if place is None:
         return None
-    name = resolver.dwarf.name_of(place.root)
-    path, _ = resolver.dwarf.path(place.root, place.offset, 4)
-    if name == "scx_dispatch_q" and (not path or path[0] == "lock"):
+    root = resolver.dwarf.name_of(place.root)
+    names, owners, _, _ = resolver.dwarf.resolve(place.root, place.offset, 1)
+    if not names:
+        return {"scx_dispatch_q": "dsq", "rq": "rq"}.get(root or "", root)
+    leaf, owner = names[-1], owners[-1]
+    if owner == "scx_dispatch_q" and leaf == "lock":
         return "dsq"
-    if name == "rq" and (not path or path[0] in ("__lock", "lock")):
+    if owner == "rq" and leaf in ("__lock", "lock"):
         return "rq"
-    if path and path[-1] == "pi_lock":
+    if leaf == "pi_lock":
         return "pi_lock"
-    return path[-1] if path else name
+    return leaf
+
+
+def rq_frame(frames: tuple[Frame, ...], k: int) -> bool:
+    """Whether the call sits in a collapsed rq lock wrapper (raw_spin_rq_unlock(),
+    rq_lockp(), lockdep_assert_rq_held(), ...). With CONFIG_SCHED_CORE, rq_lockp() picks
+    &rq->core->__lock or &rq->__lock, a pointer the resolver may not follow."""
+    return any(RQ_FRAME.search(f.sub.name) and PRIMITIVE_FRAME.fullmatch(f.sub.name) for f in frames[:k])
+
+
+# out-of-line rbtree calls that rewrite the node and the root they are given
+RB_WRITE_CALLS = {"rb_erase": "rb_erase", "rb_erase_cached": "rb_erase",
+                  "rb_insert_color": "rb_insert", "rb_insert_color_cached": "rb_insert"}
 
 
 @dataclass
@@ -281,8 +303,10 @@ class EventExtractor:
         if target in LOCK_CALLS:
             kind, tokens, op = LOCK_CALLS[target]
             if tokens is None:
-                token = lock_token(self.resolver, pointer) or "unknown"
-                tokens = (token,)
+                token = lock_token(self.resolver, pointer)
+                if token not in ("rq", "dsq", "pi_lock") and rq_frame(frames, k):
+                    token = "rq"
+                tokens = (token or "unknown",)
             expr = call_expr(self.source, file, line)
             out = []
             for token in tokens:
@@ -294,10 +318,12 @@ class EventExtractor:
                 out.append(ev)
             return out
         if target == ASSERT_CALL:
-            token = None
-            if any(RQ_FRAME.search(f.sub.name) and PRIMITIVE_FRAME.fullmatch(f.sub.name) for f in frames[:k]):
-                token = "rq"
-            token = token or lock_token(self.resolver, pointer) or "unknown"
+            # lockdep_is_held() also appears outside assertions, e.g. as one side of the
+            # `||` in rcu_dereference_protected(): only lockdep_assert*() asserts.
+            if not (any(f.sub.name.startswith("lockdep_assert") for f in frames[:k])
+                    or "lockdep_assert" in self.source.line(file, line)):
+                return []
+            token = "rq" if rq_frame(frames, k) else lock_token(self.resolver, pointer) or "unknown"
             ev = {"kind": self.held_assert_kind(inst), "lock": token}
             expr = call_expr(self.source, file, line)
             if expr:
@@ -346,6 +372,19 @@ class EventExtractor:
         op = list_op(lst) if lst else ("set_bit" if bitop else ("write_once" if volatile else "set"))
         return {"kind": "write", "field": field, "op": op}
 
+    def rb_writes(self, inst: Instruction, target: str) -> list[tuple[str, dict]]:
+        """(field, write event) for the node and root passed to rb_erase()/rb_insert_color():
+        lib/rbtree.c is out of line, so its stores are not in this IR."""
+        op = RB_WRITE_CALLS.get(target)
+        if op is None:
+            return []
+        out = []
+        for arg in call_args(inst)[:2]:
+            ref = self.resolver.field(arg.split()[-1], 1)
+            if ref:
+                out.append((ref, {"kind": "write", "field": ref, "op": op}))
+        return out
+
     @staticmethod
     def conditional_branch(inst: Instruction) -> bool:
         return inst.opcode in ("br", "switch") and (inst.opcode == "switch" or inst.text.startswith("br i1"))
@@ -361,15 +400,116 @@ _ATOMIC_CALLS = {
 }
 
 
+def member_re(field: str) -> str:
+    """Source spelling of a field below its root struct: `->scx.flags` for
+    task_struct.scx.flags (not any `->flags`), `->list` for scx_dispatch_q.list."""
+    parts = [re.escape(part.replace("[]", "")) for part in field.split(".")[1:]] or [re.escape(field)]
+    return r"(?:\.|->)\s*" + r"\s*\.\s*".join(parts) + r"\b"
+
+
+def _base_before(text: str, end: int) -> str | None:
+    """The object expression that ends at text[end] (the text before `->member`):
+    p, dsq, rq, this_rq(), cpu_rq(cpu), sch->global_dsqs[node]."""
+    i = end
+    while True:
+        while i > 0 and text[i - 1] in " \t":
+            i -= 1
+        if i > 0 and text[i - 1] in ")]":
+            opener, closer, depth = "([" [")]".index(text[i - 1])], text[i - 1], 0
+            while i > 0:
+                i -= 1
+                depth += text[i] == closer
+                depth -= text[i] == opener
+                if depth == 0:
+                    break
+            if text[i] != opener:
+                return None
+        start = i
+        while i > 0 and (text[i - 1].isalnum() or text[i - 1] == "_"):
+            i -= 1
+        if i == start and (i == 0 or text[i - 1] not in ")]"):
+            break
+        j = i
+        while j > 0 and text[j - 1] in " \t":
+            j -= 1
+        if text[max(j - 2, 0):j] == "->" or (j > 0 and text[j - 1] == "."):
+            i = j - (2 if text[j - 2:j] == "->" else 1)
+            continue
+        break
+    base = " ".join(text[i:end].split())
+    return base or None
+
+
+_HELPER_CALL = re.compile(r"\b(?:list_\w+|hlist_\w+|rb_\w+|\w*atomic\w*|WRITE_ONCE|rcu_assign_pointer|"
+                          r"(?:__)?(?:test_and_)?(?:set|clear)_bit|cpumask_\w+_cpu)\s*\(")
+
+
+def access_expr(source: Source, file: str, line: int, field: str) -> str | None:
+    """The object a write/atomic on `field` at `line` targets: the expression before
+    `->field` in the source, else the pointer argument of the helper call."""
+    text = _strip_comments(source.line(file, line))
+    for pattern in dict.fromkeys((member_re(field), member_re(field.split(".", 1)[0] + "." + field.rsplit(".", 1)[-1]))):
+        m = re.search(pattern, text)
+        if m:
+            base = _base_before(text, m.start())
+            if base:
+                return base.lstrip("&*( ").strip() or None
+    m = _HELPER_CALL.search(text)
+    if m:
+        end = _balanced(text, m.end() - 1)
+        args = _top_level_args(text[m.end():end - 1]) if end > 0 else []
+        if args:
+            arg = args[-1] if m.group(0).startswith("cpumask_") else args[0]
+            return arg.lstrip("&").strip() or None
+    return None
+
+
+def _top_level_args(text: str) -> list[str]:
+    out, depth, current = [], 0, []
+    for ch in text:
+        depth += ch in "(["
+        depth -= ch in ")]"
+        if ch == "," and depth == 0:
+            out.append("".join(current).strip())
+            current = []
+        else:
+            current.append(ch)
+    out.append("".join(current).strip())
+    return [a for a in out if a]
+
+
+def write_op(source: Source, file: str, line: int, field: str) -> str | None:
+    """Refines a plain store (`set`) from the source: `|=` or, `&= ~` andnot, `++` inc,
+    `--` dec, rcu_assign_pointer() rcu_assign."""
+    text = _strip_comments(source.line(file, line))
+    m = re.search(member_re(field), text)
+    if not m:
+        return None
+    before = text[:m.start()]
+    if re.search(r"\brcu_assign_pointer\s*\([^;,]*$", before):
+        return "rcu_assign"
+    after = re.sub(r"^\s*\[[^\]]*\]", "", text[m.end():])
+    base = _base_before(text, m.start()) or ""
+    pre = before.rstrip()
+    pre = pre[:len(pre) - len(base)] if base and pre.endswith(base) else pre
+    for op, sign in (("inc", "+"), ("dec", "-")):
+        if re.match(rf"\s*\{sign}\{sign}", after) or re.search(rf"\{sign}\{sign}\s*&?\s*$", pre):
+            return op
+    if re.match(r"\s*\|=", after):
+        return "or"
+    if re.match(r"\s*&=\s*~", after):
+        return "andnot"
+    return None
+
+
 def write_lines(source: Source, file: str, start: int, end: int | None, field: str,
                 kind: str = "write", op: str | None = None) -> list[int]:
-    """Source lines in [start, end] that perform this write/atomic on `field`'s last
-    component. Writes: assignments (=, op=, ++/--) or list/rb/WRITE_ONCE/
-    rcu_assign_pointer calls naming it. Atomics: the atomic helper call for `op`
-    (e.g. atomic_long_set_release(&p->scx.ops_state, ...)). Used to place accesses
-    that the optimizer merged into a line-0 location."""
-    leaf = re.escape(field.rsplit(".", 1)[-1])
-    member = rf"(?:\.|->){leaf}\b"
+    """Source lines in [start, end] that perform this write/atomic on `field`, spelled
+    with its path below the root struct (member_re). Writes: assignments (=, op=, ++/--)
+    or list/rb/WRITE_ONCE/rcu_assign_pointer calls naming it. Atomics: the atomic helper
+    call for `op` (e.g. atomic_long_set_release(&p->scx.ops_state, ...)). Used to place
+    accesses that the optimizer merged into a line-0 location."""
+    member = member_re(field)
     if kind == "atomic":
         helper = _ATOMIC_CALLS.get(op or "", r"\w*atomic\w*")
         patterns = [re.compile(rf"\b{helper}\s*\([^;]*" + member)]

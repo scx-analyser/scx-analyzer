@@ -57,6 +57,32 @@ def ir_kfuncs(modules) -> list[str]:
     return names
 
 
+def pinned_commit() -> str | None:
+    try:
+        for line in (REPO / "KERNEL_COMMIT").read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if line and not line.startswith("#"):
+                return line
+    except OSError:
+        pass
+    return None
+
+
+def graph_version(manifest: dict[str, str]) -> tuple[str, str | None]:
+    """(kernel_version, kernel_commit) of the graph. The IR manifest written by
+    build_kernel_ir.sh says which tree was built: its tag is used even while
+    KERNEL_VERSION is still TBD, a tree built with --allow-kernel-mismatch is labelled
+    "unpinned", and a commit that differs from KERNEL_COMMIT is an error. Without a
+    manifest (--ir), KERNEL_VERSION is used."""
+    commit = manifest.get("kernel_commit")
+    pinned = pinned_commit()
+    if commit and pinned and commit != pinned:
+        raise ValueError(f"IR was built from {commit}, but KERNEL_COMMIT pins {pinned}; rebuild it")
+    if "kernel_mismatch" in manifest:
+        return "unpinned", commit
+    return manifest.get("kernel_tag") or pinned_version(), commit
+
+
 def parse_roots(value: str | None, modules) -> tuple[list[str], set[str]]:
     """--roots: a kfuncs.csv path or comma-separated names. Returns (roots, kfunc names).
 
@@ -105,11 +131,25 @@ def run(args: argparse.Namespace) -> dict:
     roots, kfuncs = parse_roots(args.roots, modules)
     program = Program(modules, kernel)
     program.collect()
-    manifest = read_manifest(args.build_dir)
+    manifest = read_manifest(args.build_dir) if not args.ir else {}
+    version, commit = graph_version(manifest)
     limits = Limits(args.depth,
                     (() if args.no_default_stop else Limits().stop) + tuple(args.stop or ()),
                     DEFAULT_EXPAND + tuple(args.expand or ()))
-    return program.to_json(roots, kfuncs, pinned_version(), manifest.get("kernel_commit"), limits)
+    graph = program.to_json(roots, kfuncs, version, commit, limits)
+    graph["generator"] += provenance(manifest)
+    return graph
+
+
+def provenance(manifest: dict[str, str]) -> str:
+    """Toolchain and config the IR was built with: inlining at -O2 decides which
+    helpers are nodes, so a graph is only comparable to one built the same way."""
+    parts = []
+    if manifest.get("clang"):
+        parts.append(manifest["clang"])
+    if manifest.get("config_sha256"):
+        parts.append("config sha256 " + manifest["config_sha256"][:12])
+    return f" ({'; '.join(parts)})" if parts else ""
 
 
 def write(graph: dict, output: Path | None) -> None:

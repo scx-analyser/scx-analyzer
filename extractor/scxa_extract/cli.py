@@ -11,6 +11,7 @@ from . import extract
 from .dot import to_dot
 
 REPO = extract.REPO
+REFERENCE = REPO / "extractor/out/v7.1.callgraph.json"
 
 
 def ensure_ir(args: argparse.Namespace) -> None:
@@ -44,16 +45,24 @@ def cmd_dot(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="scxa dot", description="Render the call graph (from one kfunc) as Graphviz DOT")
     parser.add_argument("kfunc", nargs="?", help="start node (default: the whole graph)")
     parser.add_argument("--callgraph", type=Path,
-                        help="callgraph JSON (default: extract from extractor/build/ on the fly)")
+                        help="callgraph JSON (default: extract from extractor/build/ on the fly, "
+                             "else extractor/out/v7.1.callgraph.json)")
     parser.add_argument("--depth", type=int, help="only nodes within N calls of the start node")
     parser.add_argument("--no-details", action="store_true", help="names and files only, no event/field summary")
     parser.add_argument("-o", "--output", type=Path, help="write DOT here (default stdout); render with dot -Tsvg")
     args = parser.parse_args(argv)
     try:
-        if args.callgraph:
-            graph = json.loads(args.callgraph.read_text(encoding="utf-8"))
-        else:
-            graph = extract.run(extract.build_parser().parse_args([]))
+        source = args.callgraph
+        if source is None:
+            defaults = extract.build_parser().parse_args([])
+            if all((defaults.build_dir / rel).exists() for rel in extract.DEFAULT_IR):
+                graph = extract.run(defaults)
+            else:
+                # No clang build here: the committed reference extraction gives the same graph.
+                print(f"scxa dot: no IR in {defaults.build_dir}, using {REFERENCE.relative_to(REPO)}", file=sys.stderr)
+                source = REFERENCE
+        if source is not None:
+            graph = json.loads(source.read_text(encoding="utf-8"))
         text = to_dot(graph, args.kfunc, args.depth, not args.no_details)
     except (OSError, ValueError, json.JSONDecodeError) as exc:
         print(f"scxa dot: {exc}", file=sys.stderr)

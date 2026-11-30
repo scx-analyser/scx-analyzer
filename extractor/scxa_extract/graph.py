@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .debuginfo import DebugInfo, Frame, Source, Subprogram
-from .events import PRIMITIVE_FRAME, Event, EventExtractor, guard_at, write_lines
+from .events import PRIMITIVE_FRAME, Event, EventExtractor, access_expr, guard_at, write_lines, write_op
 from .fields import FieldResolver
 from .ir import Function, Instruction, Module, call_target
 
@@ -137,29 +137,45 @@ class Program:
         self.source = Source(kernel_root)
         self.extractors = {id(m): EventExtractor(self.fields[id(m)], self.source) for m in modules}
         self.seq = 0
-        self.source = Source(kernel_root)
         self.nodes: dict[str, NodeFacts] = {}
         self._key_of_sub: dict[tuple[str, str, int], str] = {}
+        self._preferred: dict[str, tuple[str, int]] = {}
         # per module: IR function name (may carry .constprop/.llvm suffixes) -> node key
         self.alias: dict[int, dict[str, str]] = {}
 
     # -- node identity ---------------------------------------------------------
     def key_for(self, sub: Subprogram) -> str:
-        """Node key for a subprogram: its name, disambiguated if two different
-        definitions share a name (e.g. two static functions in different files)."""
+        """Node key for a subprogram: its name. If two different definitions share a
+        name (e.g. static functions in different files), the preferred one keeps the
+        plain name and the others are keyed name@file:line, independent of the order
+        in which they are met (see preferred_definitions)."""
         ident = (sub.name, sub.file, sub.line)
         if ident in self._key_of_sub:
             return self._key_of_sub[ident]
+        preferred = self._preferred.get(sub.name)
         key = sub.name
-        existing = self.nodes.get(key)
-        if existing is not None and existing.sub is not None and \
-                (existing.sub.file, existing.sub.line) != (sub.file, sub.line):
+        if preferred is not None and preferred != (sub.file, sub.line):
             key = f"{sub.name}@{Path(sub.file).name}:{sub.line}"
         self._key_of_sub[ident] = key
         facts = self.nodes.setdefault(key, NodeFacts(key))
         if facts.sub is None:
             facts.sub = sub
         return key
+
+    def preferred_definitions(self) -> dict[str, tuple[str, int]]:
+        """For each name defined more than once, the definition that keeps the plain
+        name: one in kernel/sched/ext*.c first, then the smallest (file, line)."""
+        seen: dict[str, set[tuple[str, int]]] = {}
+        for module in self.modules:
+            di = self.debug[id(module)]
+            for ref, text in module.metadata.items():
+                if "DISubprogram(" not in text or "DISPFlagDefinition" not in text:
+                    continue
+                sub = di.subprogram(ref)
+                if sub is not None:
+                    seen.setdefault(sub.name, set()).add((sub.file, sub.line))
+        return {name: min(defs, key=lambda d: (not (d[0].startswith("kernel/sched/ext") and d[0].endswith(".c")), d))
+                for name, defs in seen.items() if len(defs) > 1}
 
     def facts(self, name: str) -> NodeFacts:
         return self.nodes.setdefault(name, NodeFacts(name))
@@ -188,6 +204,7 @@ class Program:
         return self.alias.get(id(module), {}).get(ir_name, ir_name)
 
     def collect(self) -> None:
+        self._preferred = self.preferred_definitions()
         for module in self.modules:
             di = self.debug[id(module)]
             names = self.alias.setdefault(id(module), {})
@@ -255,6 +272,10 @@ class Program:
                 if events is None:
                     self.facts(callee)
                     facts.add_site(callee, "direct", *at)
+                    for ref, event in extractor.rb_writes(inst, callee):
+                        facts.writes.add(ref)
+                        if ctx.line > 0:
+                            facts.add_event(*at, event)
                 else:
                     for event in events:
                         facts.add_event(*at, event)
@@ -316,9 +337,10 @@ class Program:
             if root in self.nodes and root not in depth:
                 depth[root] = 0
                 queue.append(root)
+        root_set = set(roots)
         while queue:
             name = queue.popleft()
-            if not self.expanded(name, depth[name], set(roots), limits):
+            if not self.expanded(name, depth[name], root_set, limits):
                 continue
             expanded.add(name)
             for site in self.callees(self.nodes[name]):
@@ -383,9 +405,16 @@ class Program:
                    for s in sites]
         events.sort(key=lambda e: (e.line or 10**9, e.column, e.seq))
         ordered = []
+        file = facts.sub.file if facts.sub else None
         for e in events:
             data = {"kind": e.data["kind"]}
             data.update({k: v for k, v in e.data.items() if k not in ("kind", "line")})
+            if data["kind"] in ("write", "atomic") and file and e.line > 0:
+                if data.get("op") == "set":
+                    data["op"] = write_op(self.source, file, e.line, data["field"]) or "set"
+                expr = access_expr(self.source, file, e.line, data["field"])
+                if expr:
+                    data["expr"] = expr
             if e.line > 0:
                 data["line"] = e.line
             ordered.append(data)
