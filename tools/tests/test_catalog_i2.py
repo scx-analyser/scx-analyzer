@@ -1,4 +1,4 @@
-"""Regression checks on catalog/invariants/I2.yaml (PR #55 review fixes).
+"""Regression checks on catalog/invariants/I2.yaml (#55 review fixes, #67 site split).
 
 Run: python -m unittest discover -s tools/tests
 Set I2_YAML to check another copy of the catalog file.
@@ -52,15 +52,20 @@ def exprs(ob):
 
 class I2RelinkPrecondition(unittest.TestCase):
     def test_link_once_covers_only_dispatch_enqueue(self):
-        ob = obligation("I2.dsq_membership.single_dsq", "link_once")
-        self.assertEqual(site_functions(ob), {"dispatch_enqueue"})
+        for ob_id in ("link_once_priq", "link_once_node", "link_once_dsq"):
+            with self.subTest(obligation=ob_id):
+                ob = obligation("I2.dsq_membership.single_dsq", ob_id)
+                self.assertEqual(site_functions(ob), {"dispatch_enqueue"})
+                self.assertTrue(any("!p->scx.dsq" in e for e in exprs(ob)))
 
     def test_relink_local_has_no_null_dsq_precondition(self):
-        ob = obligation("I2.dsq_membership.single_dsq", "relink_local")
-        self.assertEqual(site_functions(ob), {"move_local_task_to_local_dsq"})
-        for e in exprs(ob):
-            self.assertNotIn("!p->scx.dsq", e)
-        self.assertTrue(any("p->scx.dsq == src_dsq" in e for e in exprs(ob)))
+        for ob_id in ("relink_local_node", "relink_local_dsq"):
+            with self.subTest(obligation=ob_id):
+                ob = obligation("I2.dsq_membership.single_dsq", ob_id)
+                self.assertEqual(site_functions(ob), {"move_local_task_to_local_dsq"})
+                for e in exprs(ob):
+                    self.assertNotIn("!p->scx.dsq", e)
+                self.assertTrue(any("p->scx.dsq == src_dsq" in e for e in exprs(ob)))
 
     def test_no_other_obligation_requires_null_dsq_at_relink(self):
         for rid, rule in rules().items():
@@ -72,9 +77,11 @@ class I2RelinkPrecondition(unittest.TestCase):
 
 class I2ReadObligations(unittest.TestCase):
     def test_waiter_acquire_requires_no_value(self):
-        ob = obligation("I2.ops_state.transitions", "waiter_acquire")
-        self.assertEqual(exprs(ob), [])
-        self.assertEqual(ob["access"].get("ordering"), "acquire")
+        for ob_id in ("waiter_acquire", "waiter_acquire_dequeue"):
+            with self.subTest(obligation=ob_id):
+                ob = obligation("I2.ops_state.transitions", ob_id)
+                self.assertEqual(exprs(ob), [])
+                self.assertEqual(ob["access"].get("ordering"), "acquire")
 
     def test_revalidate_requires_only_the_lock(self):
         ob = obligation("I2.holding_cpu.handoff", "revalidate")
@@ -106,13 +113,18 @@ class I2TaskStateEdges(unittest.TestCase):
 
 class I2StoreSites(unittest.TestCase):
     def test_ownership_recheck_cites_stores_not_calls(self):
-        move = obligation("I2.dsq_move.ownership_recheck", "move")
-        relink = obligation("I2.dsq_move.ownership_recheck", "move_relink")
-        self.assertEqual(site_functions(move), {"task_unlink_from_dsq", "dispatch_dequeue_locked"})
-        self.assertEqual(site_functions(relink), {"move_local_task_to_local_dsq"})
-        for ob in (move, relink):
-            for path in ob["paths"]:
-                self.assertIn("move_task_between_dsqs", [s["function"] for s in path["steps"]])
+        expected = {
+            "move_unlink_node": {"task_unlink_from_dsq"},
+            "move_clear_dsq": {"dispatch_dequeue_locked"},
+            "move_relink_node": {"move_local_task_to_local_dsq"},
+            "move_relink_dsq": {"move_local_task_to_local_dsq"},
+        }
+        for ob_id, funcs in expected.items():
+            with self.subTest(obligation=ob_id):
+                ob = obligation("I2.dsq_move.ownership_recheck", ob_id)
+                self.assertEqual(site_functions(ob), funcs)
+                for path in ob["paths"]:
+                    self.assertIn("move_task_between_dsqs", [s["function"] for s in path["steps"]])
 
     def test_nr_cited_at_write_once(self):
         ob = obligation("I2.dsq_membership.single_dsq", "nr_with_list")
@@ -127,6 +139,123 @@ class I2StoreSites(unittest.TestCase):
         ob = obligation("I2.ops_state.transitions", "exit_release")
         lines = {s["line"] for s in ob["sites"] if s["function"] == "direct_dispatch"}
         self.assertEqual(lines, {1849, 1854})
+
+
+# (struct, field, function, line) of each obligation split per field after the
+# B6 review (#67). Every listed field is stored at every listed line on v7.1.
+SPLIT_SITES = {
+    ("I2.dsq_membership.single_dsq", "link_once_priq"): {
+        ("task_struct", "scx.dsq_priq", "dispatch_enqueue", 1568)},
+    ("I2.dsq_membership.single_dsq", "link_once_node"): {
+        ("task_struct", "scx.dsq_list.node", "dispatch_enqueue", 1579),
+        ("task_struct", "scx.dsq_list.node", "dispatch_enqueue", 1582),
+        ("task_struct", "scx.dsq_list.node", "dispatch_enqueue", 1593),
+        ("task_struct", "scx.dsq_list.node", "dispatch_enqueue", 1603)},
+    ("I2.dsq_membership.single_dsq", "link_once_dsq"): {
+        ("task_struct", "scx.dsq", "dispatch_enqueue", 1614)},
+    ("I2.dsq_membership.single_dsq", "relink_local_node"): {
+        ("task_struct", "scx.dsq_list.node", "move_local_task_to_local_dsq", 2262),
+        ("task_struct", "scx.dsq_list.node", "move_local_task_to_local_dsq", 2264)},
+    ("I2.dsq_membership.single_dsq", "relink_local_dsq"): {
+        ("task_struct", "scx.dsq", "move_local_task_to_local_dsq", 2267)},
+    ("I2.dsq_membership.single_dsq", "dsq_priq_link"): {
+        ("scx_dispatch_q", "priq", "dispatch_enqueue", 1568),
+        ("scx_dispatch_q", "priq", "task_unlink_from_dsq", 1652)},
+    ("I2.dsq_membership.single_dsq", "dsq_list_link"): {
+        ("scx_dispatch_q", "list", "dispatch_enqueue", 1579),
+        ("scx_dispatch_q", "list", "dispatch_enqueue", 1582),
+        ("scx_dispatch_q", "list", "dispatch_enqueue", 1593),
+        ("scx_dispatch_q", "list", "dispatch_enqueue", 1603),
+        ("scx_dispatch_q", "list", "task_unlink_from_dsq", 1657)},
+    ("I2.dsq_move.ownership_recheck", "move_unlink_node"): {
+        ("task_struct", "scx.dsq_list.node", "task_unlink_from_dsq", 1657)},
+    ("I2.dsq_move.ownership_recheck", "move_clear_dsq"): {
+        ("task_struct", "scx.dsq", "dispatch_dequeue_locked", 1732)},
+    ("I2.dsq_move.ownership_recheck", "move_relink_node"): {
+        ("task_struct", "scx.dsq_list.node", "move_local_task_to_local_dsq", 2262),
+        ("task_struct", "scx.dsq_list.node", "move_local_task_to_local_dsq", 2264)},
+    ("I2.dsq_move.ownership_recheck", "move_relink_dsq"): {
+        ("task_struct", "scx.dsq", "move_local_task_to_local_dsq", 2267)},
+}
+
+# The task_struct field each of these lines stores. Before the split, sites at
+# these lines listed both scx.dsq and scx.dsq_list.node (#67 review).
+LINE_FIELD = {
+    ("task_unlink_from_dsq", 1657): "scx.dsq_list.node",
+    ("dispatch_dequeue_locked", 1732): "scx.dsq",
+    ("move_local_task_to_local_dsq", 2262): "scx.dsq_list.node",
+    ("move_local_task_to_local_dsq", 2264): "scx.dsq_list.node",
+    ("move_local_task_to_local_dsq", 2267): "scx.dsq",
+}
+
+CORE_ONLY = "Reachable only from core scheduler paths, not from a kfunc root"
+CORE_ONLY_OBLIGATIONS = {
+    ("I2.ops_state.transitions", "dequeue_claim"),
+    ("I2.ops_state.transitions", "waiter_acquire_dequeue"),
+    ("I2.task_state.transitions", "valid_edge"),
+    ("I2.task_state.serialization", "rq_or_unpublished"),
+}
+CORE_ONLY_FUNCTIONS = {"ops_dequeue", "scx_set_task_state"}
+
+
+def pairs(ob):
+    acc = ob["access"]
+    return {(acc["struct"], f, s["function"], s["line"]) for f in acc["fields"] for s in ob["sites"]}
+
+
+def all_obligations():
+    for rid, rule in rules().items():
+        for ob in rule.get("obligations", []):
+            yield rid, ob
+
+
+class I2OneFieldSetPerSite(unittest.TestCase):
+    def test_split_obligations_have_exact_pairs(self):
+        for (rid, ob_id), expected in SPLIT_SITES.items():
+            with self.subTest(obligation=f"{rid}/{ob_id}"):
+                ob = obligation(rid, ob_id)
+                self.assertEqual(pairs(ob), expected)
+                for s in ob["sites"]:
+                    self.assertNotIn("end_line", s, "a split site is one line")
+
+    def test_reviewed_lines_list_only_the_field_they_store(self):
+        seen = set()
+        for rid, ob in all_obligations():
+            if ob["access"]["struct"] != "task_struct":
+                continue
+            for s in ob["sites"]:
+                lo, hi = s["line"], s.get("end_line", s["line"])
+                for (fn, line), field in LINE_FIELD.items():
+                    if s["function"] == fn and lo <= line <= hi:
+                        seen.add((fn, line))
+                        with self.subTest(obligation=f"{rid}/{ob['id']}", site=f"{fn}:{line}"):
+                            self.assertEqual(ob["access"]["fields"], [field])
+        self.assertEqual(seen, set(LINE_FIELD))
+
+    def test_multi_field_obligations_are_gone(self):
+        ids = {(rid, ob["id"]) for rid, ob in all_obligations()}
+        for gone in (("I2.dsq_move.ownership_recheck", "move"),
+                     ("I2.dsq_move.ownership_recheck", "move_relink"),
+                     ("I2.dsq_membership.single_dsq", "link_once"),
+                     ("I2.dsq_membership.single_dsq", "relink_local"),
+                     ("I2.dsq_membership.single_dsq", "dsq_links")):
+            self.assertNotIn(gone, ids)
+
+
+class I2CoreOnlySites(unittest.TestCase):
+    def test_core_only_obligations_are_marked_without_paths(self):
+        for rid, ob_id in sorted(CORE_ONLY_OBLIGATIONS):
+            with self.subTest(obligation=f"{rid}/{ob_id}"):
+                ob = obligation(rid, ob_id)
+                self.assertTrue(ob.get("note", "").startswith(CORE_ONLY))
+                self.assertNotIn("paths", ob)
+                self.assertLessEqual(site_functions(ob), CORE_ONLY_FUNCTIONS)
+
+    def test_core_only_functions_only_in_marked_obligations(self):
+        for rid, ob in all_obligations():
+            if site_functions(ob) & CORE_ONLY_FUNCTIONS:
+                with self.subTest(obligation=f"{rid}/{ob['id']}"):
+                    self.assertIn((rid, ob["id"]), CORE_ONLY_OBLIGATIONS)
 
 
 class I2WarnOnlyEnforcement(unittest.TestCase):
