@@ -3,65 +3,65 @@
  "kernel_commit": "8cd9520d35a6c38db6567e97dd93b1f11f185dc6",
  "generator": "scxa-extract 0.1 (Ubuntu clang version 18.1.3 (1ubuntu1); config sha256 eff72ca65cb9)",
  "roots": [
-  "scx_bpf_dsq_insert",
-  "scx_bpf_dsq_insert___v2",
   "__scx_bpf_dsq_insert_vtime",
-  "scx_bpf_dsq_insert_vtime",
-  "scx_bpf_dispatch_nr_slots",
-  "scx_bpf_dispatch_cancel",
-  "scx_bpf_dsq_move_to_local",
-  "scx_bpf_dsq_move_to_local___v2",
-  "scx_bpf_dsq_move_set_slice",
-  "scx_bpf_dsq_move_set_vtime",
-  "scx_bpf_dsq_move",
-  "scx_bpf_dsq_move_vtime",
-  "scx_bpf_sub_dispatch",
-  "scx_bpf_reenqueue_local",
-  "scx_bpf_create_dsq",
   "__scx_bpf_select_cpu_and",
-  "scx_bpf_select_cpu_and",
-  "scx_bpf_select_cpu_dfl",
-  "scx_bpf_task_set_slice",
-  "scx_bpf_task_set_dsq_vtime",
-  "scx_bpf_kick_cpu",
-  "scx_bpf_dsq_nr_queued",
-  "scx_bpf_destroy_dsq",
-  "scx_bpf_dsq_peek",
-  "scx_bpf_dsq_reenq",
-  "scx_bpf_reenqueue_local___v2",
+  "bpf_iter_scx_dsq_destroy",
   "bpf_iter_scx_dsq_new",
   "bpf_iter_scx_dsq_next",
-  "bpf_iter_scx_dsq_destroy",
-  "scx_bpf_exit_bstr",
-  "scx_bpf_error_bstr",
-  "scx_bpf_dump_bstr",
+  "scx_bpf_cpu_curr",
+  "scx_bpf_cpu_node",
+  "scx_bpf_cpu_rq",
   "scx_bpf_cpuperf_cap",
   "scx_bpf_cpuperf_cur",
   "scx_bpf_cpuperf_set",
-  "scx_bpf_nr_node_ids",
-  "scx_bpf_nr_cpu_ids",
-  "scx_bpf_get_possible_cpumask",
-  "scx_bpf_get_online_cpumask",
-  "scx_bpf_put_cpumask",
-  "scx_bpf_task_running",
-  "scx_bpf_task_cpu",
-  "scx_bpf_cpu_rq",
-  "scx_bpf_locked_rq",
-  "scx_bpf_cpu_curr",
-  "scx_bpf_now",
+  "scx_bpf_create_dsq",
+  "scx_bpf_destroy_dsq",
+  "scx_bpf_dispatch_cancel",
+  "scx_bpf_dispatch_nr_slots",
+  "scx_bpf_dsq_insert",
+  "scx_bpf_dsq_insert___v2",
+  "scx_bpf_dsq_insert_vtime",
+  "scx_bpf_dsq_move",
+  "scx_bpf_dsq_move_set_slice",
+  "scx_bpf_dsq_move_set_vtime",
+  "scx_bpf_dsq_move_to_local",
+  "scx_bpf_dsq_move_to_local___v2",
+  "scx_bpf_dsq_move_vtime",
+  "scx_bpf_dsq_nr_queued",
+  "scx_bpf_dsq_peek",
+  "scx_bpf_dsq_reenq",
+  "scx_bpf_dump_bstr",
+  "scx_bpf_error_bstr",
   "scx_bpf_events",
-  "scx_bpf_task_cgroup",
-  "scx_bpf_cpu_node",
-  "scx_bpf_get_idle_cpumask_node",
+  "scx_bpf_exit_bstr",
   "scx_bpf_get_idle_cpumask",
-  "scx_bpf_get_idle_smtmask_node",
+  "scx_bpf_get_idle_cpumask_node",
   "scx_bpf_get_idle_smtmask",
-  "scx_bpf_put_idle_cpumask",
-  "scx_bpf_test_and_clear_cpu_idle",
-  "scx_bpf_pick_idle_cpu_node",
-  "scx_bpf_pick_idle_cpu",
+  "scx_bpf_get_idle_smtmask_node",
+  "scx_bpf_get_online_cpumask",
+  "scx_bpf_get_possible_cpumask",
+  "scx_bpf_kick_cpu",
+  "scx_bpf_locked_rq",
+  "scx_bpf_now",
+  "scx_bpf_nr_cpu_ids",
+  "scx_bpf_nr_node_ids",
+  "scx_bpf_pick_any_cpu",
   "scx_bpf_pick_any_cpu_node",
-  "scx_bpf_pick_any_cpu"
+  "scx_bpf_pick_idle_cpu",
+  "scx_bpf_pick_idle_cpu_node",
+  "scx_bpf_put_cpumask",
+  "scx_bpf_put_idle_cpumask",
+  "scx_bpf_reenqueue_local",
+  "scx_bpf_reenqueue_local___v2",
+  "scx_bpf_select_cpu_and",
+  "scx_bpf_select_cpu_dfl",
+  "scx_bpf_sub_dispatch",
+  "scx_bpf_task_cgroup",
+  "scx_bpf_task_cpu",
+  "scx_bpf_task_running",
+  "scx_bpf_task_set_dsq_vtime",
+  "scx_bpf_task_set_slice",
+  "scx_bpf_test_and_clear_cpu_idle"
  ],
  "nodes": {
   "__bstr_format": {
@@ -271,43 +271,6 @@
    "events": [],
    "callees": []
   },
-  "_raw_spin_rq_lock_irqsave": {
-   "kind": "internal",
-   "file": "kernel/sched/sched.h",
-   "line": 1647,
-   "end_line": 1656,
-   "depth": 2,
-   "reads": [
-    "rq.core",
-    "rq.core_enabled"
-   ],
-   "events": [
-    {
-     "kind": "call",
-     "target": "raw_spin_rq_lock",
-     "line": 1653
-    },
-    {
-     "kind": "lock",
-     "lock": "rq",
-     "expr": "rq",
-     "line": 1653
-    },
-    {
-     "kind": "unlock",
-     "lock": "rq",
-     "expr": "rq",
-     "line": 1653
-    }
-   ],
-   "callees": [
-    {
-     "target": "raw_spin_rq_lock",
-     "kind": "direct",
-     "line": 1653
-    }
-   ]
-  },
   "activate_task": {
    "kind": "boundary",
    "file": "kernel/sched/core.c",
@@ -319,24 +282,6 @@
   "arch_scale_cpu_capacity": {
    "kind": "external",
    "depth": 1,
-   "callees": []
-  },
-  "assert_balance_callbacks_empty": {
-   "kind": "internal",
-   "file": "kernel/sched/sched.h",
-   "line": 1871,
-   "end_line": 1876,
-   "depth": 3,
-   "reads": [
-    "rq.balance_callback"
-   ],
-   "events": [
-    {
-     "kind": "warn",
-     "msg": "IS_ENABLED(CONFIG_PROVE_LOCKING) && rq->balance_callback && rq->balance_callback != &balance_push_callback",
-     "line": 1873
-    }
-   ],
    "callees": []
   },
   "assert_clock_updated": {
@@ -3770,51 +3715,6 @@
    "depth": 2,
    "callees": []
   },
-  "raw_spin_rq_lock": {
-   "kind": "internal",
-   "file": "kernel/sched/sched.h",
-   "line": 1621,
-   "end_line": 1625,
-   "depth": 3,
-   "reads": [
-    "rq.core",
-    "rq.core_enabled"
-   ],
-   "events": [
-    {
-     "kind": "call",
-     "target": "raw_spin_rq_lock_nested",
-     "line": 1624
-    },
-    {
-     "kind": "lock",
-     "lock": "rq",
-     "expr": "rq",
-     "line": 1624
-    },
-    {
-     "kind": "unlock",
-     "lock": "rq",
-     "expr": "rq",
-     "line": 1624
-    }
-   ],
-   "callees": [
-    {
-     "target": "raw_spin_rq_lock_nested",
-     "kind": "direct",
-     "line": 1624
-    }
-   ]
-  },
-  "raw_spin_rq_lock_nested": {
-   "kind": "boundary",
-   "file": "kernel/sched/core.c",
-   "line": 644,
-   "end_line": 668,
-   "depth": 4,
-   "callees": []
-  },
   "rb_add": {
    "kind": "boundary",
    "file": "include/linux/rbtree.h",
@@ -4104,137 +4004,6 @@
     }
    ],
    "callees": []
-  },
-  "rq_lock_irqsave": {
-   "kind": "internal",
-   "file": "kernel/sched/sched.h",
-   "line": 1951,
-   "end_line": 1956,
-   "depth": 1,
-   "reads": [
-    "rq.clock_update_flags",
-    "rq.core",
-    "rq.core_enabled"
-   ],
-   "writes": [
-    "rq.clock_update_flags"
-   ],
-   "events": [
-    {
-     "kind": "call",
-     "target": "_raw_spin_rq_lock_irqsave",
-     "line": 1954
-    },
-    {
-     "kind": "lock",
-     "lock": "rq",
-     "expr": "rq",
-     "line": 1954
-    },
-    {
-     "kind": "unlock",
-     "lock": "rq",
-     "expr": "rq",
-     "line": 1954
-    },
-    {
-     "kind": "call",
-     "target": "rq_pin_lock",
-     "line": 1955
-    },
-    {
-     "kind": "write",
-     "field": "rq.clock_update_flags",
-     "op": "set",
-     "line": 1955
-    }
-   ],
-   "callees": [
-    {
-     "target": "_raw_spin_rq_lock_irqsave",
-     "kind": "direct",
-     "line": 1954
-    },
-    {
-     "target": "rq_pin_lock",
-     "kind": "direct",
-     "line": 1955
-    }
-   ]
-  },
-  "rq_pin_lock": {
-   "kind": "internal",
-   "file": "kernel/sched/sched.h",
-   "line": 1888,
-   "end_line": 1895,
-   "depth": 2,
-   "events": [
-    {
-     "kind": "call",
-     "target": "assert_balance_callbacks_empty",
-     "line": 1894
-    }
-   ],
-   "callees": [
-    {
-     "target": "assert_balance_callbacks_empty",
-     "kind": "direct",
-     "line": 1894
-    }
-   ]
-  },
-  "rq_unlock_irqrestore": {
-   "kind": "internal",
-   "file": "kernel/sched/sched.h",
-   "line": 1972,
-   "end_line": 1977,
-   "depth": 1,
-   "events": [
-    {
-     "kind": "call",
-     "target": "rq_unpin_lock",
-     "line": 1975
-    }
-   ],
-   "callees": [
-    {
-     "target": "rq_unpin_lock",
-     "kind": "direct",
-     "line": 1975
-    }
-   ]
-  },
-  "rq_unpin_lock": {
-   "kind": "internal",
-   "file": "kernel/sched/sched.h",
-   "line": 1897,
-   "end_line": 1904,
-   "depth": 2,
-   "reads": [
-    "rq.clock_update_flags",
-    "rq.core",
-    "rq.core_enabled"
-   ],
-   "events": [
-    {
-     "kind": "guard",
-     "cond": "rq->clock_update_flags > RQCF_ACT_SKIP",
-     "action": "fallback",
-     "line": 1899
-    },
-    {
-     "kind": "call",
-     "target": "scx_rq_clock_invalidate",
-     "line": 1902
-    }
-   ],
-   "callees": [
-    {
-     "target": "scx_rq_clock_invalidate",
-     "kind": "direct",
-     "line": 1902
-    }
-   ]
   },
   "sched_clock_cpu": {
    "kind": "external",
@@ -4709,13 +4478,16 @@
    "end_line": 9464,
    "depth": 0,
    "reads": [
+    "rq.balance_callback",
     "rq.clock_update_flags",
     "rq.core",
-    "rq.core_enabled"
+    "rq.core_enabled",
+    "rq.scx.flags"
    ],
    "writes": [
     "rq.clock_update_flags",
-    "rq.scx.cpuperf_target"
+    "rq.scx.cpuperf_target",
+    "rq.scx.flags"
    ],
    "events": [
     {
@@ -4774,8 +4546,7 @@
      "line": 9454
     },
     {
-     "kind": "call",
-     "target": "rq_lock_irqsave",
+     "kind": "warn",
      "line": 9454
     },
     {
@@ -4796,8 +4567,9 @@
      "line": 9459
     },
     {
-     "kind": "call",
-     "target": "rq_unlock_irqrestore",
+     "kind": "write",
+     "field": "rq.scx.flags",
+     "op": "write_once",
      "line": 9462
     },
     {
@@ -4824,11 +4596,6 @@
      "line": 9437
     },
     {
-     "target": "rq_lock_irqsave",
-     "kind": "direct",
-     "line": 9454
-    },
-    {
      "target": "update_rq_clock",
      "kind": "direct",
      "line": 9455
@@ -4837,11 +4604,6 @@
      "target": "cpufreq_update_util",
      "kind": "direct",
      "line": 9459
-    },
-    {
-     "target": "rq_unlock_irqrestore",
-     "kind": "direct",
-     "line": 9462
     }
    ]
   },
@@ -8078,29 +7840,6 @@
    "end_line": 9697,
    "depth": 1,
    "events": [],
-   "callees": []
-  },
-  "scx_rq_clock_invalidate": {
-   "kind": "internal",
-   "file": "kernel/sched/sched.h",
-   "line": 1856,
-   "end_line": 1861,
-   "depth": 3,
-   "reads": [
-    "rq.scx.flags"
-   ],
-   "writes": [
-    "rq.scx.flags"
-   ],
-   "events": [
-    {
-     "kind": "write",
-     "field": "rq.scx.flags",
-     "op": "write_once",
-     "expr": "rq",
-     "line": 1860
-    }
-   ],
    "callees": []
   },
   "scx_rq_online": {

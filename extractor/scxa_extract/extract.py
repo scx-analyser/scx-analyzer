@@ -70,16 +70,17 @@ def pinned_commit() -> str | None:
 
 def graph_version(manifest: dict[str, str]) -> tuple[str, str | None]:
     """(kernel_version, kernel_commit) of the graph. The IR manifest written by
-    build_kernel_ir.sh says which tree was built: its tag is used even while
-    KERNEL_VERSION is still TBD, a tree built with --allow-kernel-mismatch is labelled
-    "unpinned", and a commit that differs from KERNEL_COMMIT is an error. Without a
-    manifest (--ir), KERNEL_VERSION is used."""
+    build_kernel_ir.sh says which tree was built. A tree built on purpose with
+    --allow-kernel-mismatch (the manifest says kernel_mismatch) is labelled "unpinned".
+    Otherwise the built commit must be KERNEL_COMMIT (an error means the IR is stale,
+    e.g. built before the pin moved) and the built tag is used. Without a manifest
+    (--ir), KERNEL_VERSION is used."""
     commit = manifest.get("kernel_commit")
+    if "kernel_mismatch" in manifest:
+        return "unpinned", commit
     pinned = pinned_commit()
     if commit and pinned and commit != pinned:
         raise ValueError(f"IR was built from {commit}, but KERNEL_COMMIT pins {pinned}; rebuild it")
-    if "kernel_mismatch" in manifest:
-        return "unpinned", commit
     return manifest.get("kernel_tag") or pinned_version(), commit
 
 

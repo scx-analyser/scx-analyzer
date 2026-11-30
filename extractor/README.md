@@ -105,9 +105,9 @@ Roots are always expanded. With the defaults, v7.1 gives 267 nodes (59 kfuncs, 9
 29 external, maximum depth 5); `--expand kernel/sched/core.c` gives 291.
 
 The kernel tree is inferred from the IR's debug info (pass `--kernel` if it moved); it is needed for `end_line`.
-`kernel_version`/`kernel_commit` come from `ir-manifest.txt`: the built tag (so the graph says `v7.1` even while
-`KERNEL_VERSION` is TBD), `unpinned` for a tree built with `--allow-kernel-mismatch`, and an error if the built
-commit differs from `KERNEL_COMMIT`. If two different functions share a name, the `kernel/sched/ext*.c` one keeps
+`kernel_version`/`kernel_commit` come from `ir-manifest.txt`: `unpinned` for a tree built with
+`--allow-kernel-mismatch`, otherwise the built tag, and an error if the built commit differs from `KERNEL_COMMIT`
+(stale IR from before the pin moved). If two different functions share a name, the `kernel/sched/ext*.c` one keeps
 the plain name and the others are keyed `name@file:line`.
 
 ### Field reads and writes (B5)
@@ -130,7 +130,7 @@ the plain name and the others are keyed `name@file:line`.
   lock-prefixed RMW) is both.
 - Inlined generic library code (`include/`, `arch/`: `list_add`, `atomic_long_set`, `cpumask_set_cpu`, ...) is
   attributed to the calling function at the call-site line, so its stores are the caller's writes. This also
-  removes those helpers as separate nodes (on v7.1: 208 nodes once the lock wrappers below are
+  removes those helpers as separate nodes (on v7.1: 199 nodes once the lock wrappers below are
   folded too, 47 distinct written fields).
 
 Limits: accesses through pointers whose type cannot be recovered (e.g. a list neighbour loaded from `node.next`,
@@ -154,7 +154,10 @@ code, not a control-flow graph. Encoding (see the descriptions in `contracts/cal
 
 Lock, lockdep-assertion and `scx_exit` calls are events, not callees; the inline wrappers around them in
 `kernel/sched/sched.h` (`rq_lock*`, `lockdep_assert_rq_held`, `class_*lock*` guards, ...) are folded into their
-caller like library code (`rq_clock*()` is not a wrapper and stays a callee). Copies of an event from several
+caller like library code, together with the sched.h helpers they inline (`rq_pin_lock()`'s
+`assert_balance_callbacks_empty()` WARN, `rq_unpin_lock()`'s `scx_rq_clock_invalidate()` write). `rq_clock*()` is
+not a wrapper and stays a callee. The SCHED_CORE retry inside `raw_spin_rq_lock_nested()`/`raw_spin_rq_trylock()`
+(unlock when `rq_lockp()` changed, then lock again) is one acquisition: its unlock is not an event. Copies of an event from several
 inline expansions are merged. Stores the optimizer merged into a line-0 location are placed on the source lines
 that assign the field, spelled with its path below the root struct (`->scx.flags`, not any `->flags`).
 
@@ -164,7 +167,7 @@ call. It is the source spelling: a local alias (`this_scx->cpus_to_kick`) is not
 
 Not modelled: `cond` on non-guard events (which branch an event is in), loops, and conditions computed by
 `switch` statements. Every `writes` entry has a `write`/`atomic` event and every callee a `call` event.
-On v7.1: 188 guards, 25 locks, 33 unlocks, 24 assertions, 44 errors, 35 warns, 98 writes, 19 atomics.
+On v7.1: 187 guards, 22 locks, 30 unlocks, 24 assertions, 44 errors, 35 warns, 97 writes, 19 atomics.
 
 ### Indirect calls (B7)
 
