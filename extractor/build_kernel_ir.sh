@@ -5,19 +5,24 @@
 #                                [--allow-kernel-mismatch]
 #
 # Output (in --build-dir, default extractor/build/):
+#   src/                           pristine snapshot of the pinned commit (the build input)
 #   kernel/sched/build_policy.ll   ext.c, ext_idle.c (and the other policy files)
 #   kernel/sched/core.ll
 #   .config                        the exact configuration used
 #   ir-manifest.txt                kernel commit, toolchain, config hash, IR hashes
 #
 # Only `make prepare` and the two .ll targets are built, not a full kernel.
-# The kernel tree defaults to $KERNEL_SRC, then ~/linux. If it does not exist,
-# it is fetched at the pinned commit. The tree's HEAD must be the pinned commit
-# (KERNEL_COMMIT, else the v7.1 default below); --allow-kernel-mismatch turns
-# that into a warning for exploratory runs.
+# The kernel git repository defaults to $KERNEL_SRC, then ~/linux; it is created
+# and the pinned commit fetched if missing. The build never reads that repository's
+# working tree: the pinned commit (KERNEL_COMMIT, else the v7.1 default below) is
+# exported from the object store with `git archive` into src/, so local edits, index
+# flags (assume-unchanged, skip-worktree) and edited build helpers cannot reach it.
+# --allow-kernel-mismatch builds the working tree as it is instead, for exploratory
+# runs; the manifest then says kernel_mismatch and never names the pinned tag.
 set -euo pipefail
 
 repo=$(cd "$(dirname "$0")/.." && pwd)
+remote=${KERNEL_REMOTE:-https://github.com/torvalds/linux.git}
 ksrc=${KERNEL_SRC:-$HOME/linux}
 build=$repo/extractor/build
 jobs=$(nproc)
@@ -29,7 +34,7 @@ while [ $# -gt 0 ]; do
 	--build-dir) build=$2; shift 2 ;;
 	-j) jobs=$2; shift 2 ;;
 	--allow-kernel-mismatch) allow_mismatch=1; shift ;;
-	-h|--help) sed -n '2,17p' "$0"; exit 0 ;;
+	-h|--help) sed -n '2,21p' "$0"; exit 0 ;;
 	*) echo "error: unknown argument $1" >&2; exit 2 ;;
 	esac
 done
@@ -52,33 +57,57 @@ done
 if [ ! -e "$ksrc" ]; then
 	echo "fetching $pin_tag ($pin_commit) into $ksrc"
 	git init -q "$ksrc"
-	git -C "$ksrc" fetch -q --depth 1 https://github.com/torvalds/linux.git "$pin_commit"
+	git -C "$ksrc" fetch -q --depth 1 "$remote" "$pin_commit"
 	git -C "$ksrc" checkout -q FETCH_HEAD
 fi
 ksrc=$(cd "$ksrc" && pwd)
 
-head=$(git -C "$ksrc" rev-parse --verify HEAD 2>/dev/null || echo "not-a-git-tree")
-if [ "$head" != "$pin_commit" ]; then
-	msg="$ksrc is at $head, expected pinned $pin_tag ($pin_commit)"
-	if [ "$allow_mismatch" = 1 ]; then
-		echo "warning: $msg" >&2
-	else
-		echo "error: $msg; check it out or pass --allow-kernel-mismatch" >&2
-		exit 1
-	fi
-fi
-if [ -n "$(git -C "$ksrc" status --porcelain --untracked-files=no -- kernel/sched include 2>/dev/null)" ]; then
-	echo "error: $ksrc has local changes under kernel/sched or include" >&2
-	exit 1
-fi
-
 mkdir -p "$build"
 build=$(cd "$build" && pwd)
-kmake() { make -C "$ksrc" O="$build" LLVM=1 -j"$jobs" "$@"; }
+manifest=$build/ir-manifest.txt
+new_manifest=$build/.ir-manifest.txt.new
+rm -f "$new_manifest"
+
+if [ "$allow_mismatch" = 1 ]; then
+	# Exploratory: the working tree as it is. Its bytes are not verified, so it is
+	# never labelled with the pinned tag, even when HEAD is the pinned commit.
+	head=$(git -C "$ksrc" rev-parse --verify HEAD) || { echo "error: $ksrc is not a git tree" >&2; exit 1; }
+	tree_status=$(git -C "$ksrc" status --porcelain --untracked-files=no) ||
+		{ echo "error: git status failed in $ksrc" >&2; exit 1; }
+	tree_state=clean
+	[ -z "$tree_status" ] || tree_state=modified
+	echo "warning: building the working tree of $ksrc ($head, $tree_state), not the pinned $pin_tag" >&2
+	src=$ksrc
+	{
+		echo "kernel_mismatch: true (pinned $pin_tag = $pin_commit)"
+		echo "kernel_commit: $head"
+		echo "kernel_source: working tree ($tree_state; not verified)"
+	} >"$new_manifest"
+else
+	# Pinned: export the commit from the object store. Nothing from the working tree,
+	# the index or its flags is read, and every file make uses comes from the commit.
+	if ! git -C "$ksrc" cat-file -e "$pin_commit^{commit}" 2>/dev/null; then
+		echo "fetching $pin_tag ($pin_commit) into $ksrc"
+		git -C "$ksrc" fetch -q --depth 1 "$remote" "$pin_commit" ||
+			{ echo "error: pinned commit $pin_commit is not in $ksrc and could not be fetched" >&2; exit 1; }
+	fi
+	src=$build/src
+	rm -rf "$src"
+	mkdir -p "$src"
+	git -C "$ksrc" archive --format=tar "$pin_commit" | tar -x -C "$src" ||
+		{ echo "error: could not export $pin_commit from $ksrc" >&2; rm -rf "$src"; exit 1; }
+	{
+		echo "kernel_tag: $pin_tag"
+		echo "kernel_commit: $pin_commit"
+		echo "kernel_source: git archive of $pin_commit into src/"
+	} >"$new_manifest"
+fi
+
+kmake() { make -C "$src" O="$build" LLVM=1 -j"$jobs" "$@"; }
 
 kmake defconfig >/dev/null
-"$ksrc/scripts/kconfig/merge_config.sh" -m -O "$build" "$build/.config" \
-	"$ksrc/tools/testing/selftests/sched_ext/config" "$repo/extractor/kernel.config" >/dev/null
+"$src/scripts/kconfig/merge_config.sh" -m -O "$build" "$build/.config" \
+	"$src/tools/testing/selftests/sched_ext/config" "$repo/extractor/kernel.config" >/dev/null
 kmake olddefconfig >/dev/null
 
 # Fail loudly if Kconfig dropped an option the analysis depends on.
@@ -91,19 +120,13 @@ done
 kmake prepare >/dev/null
 kmake kernel/sched/build_policy.ll kernel/sched/core.ll
 
-manifest=$build/ir-manifest.txt
 {
-	# A mismatched tree is not the pinned tag: say so, so the extractor never labels it as such.
-	if [ "$head" = "$pin_commit" ]; then
-		echo "kernel_tag: $pin_tag"
-	else
-		echo "kernel_mismatch: true (pinned $pin_tag = $pin_commit)"
-	fi
-	echo "kernel_commit: $head"
 	echo "clang: $(clang --version | head -n1)"
 	echo "config_sha256: $(sha256sum "$build/.config" | cut -d' ' -f1)"
 	for ll in kernel/sched/build_policy.ll kernel/sched/core.ll; do
 		echo "ir: $ll $(sha256sum "$build/$ll" | cut -d' ' -f1)"
 	done
-} >"$manifest"
+} >>"$new_manifest"
+# Only a complete build replaces the previous manifest.
+mv "$new_manifest" "$manifest"
 cat "$manifest"
