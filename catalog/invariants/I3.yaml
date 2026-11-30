@@ -73,13 +73,62 @@ invariants:
               on_failure: return
               note: "kfunc-wide: the same check also dominates cpu_rq(cpu) at 8907"
         obligations:
-          - id: kick_masks
-            access: {struct: rq, fields: [scx.cpus_to_kick, scx.cpus_to_kick_if_idle, scx.cpus_to_preempt, scx.cpus_to_wait], op: atomic, instance: this_rq}
+          - id: kick_if_idle
+            access: {struct: rq, fields: [scx.cpus_to_kick_if_idle], op: atomic, instance: this_rq}
             sites:
               - {function: scx_kick_cpu, file: kernel/sched/ext.c, line: 8919, note: "cpumask_set_cpu(cpu, this_rq->scx.cpus_to_kick_if_idle)"}
-              - {function: scx_kick_cpu, file: kernel/sched/ext.c, line: 8921, note: "cpus_to_kick"}
-              - {function: scx_kick_cpu, file: kernel/sched/ext.c, line: 8924, note: "cpus_to_preempt, when flags & SCX_KICK_PREEMPT"}
-              - {function: scx_kick_cpu, file: kernel/sched/ext.c, line: 8926, note: "cpus_to_wait, when flags & SCX_KICK_WAIT"}
+            when: "flags & SCX_KICK_IDLE"
+            requires:
+              predicates:
+                - expr: "ops_cpu_valid(sch, cpu, NULL)"
+                  evaluated_at: {function: scx_kick_cpu, file: kernel/sched/ext.c, line: 8886}
+                  checked_by: [ops_cpu_valid]
+                  on_failure: return
+                  note: "guard 8886 -> scx_error() inside ops_cpu_valid (1103) -> explicit return 8887 -> writes 8919/8921/8924/8926. The guard dominates every write: the only other exit before them is goto out at 8899 / 8915."
+            basis: checked
+            evidence:
+              - {kind: runtime_check, file: kernel/sched/ext.c, line: 8886, end_line: 8887, symbol: scx_kick_cpu}
+              - {kind: runtime_check, file: kernel/sched/ext.c, line: 1098, end_line: 1106, symbol: ops_cpu_valid, note: "__cpu_valid() or scx_error()"}
+              - {kind: kernel_comment, file: kernel/sched/ext.c, line: 1094, end_line: 1096, symbol: ops_cpu_valid, note: "@cpu came from the BPF scheduler and can be any value"}
+          - id: kick_preempt
+            access: {struct: rq, fields: [scx.cpus_to_preempt], op: atomic, instance: this_rq}
+            sites:
+              - {function: scx_kick_cpu, file: kernel/sched/ext.c, line: 8924, note: "cpumask_set_cpu(cpu, this_rq->scx.cpus_to_preempt)"}
+            when: "!(flags & SCX_KICK_IDLE) && (flags & SCX_KICK_PREEMPT)"
+            requires:
+              predicates:
+                - expr: "ops_cpu_valid(sch, cpu, NULL)"
+                  evaluated_at: {function: scx_kick_cpu, file: kernel/sched/ext.c, line: 8886}
+                  checked_by: [ops_cpu_valid]
+                  on_failure: return
+                  note: "guard 8886 -> scx_error() inside ops_cpu_valid (1103) -> explicit return 8887 -> writes 8919/8921/8924/8926. The guard dominates every write: the only other exit before them is goto out at 8899 / 8915."
+            basis: checked
+            evidence:
+              - {kind: runtime_check, file: kernel/sched/ext.c, line: 8886, end_line: 8887, symbol: scx_kick_cpu}
+              - {kind: runtime_check, file: kernel/sched/ext.c, line: 1098, end_line: 1106, symbol: ops_cpu_valid, note: "__cpu_valid() or scx_error()"}
+              - {kind: kernel_comment, file: kernel/sched/ext.c, line: 1094, end_line: 1096, symbol: ops_cpu_valid, note: "@cpu came from the BPF scheduler and can be any value"}
+          - id: kick_wait
+            access: {struct: rq, fields: [scx.cpus_to_wait], op: atomic, instance: this_rq}
+            sites:
+              - {function: scx_kick_cpu, file: kernel/sched/ext.c, line: 8926, note: "cpumask_set_cpu(cpu, this_rq->scx.cpus_to_wait)"}
+            when: "!(flags & SCX_KICK_IDLE) && (flags & SCX_KICK_WAIT)"
+            requires:
+              predicates:
+                - expr: "ops_cpu_valid(sch, cpu, NULL)"
+                  evaluated_at: {function: scx_kick_cpu, file: kernel/sched/ext.c, line: 8886}
+                  checked_by: [ops_cpu_valid]
+                  on_failure: return
+                  note: "guard 8886 -> scx_error() inside ops_cpu_valid (1103) -> explicit return 8887 -> writes 8919/8921/8924/8926. The guard dominates every write: the only other exit before them is goto out at 8899 / 8915."
+            basis: checked
+            evidence:
+              - {kind: runtime_check, file: kernel/sched/ext.c, line: 8886, end_line: 8887, symbol: scx_kick_cpu}
+              - {kind: runtime_check, file: kernel/sched/ext.c, line: 1098, end_line: 1106, symbol: ops_cpu_valid, note: "__cpu_valid() or scx_error()"}
+              - {kind: kernel_comment, file: kernel/sched/ext.c, line: 1094, end_line: 1096, symbol: ops_cpu_valid, note: "@cpu came from the BPF scheduler and can be any value"}
+          - id: kick
+            access: {struct: rq, fields: [scx.cpus_to_kick], op: atomic, instance: this_rq}
+            sites:
+              - {function: scx_kick_cpu, file: kernel/sched/ext.c, line: 8921, note: "cpumask_set_cpu(cpu, this_rq->scx.cpus_to_kick)"}
+            when: "!(flags & SCX_KICK_IDLE)"
             requires:
               predicates:
                 - expr: "ops_cpu_valid(sch, cpu, NULL)"
@@ -506,8 +555,8 @@ invariants:
               - {kind: kernel_comment, file: kernel/sched/ext.c, line: 8275, end_line: 8277, symbol: __scx_bpf_dsq_insert_vtime, note: "a DSQ is a FIFO or a priority queue at any given time"}
               - {kind: kernel_comment, file: kernel/sched/ext.c, line: 1557, end_line: 1560, symbol: dispatch_enqueue}
               - {kind: kernel_comment, file: kernel/sched/ext.c, line: 1587, symbol: dispatch_enqueue}
-              - {kind: runtime_check, file: kernel/sched/ext.c, line: 1562, end_line: 1565, symbol: dispatch_enqueue, note: "scx_error without return"}
-              - {kind: runtime_check, file: kernel/sched/ext.c, line: 1588, end_line: 1590, symbol: dispatch_enqueue, note: "scx_error without return"}
+              - {kind: warn_only, file: kernel/sched/ext.c, line: 1562, end_line: 1565, symbol: dispatch_enqueue, note: "detection only: scx_error without return, the insert still happens"}
+              - {kind: warn_only, file: kernel/sched/ext.c, line: 1588, end_line: 1590, symbol: dispatch_enqueue, note: "detection only: scx_error without return, the insert still happens"}
             note: "Reporting check, not a dominating guard: the scheduler is aborted but this insert is done. basis is documented, not checked, for that reason."
         applies_to: [scx_bpf_dsq_insert, scx_bpf_dsq_insert___v2, scx_bpf_dsq_insert_vtime, __scx_bpf_dsq_insert_vtime, scx_bpf_dsq_move, scx_bpf_dsq_move_vtime]
         enforcement:
@@ -560,7 +609,6 @@ invariants:
             access: {struct: scx_dsp_ctx, fields: [buf, cursor], op: write, instance: "this_cpu_ptr(sch->pcpu)->dsp_ctx"}
             sites:
               - {function: scx_dsq_insert_commit, file: kernel/sched/ext.c, line: 8143, end_line: 8148, note: "dispatch buffer entry with dsq_id and enq_flags"}
-              - {function: mark_direct_dispatch, file: kernel/sched/ext.c, line: 1793, end_line: 1794, note: "p->scx.ddsp_dsq_id / ddsp_enq_flags, called from scx_dsq_insert_commit 8134"}
             requires:
               predicates:
                 - expr: "!(*enq_flags & __SCX_ENQ_INTERNAL_MASK)"
@@ -579,11 +627,78 @@ invariants:
                   - {function: scx_bpf_dsq_insert, file: kernel/sched/ext.c, line: 8224, call: "scx_bpf_dsq_insert___v2(p, dsq_id, slice, enq_flags, aux)", held: []}
                   - {function: scx_bpf_dsq_insert___v2, file: kernel/sched/ext.c, line: 8212, call: "scx_dsq_insert_commit(sch, p, dsq_id, enq_flags)", held: [], note: "after the preamble at 8204"}
                   - {function: scx_dsq_insert_commit, file: kernel/sched/ext.c, line: 8143, held: []}
+          - id: internal_bits_ddsp
+            access: {struct: task_struct, fields: [scx.ddsp_dsq_id, scx.ddsp_enq_flags], op: write, instance: p}
+            sites:
+              - {function: mark_direct_dispatch, file: kernel/sched/ext.c, line: 1793, end_line: 1794, note: "p->scx.ddsp_dsq_id / ddsp_enq_flags, called from scx_dsq_insert_commit 8134 when direct_dispatch_task is set"}
+            requires:
+              predicates:
+                - expr: "!(*enq_flags & __SCX_ENQ_INTERNAL_MASK)"
+                  evaluated_at: {function: scx_dsq_insert_preamble, file: kernel/sched/ext.c, line: 8109}
+                  checked_by: [scx_dsq_insert_preamble]
+                  on_failure: return
+                  note: "guard 8109 -> scx_error('invalid enq_flags') 8110 + return false 8111 -> kfunc returns at 8205 / 8231 -> scx_dsq_insert_commit 8212 / 8240 -> mark_direct_dispatch 8134 not reached"
+            basis: checked
+            evidence:
+              - {kind: runtime_check, file: kernel/sched/ext.c, line: 8109, end_line: 8111, symbol: scx_dsq_insert_preamble}
+              - {kind: runtime_check, file: kernel/sched/ext.c, line: 8204, end_line: 8205, symbol: scx_bpf_dsq_insert___v2}
+              - {kind: runtime_check, file: kernel/sched/ext.c, line: 8230, end_line: 8231, symbol: scx_dsq_insert_vtime}
+            paths:
+              - root: scx_bpf_dsq_insert___v2
+                steps:
+                  - {function: scx_bpf_dsq_insert___v2, file: kernel/sched/ext.c, line: 8212, call: "scx_dsq_insert_commit(sch, p, dsq_id, enq_flags)", held: [], note: "after the preamble at 8204"}
+                  - {function: scx_dsq_insert_commit, file: kernel/sched/ext.c, line: 8134, call: "mark_direct_dispatch(sch, ddsp_task, p, dsq_id, enq_flags)", held: [], note: "only from ops.select_cpu / ops.enqueue (direct_dispatch_task set)"}
+                  - {function: mark_direct_dispatch, file: kernel/sched/ext.c, line: 1793, held: []}
+          - id: internal_bits_slice
+            access: {struct: task_struct, fields: [scx.slice], op: write, instance: p}
+            sites:
+              - {function: scx_bpf_dsq_insert___v2, file: kernel/sched/ext.c, line: 8208, note: "p->scx.slice = slice"}
+              - {function: scx_bpf_dsq_insert___v2, file: kernel/sched/ext.c, line: 8210, note: "p->scx.slice = p->scx.slice ?: 1 (slice == 0)"}
+              - {function: scx_dsq_insert_vtime, file: kernel/sched/ext.c, line: 8234, note: "p->scx.slice = slice"}
+              - {function: scx_dsq_insert_vtime, file: kernel/sched/ext.c, line: 8236, note: "p->scx.slice = p->scx.slice ?: 1 (slice == 0)"}
+            requires:
+              predicates:
+                - expr: "!(*enq_flags & __SCX_ENQ_INTERNAL_MASK)"
+                  evaluated_at: {function: scx_dsq_insert_preamble, file: kernel/sched/ext.c, line: 8109}
+                  checked_by: [scx_dsq_insert_preamble]
+                  on_failure: return
+                  note: "guard 8109 -> return false 8111 -> kfunc returns at 8205 / 8231, before the slice stores 8208/8210 and 8234/8236"
+                - expr: "!(*enq_flags & SCX_ENQ_IMMED) || dsq_id == SCX_DSQ_LOCAL || (dsq_id & SCX_DSQ_LOCAL_ON) == SCX_DSQ_LOCAL_ON"
+                  evaluated_at: {function: scx_vet_enq_flags, file: kernel/sched/ext.c, line: 8087}
+                  checked_by: [scx_dsq_insert_preamble, scx_vet_enq_flags]
+                  on_failure: return
+                  note: "guard 8087-8088 -> return false 8090 -> preamble returns false 8121 -> kfunc returns at 8205 / 8231"
+            basis: checked
+            evidence:
+              - {kind: runtime_check, file: kernel/sched/ext.c, line: 8109, end_line: 8111, symbol: scx_dsq_insert_preamble}
+              - {kind: runtime_check, file: kernel/sched/ext.c, line: 8120, end_line: 8121, symbol: scx_dsq_insert_preamble}
+              - {kind: runtime_check, file: kernel/sched/ext.c, line: 8204, end_line: 8205, symbol: scx_bpf_dsq_insert___v2}
+              - {kind: runtime_check, file: kernel/sched/ext.c, line: 8230, end_line: 8231, symbol: scx_dsq_insert_vtime}
+          - id: internal_bits_dsq_vtime
+            access: {struct: task_struct, fields: [scx.dsq_vtime], op: write, instance: p}
+            sites:
+              - {function: scx_dsq_insert_vtime, file: kernel/sched/ext.c, line: 8238, note: "p->scx.dsq_vtime = vtime"}
+            requires:
+              predicates:
+                - expr: "!(*enq_flags & __SCX_ENQ_INTERNAL_MASK)"
+                  evaluated_at: {function: scx_dsq_insert_preamble, file: kernel/sched/ext.c, line: 8109}
+                  checked_by: [scx_dsq_insert_preamble]
+                  on_failure: return
+                  note: "guard 8109 -> return false 8111 -> scx_dsq_insert_vtime returns at 8231, before 8238"
+                - expr: "!(*enq_flags & SCX_ENQ_IMMED) || dsq_id == SCX_DSQ_LOCAL || (dsq_id & SCX_DSQ_LOCAL_ON) == SCX_DSQ_LOCAL_ON"
+                  evaluated_at: {function: scx_vet_enq_flags, file: kernel/sched/ext.c, line: 8087}
+                  checked_by: [scx_dsq_insert_preamble, scx_vet_enq_flags]
+                  on_failure: return
+                  note: "guard 8087-8088 -> return false 8090 -> preamble returns false 8121 -> return at 8231"
+            basis: checked
+            evidence:
+              - {kind: runtime_check, file: kernel/sched/ext.c, line: 8109, end_line: 8111, symbol: scx_dsq_insert_preamble}
+              - {kind: runtime_check, file: kernel/sched/ext.c, line: 8120, end_line: 8121, symbol: scx_dsq_insert_preamble}
+              - {kind: runtime_check, file: kernel/sched/ext.c, line: 8230, end_line: 8231, symbol: scx_dsq_insert_vtime}
           - id: immed_local_only
             access: {struct: scx_dsp_ctx, fields: [buf, cursor], op: write, instance: "this_cpu_ptr(sch->pcpu)->dsp_ctx"}
             sites:
               - {function: scx_dsq_insert_commit, file: kernel/sched/ext.c, line: 8143, end_line: 8148}
-              - {function: mark_direct_dispatch, file: kernel/sched/ext.c, line: 1793, end_line: 1794}
             when: "enq_flags & SCX_ENQ_IMMED"
             requires:
               predicates:
@@ -597,6 +712,22 @@ invariants:
               - {kind: runtime_check, file: kernel/sched/ext.c, line: 8084, end_line: 8091, symbol: scx_vet_enq_flags}
               - {kind: runtime_check, file: kernel/sched/ext.c, line: 8120, end_line: 8121, symbol: scx_dsq_insert_preamble}
               - {kind: runtime_check, file: kernel/sched/ext.c, line: 8364, end_line: 8365, symbol: scx_dsq_move, note: "same check for scx_bpf_dsq_move*"}
+          - id: immed_local_only_ddsp
+            access: {struct: task_struct, fields: [scx.ddsp_dsq_id, scx.ddsp_enq_flags], op: write, instance: p}
+            sites:
+              - {function: mark_direct_dispatch, file: kernel/sched/ext.c, line: 1793, end_line: 1794}
+            when: "enq_flags & SCX_ENQ_IMMED"
+            requires:
+              predicates:
+                - expr: "dsq_id == SCX_DSQ_LOCAL || (dsq_id & SCX_DSQ_LOCAL_ON) == SCX_DSQ_LOCAL_ON"
+                  evaluated_at: {function: scx_vet_enq_flags, file: kernel/sched/ext.c, line: 8088}
+                  checked_by: [scx_dsq_insert_preamble, scx_vet_enq_flags]
+                  on_failure: return
+                  note: "guard 8087-8088 -> return false 8090 -> preamble returns false 8121 -> kfunc returns at 8205 / 8231 -> mark_direct_dispatch (via scx_dsq_insert_commit 8134) not reached"
+            basis: checked
+            evidence:
+              - {kind: runtime_check, file: kernel/sched/ext.c, line: 8084, end_line: 8091, symbol: scx_vet_enq_flags}
+              - {kind: runtime_check, file: kernel/sched/ext.c, line: 8120, end_line: 8121, symbol: scx_dsq_insert_preamble}
         applies_to: [scx_bpf_dsq_insert, scx_bpf_dsq_insert___v2, scx_bpf_dsq_insert_vtime, __scx_bpf_dsq_insert_vtime]
         enforcement:
           expected: runtime
