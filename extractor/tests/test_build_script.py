@@ -28,7 +28,8 @@ MAKE = textwrap.dedent("""\
     for t in "$@"; do
         case $t in
         defconfig) : >"$obj/.config" ;;
-        *.ll) mkdir -p "$obj/$(dirname "$t")"; cat "$src/kernel/sched/probe.c" >"$obj/$t" ;;
+        *.ll) [ "$t" = "${STUB_SKIP:-}" ] && continue
+              mkdir -p "$obj/$(dirname "$t")"; cat "$src/kernel/sched/probe.c" >"$obj/$t" ;;
         esac
     done
 """)
@@ -87,8 +88,8 @@ class PinnedSnapshotTests(unittest.TestCase):
         path.write_text(text)
         path.chmod(path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
-    def run_script(self, *args, path_prefix=None):
-        env = dict(os.environ, STUB_LOG=str(self.log), KERNEL_REMOTE=str(self.tmp / "no-such-remote"),
+    def run_script(self, *args, path_prefix=None, **extra_env):
+        env = dict(os.environ, STUB_LOG=str(self.log), KERNEL_REMOTE=str(self.tmp / "no-such-remote"), **extra_env,
                    PATH=os.pathsep.join([*(path_prefix or []), str(self.bin), os.environ["PATH"]]))
         return subprocess.run(["bash", str(self.project / "extractor/build_kernel_ir.sh"),
                                "--kernel-src", str(self.kernel), "--build-dir", str(self.build), "-j", "1", *args],
@@ -162,6 +163,34 @@ class PinnedSnapshotTests(unittest.TestCase):
         self.assertIn("git status failed", result.stderr)
         self.assertFalse(self.log.exists())                 # make never ran
         self.assertEqual(before, self.manifest())           # previous manifest kept
+
+    def assert_failed_publication(self, result, message):
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn(message, result.stderr)
+        self.assertEqual(self.before, self.manifest())                  # previous manifest kept
+        self.assertFalse((self.build / ".ir-manifest.txt.new").exists())
+
+    def first_build(self):
+        self.assert_pinned_build(self.run_script())
+        self.before = self.manifest()
+
+    def test_failed_checksum_does_not_publish_a_manifest(self):
+        self.first_build()
+        stub = self.tmp / "fault"
+        self.write_exec(stub / "sha256sum", "#!/bin/sh\nexit 75\n")         # fault injection
+        self.assert_failed_publication(self.run_script(path_prefix=[str(stub)]), "sha256sum failed")
+
+    def test_failed_compiler_query_does_not_publish_a_manifest(self):
+        self.first_build()
+        stub = self.tmp / "fault"
+        self.write_exec(stub / "clang", "#!/bin/sh\nexit 75\n")             # fault injection
+        self.assert_failed_publication(self.run_script(path_prefix=[str(stub)]), "clang --version failed")
+
+    def test_missing_ir_output_does_not_publish_a_manifest(self):
+        self.first_build()
+        (self.build / "kernel/sched/core.ll").unlink()
+        result = self.run_script(STUB_SKIP="kernel/sched/core.ll")          # make "succeeds" without it
+        self.assert_failed_publication(result, "core.ll is missing or empty")
 
     def test_missing_pinned_commit_fails_closed(self):
         self.assert_pinned_build(self.run_script())
