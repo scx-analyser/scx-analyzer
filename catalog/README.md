@@ -56,8 +56,8 @@ An obligation binds **one access** to **what protects it**, at named source site
 ```yaml
 obligations:
   - id: dst_local_dsq                       # unique in the rule; key "<rule id>/<id>"
-    access: {struct: scx_dispatch_q, fields: [list, nr], op: write, instance: dst_dsq}
-    sites: [{function: move_local_task_to_local_dsq, file: kernel/sched/ext.c, line: 2261, end_line: 2266}]
+    access: {struct: scx_dispatch_q, fields: [list], op: write, instance: dst_dsq}
+    sites: [{function: move_local_task_to_local_dsq, file: kernel/sched/ext.c, line: 2262, end_line: 2264}]
     when: "..."                             # optional applicability condition
     requires:
       locks: [{lock: rq, instance: dst_rq, state: held, mode: exclusive}]
@@ -77,6 +77,8 @@ obligations:
   site function, so a lock is bound to the same object the access names (callback rq,
   `task_rq(p)`, a foreign rq and a DSQ lock are never interchangeable). Different variable
   names at different sites mean separate obligations.
+* `sites` are the lines that perform the access, not the calls leading to it: `dsq->nr` is stored
+  in `dsq_inc_nr` / `dsq_dec_nr` (1370 / 1408), so those are its sites and the caller goes in `paths`.
 * `op`: `write` (store, RMW, list / rbtree update), `atomic` (atomic_* / cmpxchg; does not
   inherit plain-write rules, may carry `ordering`: relaxed / acquire / release / full), `read`.
   `requires` may be omitted only for an atomic with `ordering`.
