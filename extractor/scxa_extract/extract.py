@@ -136,7 +136,20 @@ def run(args: argparse.Namespace) -> dict:
     limits = Limits(args.depth,
                     (() if args.no_default_stop else Limits().stop) + tuple(args.stop or ()),
                     DEFAULT_EXPAND + tuple(args.expand or ()))
-    return program.to_json(roots, kfuncs, version, commit, limits)
+    graph = program.to_json(roots, kfuncs, version, commit, limits)
+    graph["generator"] += provenance(manifest)
+    return graph
+
+
+def provenance(manifest: dict[str, str]) -> str:
+    """Toolchain and config the IR was built with: inlining at -O2 decides which
+    helpers are nodes, so a graph is only comparable to one built the same way."""
+    parts = []
+    if manifest.get("clang"):
+        parts.append(manifest["clang"])
+    if manifest.get("config_sha256"):
+        parts.append("config sha256 " + manifest["config_sha256"][:12])
+    return f" ({'; '.join(parts)})" if parts else ""
 
 
 def write(graph: dict, output: Path | None) -> None:

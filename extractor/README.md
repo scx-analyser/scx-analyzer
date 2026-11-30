@@ -11,7 +11,7 @@ Planned components:
 |---|---|---|
 | `build_kernel_ir.sh` | B2 | clang (`LLVM=1`) build emitting IR for `kernel/sched/build_policy.o` (includes `ext.c`, `ext_idle.c`) and `core.o`, with debug info |
 | `pass/` or `src/` | B3-B7 | IR analysis (LLVM pass in C++ or IR parser) |
-| CLI | B8 | `scxa extract --kernel <dir> --roots catalog/kfuncs.csv --depth N -o callgraph.json`, `scxa dot <kfunc>` |
+| CLI | B8 | `scxa extract --kernel <dir> --depth N -o callgraph.json`, `scxa dot <kfunc>` |
 
 ## Building the analysis IR (B2)
 
@@ -47,7 +47,8 @@ With `--allow-kernel-mismatch` the manifest says `kernel_mismatch: true` instead
 ## Command line (B8)
 
 ```sh
-./scxa extract --kernel ~/linux --roots catalog/kfuncs.csv --depth 12 -o extractor/out/v7.1.callgraph.json
+./scxa extract --kernel ~/linux --depth 12 -o extractor/out/v7.1.callgraph.json
+cp extractor/build/ir-manifest.txt extractor/out/v7.1.ir-manifest.txt
 ./scxa extract --roots scx_bpf_kick_cpu,scx_bpf_dsq_insert            # some roots, to stdout
 ./scxa dot scx_bpf_dsq_move_to_local --depth 4 -o g.dot && dot -Tsvg g.dot -o g.svg
 ./scxa dot scx_bpf_kick_cpu --callgraph extractor/out/v7.1.callgraph.json --no-details
@@ -57,11 +58,18 @@ With `--allow-kernel-mismatch` the manifest says `kernel_mismatch: true` instead
 given, builds it first with `build_kernel_ir.sh` (`--no-build` to refuse). `python3 -m extractor` is the same
 command. `scxa dot [kfunc]` renders the nodes reachable from `kfunc` (whole graph without it) within `--depth`
 calls: kfuncs bold, boundary nodes dashed yellow, external nodes grey, indirect edges dashed to their ops/method
-slot, call-site lines on the edges, and per node a summary of its events, lock tokens and written fields.
+slot, call-site lines on the edges, and per node a summary of its events, lock tokens and written fields. A node
+whose callees were cut by `--depth` has a double border and a `... N callee(s) beyond --depth` line. Without
+`--callgraph` it extracts from `extractor/build/`, or, when there is no IR (no clang), reads the reference graph
+below and says so on stderr.
 `scxa check` (Epic C) is unchanged.
 
 `extractor/out/v7.1.callgraph.json` is the reference extraction for the pinned kernel (all 59 kfuncs, default
-limits), checked by the contracts CI. Regenerate it with the first command above after extractor changes.
+limits), checked by the contracts CI. Regenerate it with the first two commands above after extractor changes.
+Inlining at -O2 decides which helpers are nodes, so the graph depends on the toolchain and config: `generator`
+names the clang version and the `.config` hash, and `extractor/out/v7.1.ir-manifest.txt` is the manifest of the
+build it came from (kernel commit, clang, config and IR SHA-256s). A regenerated graph is comparable when these
+match.
 
 ## Extraction (B3)
 

@@ -44,6 +44,29 @@ class DotTests(unittest.TestCase):
         result = scxa("check", "--callgraph", str(FIXTURE))
         self.assertEqual(0, result.returncode, result.stderr)          # C1's runner still reachable
 
+    def test_nodes_cut_by_depth_are_marked(self):
+        text = to_dot(self.graph, "scx_bpf_kick_cpu", 1)
+        kick = next(line for line in text.splitlines() if line.startswith('  "scx_kick_cpu" ['))
+        self.assertIn("peripheries=2", kick)
+        self.assertIn("beyond --depth", kick)
+        full = to_dot(self.graph, "scx_bpf_kick_cpu", None)
+        self.assertNotIn("peripheries=2", full)
+
+    @unittest.skipIf((REPO / "extractor/build/kernel/sched/build_policy.ll").exists(), "IR is built here")
+    def test_dot_without_ir_uses_the_reference_graph(self):
+        result = scxa("dot", "scx_bpf_kick_cpu", "--depth", "1")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn("extractor/out/v7.1.callgraph.json", result.stderr)
+        self.assertIn('"scx_bpf_kick_cpu" -> "scx_kick_cpu"', result.stdout)
+
+    def test_reference_graph_records_its_toolchain(self):
+        graph = json.loads((REPO / "extractor/out/v7.1.callgraph.json").read_text(encoding="utf-8"))
+        manifest = (REPO / "extractor/out/v7.1.ir-manifest.txt").read_text(encoding="utf-8")
+        self.assertEqual("v7.1", graph["kernel_version"])
+        self.assertIn(f"kernel_commit: {graph['kernel_commit']}", manifest)
+        clang = next(line.split(": ", 1)[1] for line in manifest.splitlines() if line.startswith("clang: "))
+        self.assertIn(clang, graph["generator"])
+
     def test_extract_without_ir_explains_how_to_build_it(self):
         result = scxa("extract", "--build-dir", tempfile.mkdtemp(), "--no-build")
         self.assertEqual(2, result.returncode)
