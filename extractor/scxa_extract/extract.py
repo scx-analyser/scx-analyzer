@@ -26,6 +26,12 @@ def infer_kernel_root(module_text_paths: list[Path], modules) -> Path | None:
     return None
 
 
+def _ir_build_dir(ir: Path) -> Path:
+    """<build> for <build>/kernel/sched/x.ll; the IR's own directory otherwise."""
+    ir = ir.resolve()
+    return ir.parents[2] if ir.parent.match("kernel/sched") else ir.parent
+
+
 def read_manifest(build_dir: Path) -> dict[str, str]:
     values = {}
     try:
@@ -124,7 +130,7 @@ def run(args: argparse.Namespace) -> dict:
     program = Program(modules, kernel)
     program.collect()
     # --ir: the manifest of the build the IR came from (<build>/kernel/sched/x.ll), if any.
-    manifest = read_manifest(args.ir[0].resolve().parents[2] if args.ir else args.build_dir)
+    manifest = read_manifest(_ir_build_dir(args.ir[0]) if args.ir else args.build_dir)
     version, commit = graph_version(manifest)
     return program.to_json(roots, kfuncs, version, commit)
 
