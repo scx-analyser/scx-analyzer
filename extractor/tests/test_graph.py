@@ -132,6 +132,9 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(("direct", "leaf.constprop.0"), call_target(insts[1]))
         self.assertEqual(("indirect", "%fp"), call_target(insts[4]))
         self.assertEqual(["ptr noundef %p"], call_args(insts[4]))
+        from extractor.scxa_extract.ir import Instruction
+        named = Instruction("%r = call %struct.pair @pair_of(ptr %p), !dbg !1", "%r", 1, "entry")
+        self.assertEqual(("direct", "pair_of"), call_target(named))     # named struct return type
 
     def test_btf_kfunc_sets_only_scx_sets(self):
         self.assertEqual({"scx_kfunc_ids_any": ["kfunc_a"]}, btf_kfunc_sets(self.module))
@@ -272,6 +275,14 @@ class LimitTests(unittest.TestCase):
     def test_negative_depth_rejected(self):
         with self.assertRaises(ValueError):
             Limits(max_depth=-1)
+
+    def test_invalid_stop_regex_is_a_value_error_and_dump_stack_trace_is_kept(self):
+        with self.assertRaisesRegex(ValueError, "invalid --stop regex"):
+            Limits(stop=("lock_(",))
+        self.assertTrue(Limits().stopped("dump_stack"))
+        self.assertFalse(Limits().stopped("dump_stack_trace"))     # sched_ext's own dump path
+
+
 class KeyAndSourceTests(unittest.TestCase):
     """Review follow-ups: deterministic keys, block comments, graph version."""
 
@@ -325,6 +336,9 @@ entry:
         if pinned:
             with self.assertRaisesRegex(ValueError, "KERNEL_COMMIT pins"):
                 extract.graph_version({"kernel_tag": "v7.1", "kernel_commit": "0" * 40})
+        self.assertEqual(("unpinned", None), extract.graph_version({}))     # --ir without a manifest
+        self.assertEqual(Path("/b"), extract._ir_build_dir(Path("/b/kernel/sched/x.ll")))
+        self.assertEqual(Path("/dev"), extract._ir_build_dir(Path("/dev/null")))
 
 
 @unittest.skipUnless((BUILD / "kernel/sched/build_policy.ll").exists(),

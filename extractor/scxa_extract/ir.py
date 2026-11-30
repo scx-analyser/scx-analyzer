@@ -236,7 +236,9 @@ def btf_kfunc_sets(module: Module, prefix: str = "scx_kfunc_ids_") -> dict[str, 
     return sets
 
 
-_CALL = re.compile(r'\bcall\b[^@%]*?(?:(@[\w.$]+|@"[^"]*")|(%[\w.$]+)|(asm)\b)\s*[("]')
+# The return type may itself be a named type (`call %struct.pair @f(...)`): a %name
+# followed by whitespace is a type, a %name followed by `(` is an indirect callee.
+_CALL = re.compile(r'\bcall\b(?:[^@%]|%(?:"[^"]*"|[\w.$]+)(?=\s))*?(?:(@[\w.$]+|@"[^"]*")|(%[\w.$]+)|(asm)\b)\s*[("]')
 
 
 def call_target(inst: Instruction) -> tuple[str, str] | None:

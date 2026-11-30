@@ -11,6 +11,6 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install jsonschema pyyaml
+      - run: pip install jsonschema
       # Tests against the real kernel IR skip unless extractor/build/ exists.
       - run: python3 -m unittest discover -s extractor/tests -t . -v
