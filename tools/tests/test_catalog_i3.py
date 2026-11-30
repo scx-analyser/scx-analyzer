@@ -42,7 +42,7 @@ INSERT_PAIRS = {
     ("scx_dsp_ctx", "buf", "scx_dsq_insert_commit", 8143),
     ("scx_dsp_ctx", "cursor", "scx_dsq_insert_commit", 8143),
     ("task_struct", "scx.ddsp_dsq_id", "mark_direct_dispatch", 1793),
-    ("task_struct", "scx.ddsp_enq_flags", "mark_direct_dispatch", 1793),
+    ("task_struct", "scx.ddsp_enq_flags", "mark_direct_dispatch", 1794),
     ("task_struct", "scx.slice", "scx_bpf_dsq_insert___v2", 8208),
     ("task_struct", "scx.slice", "scx_bpf_dsq_insert___v2", 8210),
     ("task_struct", "scx.slice", "scx_dsq_insert_vtime", 8234),
@@ -212,6 +212,130 @@ class I3DsqStoreSites(unittest.TestCase):
         for ob in nr:
             self.assertIn(("task_unlink_from_dsq", 1658), steps_of(ob))
             self.assertIn(("dsq_dec_nr", 1408), steps_of(ob))
+
+    def test_local_on_pairs(self):
+        # The LOCAL_ON target is a built-in DSQ: FIFO list stores only.
+        obs = guarded_by(rules()["I3.dsq_id.dispatch_target"], 1747)
+        self.assertEqual(pairs_of(obs), {
+            ("scx_dispatch_q", "list", "dispatch_enqueue", 1593),
+            ("scx_dispatch_q", "list", "dispatch_enqueue", 1603),
+            ("scx_dispatch_q", "seq", "dispatch_enqueue", 1610),
+            ("scx_dispatch_q", "nr", "dsq_inc_nr", 1370),
+        })
+
+    def test_user_dsq_pairs(self):
+        obs = guarded_by(rules()["I3.dsq_id.dispatch_target"], 1758)
+        self.assertEqual(pairs_of(obs), {
+            ("scx_dispatch_q", "priq", "dispatch_enqueue", 1568),
+            ("scx_dispatch_q", "list", "dispatch_enqueue", 1579),
+            ("scx_dispatch_q", "list", "dispatch_enqueue", 1582),
+            ("scx_dispatch_q", "list", "dispatch_enqueue", 1593),
+            ("scx_dispatch_q", "list", "dispatch_enqueue", 1603),
+            ("scx_dispatch_q", "seq", "dispatch_enqueue", 1610),
+            ("scx_dispatch_q", "nr", "dsq_inc_nr", 1370),
+        })
+        priq = [ob for ob in obs if ob["access"]["fields"] == ["priq"]]
+        self.assertTrue(all("SCX_ENQ_DSQ_PRIQ" in ob["when"] for ob in priq))
+
+
+class I3AllSites(unittest.TestCase):
+    """Every obligation site is the line of the store itself."""
+
+    def all_obligations(self):
+        return [(rid, ob) for rid, r in rules().items() for ob in r.get("obligations", [])]
+
+    def test_sites_are_single_statements(self):
+        # The only range is one multi-line statement (dspc->buf[dspc->cursor++] = {...}).
+        for rid, ob in self.all_obligations():
+            for s in ob["sites"]:
+                if "end_line" in s:
+                    with self.subTest(ob=f"{rid}/{ob['id']}"):
+                        self.assertEqual((s["function"], s["line"], s["end_line"]),
+                                         ("scx_dsq_insert_commit", 8143, 8148))
+
+    def test_nr_stored_in_helpers(self):
+        callers = {("dsq_inc_nr", 1370): ("dispatch_enqueue", 1613),
+                   ("dsq_dec_nr", 1408): ("task_unlink_from_dsq", 1658)}
+        for rid, ob in self.all_obligations():
+            if ob["access"]["struct"] != "scx_dispatch_q" or "nr" not in ob["access"]["fields"]:
+                continue
+            with self.subTest(ob=f"{rid}/{ob['id']}"):
+                self.assertEqual(ob["access"]["fields"], ["nr"])
+                for s in ob["sites"]:
+                    site = (s["function"], s["line"])
+                    self.assertIn(site, callers)
+                    self.assertIn(callers[site], steps_of(ob))
+
+    def test_set_task_cpu_stores(self):
+        obs = rules()["I3.affinity.remote_local_dsq"]["obligations"]
+        self.assertEqual(pairs_of(obs), {
+            ("task_struct", "thread_info.cpu", "__set_task_cpu", 2318),
+            ("task_struct", "wake_cpu", "__set_task_cpu", 2319),
+        })
+        for ob in obs:
+            with self.subTest(ob=ob["id"]):
+                for p in ob["paths"]:
+                    steps = [(s["function"], s["line"]) for s in p["steps"]]
+                    self.assertIn(("move_remote_task_to_local_dsq", 2292), steps)
+                    self.assertIn(("set_task_cpu", 3350), steps)
+
+    def test_draft_idle_access_kinds(self):
+        obs = rules()["I3.idle.kfunc_allowed_mask"]["obligations"]
+        got = {(f, s["line"], ob["access"]["op"]) for ob in obs
+               for f in ob["access"]["fields"] for s in ob["sites"]}
+        self.assertEqual(got, I3IdleAccessKinds.EXPECTED)
+
+
+# (function, line, struct.field) -> the event expr in the B8 reference graph
+# (extractor/out/v7.1.callgraph.json on b/B8-cli-dot), which M1/C5/C6 match by
+# exact text. ext_idle.c 103/105 have no expr there; the source uses idle_smts.
+GRAPH_EXPR = {
+    ("scx_kick_cpu", 8919, "rq.scx.cpus_to_kick_if_idle"): "this_rq",
+    ("scx_kick_cpu", 8921, "rq.scx.cpus_to_kick"): "this_rq",
+    ("scx_kick_cpu", 8924, "rq.scx.cpus_to_preempt"): "this_rq",
+    ("scx_kick_cpu", 8926, "rq.scx.cpus_to_wait"): "this_rq",
+    ("scx_bpf_cpuperf_set", 9458, "rq.scx.cpuperf_target"): "rq",
+    ("scx_idle_test_and_clear_cpu", 109, "scx_idle_cpus.cpu"): "idle_cpus",
+    ("scx_idle_test_and_clear_cpu", 103, "scx_idle_cpus.smt"): "idle_smts",
+    ("scx_idle_test_and_clear_cpu", 105, "scx_idle_cpus.smt"): "idle_smts",
+    ("dispatch_enqueue", 1568, "scx_dispatch_q.priq"): "dsq",
+    ("dispatch_enqueue", 1582, "scx_dispatch_q.list"): "dsq",
+    ("dispatch_enqueue", 1584, "scx_dispatch_q.first_task"): "dsq",
+    ("dispatch_enqueue", 1593, "scx_dispatch_q.list"): "dsq",
+    ("dispatch_enqueue", 1596, "scx_dispatch_q.first_task"): "dsq",
+    ("dispatch_enqueue", 1603, "scx_dispatch_q.list"): "dsq",
+    ("dispatch_enqueue", 1605, "scx_dispatch_q.first_task"): "dsq",
+    ("dispatch_enqueue", 1610, "scx_dispatch_q.seq"): "dsq",
+    ("dsq_inc_nr", 1370, "scx_dispatch_q.nr"): "dsq",
+    ("dsq_dec_nr", 1408, "scx_dispatch_q.nr"): "dsq",
+    ("task_unlink_from_dsq", 1652, "scx_dispatch_q.priq"): "dsq",
+    ("mark_direct_dispatch", 1793, "task_struct.scx.ddsp_dsq_id"): "p",
+    ("mark_direct_dispatch", 1794, "task_struct.scx.ddsp_enq_flags"): "p",
+    ("scx_dsq_insert_commit", 8143, "scx_dsp_ctx.buf"): "dspc",
+    ("scx_dsq_insert_commit", 8143, "scx_dsp_ctx.cursor"): "dspc",
+    ("scx_bpf_dsq_insert___v2", 8208, "task_struct.scx.slice"): "p",
+    ("scx_bpf_dsq_insert___v2", 8210, "task_struct.scx.slice"): "p",
+    ("scx_dsq_insert_vtime", 8234, "task_struct.scx.slice"): "p",
+    ("scx_dsq_insert_vtime", 8236, "task_struct.scx.slice"): "p",
+    ("scx_dsq_insert_vtime", 8238, "task_struct.scx.dsq_vtime"): "p",
+}
+
+
+class I3Instances(unittest.TestCase):
+    def test_instance_is_the_site_expression(self):
+        seen = set()
+        for rid, r in rules().items():
+            for ob in r.get("obligations", []):
+                acc = ob["access"]
+                for f in acc["fields"]:
+                    for s in ob["sites"]:
+                        key = (s["function"], s["line"], f"{acc['struct']}.{f}")
+                        if key in GRAPH_EXPR:
+                            seen.add(key)
+                            with self.subTest(ob=f"{rid}/{ob['id']}", site=key):
+                                self.assertEqual(acc["instance"], GRAPH_EXPR[key])
+        self.assertIn(("scx_idle_test_and_clear_cpu", 109, "scx_idle_cpus.cpu"), seen)
+        self.assertIn(("scx_dsq_insert_commit", 8143, "scx_dsp_ctx.buf"), seen)
 
 
 if __name__ == "__main__":

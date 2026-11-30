@@ -21,7 +21,10 @@
 #
 # Conventions:
 # - Expressions are in the scope of the function named by evaluated_at /
-#   the site function; in paths, in the step's function.
+#   the site function; in paths, in the step's function. access.instance is
+#   the expression the site itself uses (catalog/README.md), so a local alias
+#   is named as such: idle_cpus / idle_smts = idle_cpumask(node)->cpu / ->smt
+#   (ext_idle.c:80 / 90), dspc = &this_cpu_ptr(sch->pcpu)->dsp_ctx (ext.c:8129).
 # - ops_cpu_valid() (ext.c:1098-1106) = __cpu_valid() (1083-1086:
 #   0 <= cpu < nr_cpu_ids && cpu_possible(cpu)) or scx_error(). It does not
 #   check that the CPU is online.
@@ -244,7 +247,7 @@ invariants:
               on_failure: return
         obligations:
           - id: test_and_clear
-            access: {struct: scx_idle_cpus, fields: [cpu], op: atomic, instance: "idle_cpumask(node)"}
+            access: {struct: scx_idle_cpus, fields: [cpu], op: atomic, instance: idle_cpus}
             sites:
               - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 109, note: "cpumask_test_and_clear_cpu(cpu, idle_cpus): atomic test_and_clear_bit"}
             requires:
@@ -268,7 +271,7 @@ invariants:
                   - {function: scx_bpf_test_and_clear_cpu_idle, file: kernel/sched/ext_idle.c, line: 1278, call: "scx_idle_test_and_clear_cpu(cpu)", held: []}
                   - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 109, held: []}
           - id: test_and_clear_smt_siblings
-            access: {struct: scx_idle_cpus, fields: [smt], op: write, instance: "idle_cpumask(node)"}
+            access: {struct: scx_idle_cpus, fields: [smt], op: write, instance: idle_smts}
             sites:
               - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 103, note: "cpumask_andnot(idle_smts, idle_smts, smt): plain bitmap store"}
             when: "IS_ENABLED(CONFIG_SCHED_SMT) && sched_smt_active() && cpumask_intersects(smt, idle_smts)"
@@ -293,7 +296,7 @@ invariants:
                   - {function: scx_bpf_test_and_clear_cpu_idle, file: kernel/sched/ext_idle.c, line: 1278, call: "scx_idle_test_and_clear_cpu(cpu)", held: []}
                   - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 103, held: []}
           - id: test_and_clear_smt_cpu
-            access: {struct: scx_idle_cpus, fields: [smt], op: write, instance: "idle_cpumask(node)"}
+            access: {struct: scx_idle_cpus, fields: [smt], op: write, instance: idle_smts}
             sites:
               - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 105, note: "__cpumask_clear_cpu(cpu, idle_smts): non-atomic __clear_bit"}
             when: "IS_ENABLED(CONFIG_SCHED_SMT) && sched_smt_active() && !cpumask_intersects(smt, idle_smts) && cpumask_test_cpu(cpu, idle_smts)"
@@ -318,7 +321,7 @@ invariants:
                   - {function: scx_bpf_test_and_clear_cpu_idle, file: kernel/sched/ext_idle.c, line: 1278, call: "scx_idle_test_and_clear_cpu(cpu)", held: []}
                   - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 105, held: []}
           - id: select_cpu_prev
-            access: {struct: scx_idle_cpus, fields: [cpu], op: atomic, instance: "idle_cpumask(node)"}
+            access: {struct: scx_idle_cpus, fields: [cpu], op: atomic, instance: idle_cpus}
             sites:
               - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 109, note: "cpumask_test_and_clear_cpu(cpu, idle_cpus) with cpu = prev_cpu: atomic test_and_clear_bit"}
             requires:
@@ -337,7 +340,7 @@ invariants:
                   - {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 960, call: "scx_idle_test_and_clear_cpu(prev_cpu)", held: [{lock: pi_lock, instance: p}], note: "per-CPU / migration-disabled branch (958); pi_lock held from select_cpu or taken at 948"}
                   - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 109, held: [{lock: pi_lock, instance: p}]}
           - id: select_cpu_prev_smt_siblings
-            access: {struct: scx_idle_cpus, fields: [smt], op: write, instance: "idle_cpumask(node)"}
+            access: {struct: scx_idle_cpus, fields: [smt], op: write, instance: idle_smts}
             sites:
               - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 103, note: "cpumask_andnot(idle_smts, idle_smts, smt) with smt = cpu_smt_mask(prev_cpu): plain bitmap store"}
             when: "IS_ENABLED(CONFIG_SCHED_SMT) && sched_smt_active() && cpumask_intersects(smt, idle_smts)"
@@ -357,7 +360,7 @@ invariants:
                   - {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 960, call: "scx_idle_test_and_clear_cpu(prev_cpu)", held: [{lock: pi_lock, instance: p}], note: "per-CPU / migration-disabled branch (958)"}
                   - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 103, held: [{lock: pi_lock, instance: p}]}
           - id: select_cpu_prev_smt_cpu
-            access: {struct: scx_idle_cpus, fields: [smt], op: write, instance: "idle_cpumask(node)"}
+            access: {struct: scx_idle_cpus, fields: [smt], op: write, instance: idle_smts}
             sites:
               - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 105, note: "__cpumask_clear_cpu(cpu, idle_smts) with cpu = prev_cpu: non-atomic __clear_bit"}
             when: "IS_ENABLED(CONFIG_SCHED_SMT) && sched_smt_active() && !cpumask_intersects(smt, idle_smts) && cpumask_test_cpu(cpu, idle_smts)"
@@ -408,7 +411,7 @@ invariants:
         status: source_verified
         role: protection
         objects:
-          - {struct: task_struct, fields: [cpu, wake_cpu]}
+          - {struct: task_struct, fields: [thread_info.cpu, wake_cpu]}
           - {struct: scx_dispatch_q, fields: [list, nr]}
         access: write
         requires:
@@ -417,10 +420,11 @@ invariants:
               checked_by: [task_can_run_on_remote_rq]
               on_failure: fallback
         obligations:
-          - id: migrate_task
-            access: {struct: task_struct, fields: [cpu, wake_cpu], op: write, instance: p}
+          - id: migrate_task_cpu
+            access: {struct: task_struct, fields: [thread_info.cpu], op: write, instance: p}
             sites:
-              - {function: move_remote_task_to_local_dsq, file: kernel/sched/ext.c, line: 2292, note: "set_task_cpu(p, cpu_of(dst_rq)); activate_task into dst_rq's local DSQ at 2305"}
+              - {function: __set_task_cpu, file: kernel/sched/sched.h, line: 2318, note: "WRITE_ONCE(task_thread_info(p)->cpu, cpu); task_thread_info(p) is &p->thread_info with CONFIG_THREAD_INFO_IN_TASK (x86). Reached from move_remote_task_to_local_dsq 2292 via set_task_cpu (core.c:3350)"}
+            when: "IS_ENABLED(CONFIG_SMP)"
             requires:
               predicates:
                 - expr: "task_can_run_on_remote_rq(sch, p, dst_rq, true)"
@@ -450,20 +454,80 @@ invariants:
                 steps:
                   - {function: scx_dsq_move, file: kernel/sched/ext.c, line: 8423, call: "move_task_between_dsqs(sch, p, enq_flags, src_dsq, dst_dsq)", held: [{lock: rq, instance: src_rq}, {lock: dsq, instance: src_dsq}], note: "dst_dsq from find_dsq_for_dispatch at 8410 (I3.dsq_id.dispatch_target)"}
                   - {function: move_task_between_dsqs, file: kernel/sched/ext.c, line: 2495, call: "move_remote_task_to_local_dsq(p, enq_flags, src_rq, dst_rq)", held: [{lock: rq, instance: src_rq}], note: "reached only if the guard at 2471 passed; src_dsq unlocked at 2494"}
-                  - {function: move_remote_task_to_local_dsq, file: kernel/sched/ext.c, line: 2292, held: [{lock: rq, instance: src_rq}]}
+                  - {function: move_remote_task_to_local_dsq, file: kernel/sched/ext.c, line: 2292, call: "set_task_cpu(p, cpu_of(dst_rq))", held: [{lock: rq, instance: src_rq}]}
+                  - {function: set_task_cpu, file: kernel/sched/core.c, line: 3350, call: "__set_task_cpu(p, new_cpu)", held: [{lock: rq, instance: src_rq}]}
+                  - {function: __set_task_cpu, file: kernel/sched/sched.h, line: 2318, held: [{lock: rq, instance: src_rq}]}
               - root: scx_bpf_dsq_move_to_local___v2
                 steps:
                   - {function: scx_bpf_dsq_move_to_local___v2, file: kernel/sched/ext.c, line: 8538, call: "consume_dispatch_q(sch, dspc->rq, dsq, enq_flags)", held: [{lock: rq, instance: dspc->rq}]}
                   - {function: consume_dispatch_q, file: kernel/sched/ext.c, line: 2549, call: "consume_remote_task(rq, p, enq_flags, dsq, task_rq)", held: [{lock: rq, instance: rq}, {lock: dsq, instance: dsq}], note: "after the guard at 2548"}
                   - {function: consume_remote_task, file: kernel/sched/ext.c, line: 2433, call: "move_remote_task_to_local_dsq(p, enq_flags, src_rq, this_rq)", held: [{lock: rq, instance: src_rq}]}
-                  - {function: move_remote_task_to_local_dsq, file: kernel/sched/ext.c, line: 2292, held: [{lock: rq, instance: src_rq}]}
+                  - {function: move_remote_task_to_local_dsq, file: kernel/sched/ext.c, line: 2292, call: "set_task_cpu(p, cpu_of(dst_rq))", held: [{lock: rq, instance: src_rq}]}
+                  - {function: set_task_cpu, file: kernel/sched/core.c, line: 3350, call: "__set_task_cpu(p, new_cpu)", held: [{lock: rq, instance: src_rq}]}
+                  - {function: __set_task_cpu, file: kernel/sched/sched.h, line: 2318, held: [{lock: rq, instance: src_rq}]}
               - root: scx_bpf_dsq_move_to_local___v2
                 steps:
                   - {function: scx_bpf_dsq_move_to_local___v2, file: kernel/sched/ext.c, line: 8530, call: "flush_dispatch_buf(sch, dspc->rq)", held: [{lock: rq, instance: dspc->rq}]}
                   - {function: flush_dispatch_buf, file: kernel/sched/ext.c, line: 2757, call: "finish_dispatch(sch, rq, ent->task, ent->qseq, ent->dsq_id, ent->enq_flags)", held: [{lock: rq, instance: rq}]}
                   - {function: finish_dispatch, file: kernel/sched/ext.c, line: 2744, call: "dispatch_to_local_dsq(sch, rq, dsq, p, enq_flags)", held: [{lock: rq, instance: rq}]}
                   - {function: dispatch_to_local_dsq, file: kernel/sched/ext.c, line: 2644, call: "move_remote_task_to_local_dsq(p, enq_flags, src_rq, dst_rq)", held: [{lock: rq, instance: src_rq}], note: "after the guard at 2601"}
-                  - {function: move_remote_task_to_local_dsq, file: kernel/sched/ext.c, line: 2292, held: [{lock: rq, instance: src_rq}]}
+                  - {function: move_remote_task_to_local_dsq, file: kernel/sched/ext.c, line: 2292, call: "set_task_cpu(p, cpu_of(dst_rq))", held: [{lock: rq, instance: src_rq}]}
+                  - {function: set_task_cpu, file: kernel/sched/core.c, line: 3350, call: "__set_task_cpu(p, new_cpu)", held: [{lock: rq, instance: src_rq}]}
+                  - {function: __set_task_cpu, file: kernel/sched/sched.h, line: 2318, held: [{lock: rq, instance: src_rq}]}
+          - id: migrate_task_wake_cpu
+            access: {struct: task_struct, fields: [wake_cpu], op: write, instance: p}
+            sites:
+              - {function: __set_task_cpu, file: kernel/sched/sched.h, line: 2319, note: "p->wake_cpu = cpu. Reached from move_remote_task_to_local_dsq 2292 via set_task_cpu (core.c:3350)"}
+            when: "IS_ENABLED(CONFIG_SMP)"
+            requires:
+              predicates:
+                - expr: "task_can_run_on_remote_rq(sch, p, dst_rq, true)"
+                  evaluated_at: {function: move_task_between_dsqs, file: kernel/sched/ext.c, line: 2471}
+                  checked_by: [move_task_between_dsqs, task_can_run_on_remote_rq]
+                  on_failure: fallback
+                  note: "guard 2471-2472 (only if src_rq != dst_rq) -> dst_dsq = global, dst_rq = src_rq, SCX_ENQ_GDSQ_FALLBACK (2473-2475) -> the remote branch 2495 is not taken, the task goes to the global DSQ via dispatch_enqueue"
+                - expr: "task_can_run_on_remote_rq(sch, p, dst_rq, true)"
+                  evaluated_at: {function: dispatch_to_local_dsq, file: kernel/sched/ext.c, line: 2601}
+                  checked_by: [dispatch_to_local_dsq, task_can_run_on_remote_rq]
+                  on_failure: fallback
+                  note: "guard 2601-2602 -> dispatch_enqueue(global) 2603-2604 + explicit return 2605 -> write via move_remote_task_to_local_dsq at 2644. Valid across the lock switch because DISPATCHING pins task_rq and cpus_allowed (comment 2590-2591) and holding_cpu is re-checked at 2632."
+                - expr: "task_can_run_on_remote_rq(sch, p, rq, false)"
+                  evaluated_at: {function: consume_dispatch_q, file: kernel/sched/ext.c, line: 2548}
+                  checked_by: [consume_dispatch_q, task_can_run_on_remote_rq]
+                  on_failure: continue
+                  note: "guard 2548 -> false: next task of the DSQ, no error -> true: consume_remote_task 2549 -> move_remote_task_to_local_dsq 2433"
+            basis: checked
+            evidence:
+              - {kind: runtime_check, file: kernel/sched/ext.c, line: 2348, end_line: 2374, symbol: task_can_run_on_remote_rq}
+              - {kind: runtime_check, file: kernel/sched/ext.c, line: 2471, end_line: 2476, symbol: move_task_between_dsqs}
+              - {kind: runtime_check, file: kernel/sched/ext.c, line: 2601, end_line: 2605, symbol: dispatch_to_local_dsq}
+              - {kind: runtime_check, file: kernel/sched/ext.c, line: 2548, end_line: 2552, symbol: consume_dispatch_q}
+              - {kind: kernel_comment, file: kernel/sched/ext.c, line: 2310, end_line: 2327, symbol: task_can_run_on_remote_rq, note: "BPF scheduler must not migrate a migration-disabled task; allowed-mask violations are errors, offline is not"}
+            paths:
+              - root: scx_bpf_dsq_move
+                steps:
+                  - {function: scx_dsq_move, file: kernel/sched/ext.c, line: 8423, call: "move_task_between_dsqs(sch, p, enq_flags, src_dsq, dst_dsq)", held: [{lock: rq, instance: src_rq}, {lock: dsq, instance: src_dsq}], note: "dst_dsq from find_dsq_for_dispatch at 8410 (I3.dsq_id.dispatch_target)"}
+                  - {function: move_task_between_dsqs, file: kernel/sched/ext.c, line: 2495, call: "move_remote_task_to_local_dsq(p, enq_flags, src_rq, dst_rq)", held: [{lock: rq, instance: src_rq}], note: "reached only if the guard at 2471 passed; src_dsq unlocked at 2494"}
+                  - {function: move_remote_task_to_local_dsq, file: kernel/sched/ext.c, line: 2292, call: "set_task_cpu(p, cpu_of(dst_rq))", held: [{lock: rq, instance: src_rq}]}
+                  - {function: set_task_cpu, file: kernel/sched/core.c, line: 3350, call: "__set_task_cpu(p, new_cpu)", held: [{lock: rq, instance: src_rq}]}
+                  - {function: __set_task_cpu, file: kernel/sched/sched.h, line: 2319, held: [{lock: rq, instance: src_rq}]}
+              - root: scx_bpf_dsq_move_to_local___v2
+                steps:
+                  - {function: scx_bpf_dsq_move_to_local___v2, file: kernel/sched/ext.c, line: 8538, call: "consume_dispatch_q(sch, dspc->rq, dsq, enq_flags)", held: [{lock: rq, instance: dspc->rq}]}
+                  - {function: consume_dispatch_q, file: kernel/sched/ext.c, line: 2549, call: "consume_remote_task(rq, p, enq_flags, dsq, task_rq)", held: [{lock: rq, instance: rq}, {lock: dsq, instance: dsq}], note: "after the guard at 2548"}
+                  - {function: consume_remote_task, file: kernel/sched/ext.c, line: 2433, call: "move_remote_task_to_local_dsq(p, enq_flags, src_rq, this_rq)", held: [{lock: rq, instance: src_rq}]}
+                  - {function: move_remote_task_to_local_dsq, file: kernel/sched/ext.c, line: 2292, call: "set_task_cpu(p, cpu_of(dst_rq))", held: [{lock: rq, instance: src_rq}]}
+                  - {function: set_task_cpu, file: kernel/sched/core.c, line: 3350, call: "__set_task_cpu(p, new_cpu)", held: [{lock: rq, instance: src_rq}]}
+                  - {function: __set_task_cpu, file: kernel/sched/sched.h, line: 2319, held: [{lock: rq, instance: src_rq}]}
+              - root: scx_bpf_dsq_move_to_local___v2
+                steps:
+                  - {function: scx_bpf_dsq_move_to_local___v2, file: kernel/sched/ext.c, line: 8530, call: "flush_dispatch_buf(sch, dspc->rq)", held: [{lock: rq, instance: dspc->rq}]}
+                  - {function: flush_dispatch_buf, file: kernel/sched/ext.c, line: 2757, call: "finish_dispatch(sch, rq, ent->task, ent->qseq, ent->dsq_id, ent->enq_flags)", held: [{lock: rq, instance: rq}]}
+                  - {function: finish_dispatch, file: kernel/sched/ext.c, line: 2744, call: "dispatch_to_local_dsq(sch, rq, dsq, p, enq_flags)", held: [{lock: rq, instance: rq}]}
+                  - {function: dispatch_to_local_dsq, file: kernel/sched/ext.c, line: 2644, call: "move_remote_task_to_local_dsq(p, enq_flags, src_rq, dst_rq)", held: [{lock: rq, instance: src_rq}], note: "after the guard at 2601"}
+                  - {function: move_remote_task_to_local_dsq, file: kernel/sched/ext.c, line: 2292, call: "set_task_cpu(p, cpu_of(dst_rq))", held: [{lock: rq, instance: src_rq}]}
+                  - {function: set_task_cpu, file: kernel/sched/core.c, line: 3350, call: "__set_task_cpu(p, new_cpu)", held: [{lock: rq, instance: src_rq}]}
+                  - {function: __set_task_cpu, file: kernel/sched/sched.h, line: 2319, held: [{lock: rq, instance: src_rq}]}
         applies_to: [scx_bpf_dsq_move, scx_bpf_dsq_move_vtime, scx_bpf_dsq_move_to_local, scx_bpf_dsq_move_to_local___v2]
         enforcement:
           expected: runtime
@@ -507,10 +571,11 @@ invariants:
               checked_by: [find_dsq_for_dispatch, ops_cpu_valid]
               on_failure: fallback
         obligations:
-          - id: local_on_cpu
-            access: {struct: scx_dispatch_q, fields: [list, nr, seq], op: write, instance: dsq}
+          - id: local_on_cpu_list
+            access: {struct: scx_dispatch_q, fields: [list], op: write, instance: dsq}
             sites:
-              - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1593, end_line: 1613}
+              - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1593, note: "list_add (SCX_ENQ_HEAD / SCX_ENQ_PREEMPT)"}
+              - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1603, note: "list_add_tail"}
             when: "(dsq_id & SCX_DSQ_LOCAL_ON) == SCX_DSQ_LOCAL_ON"
             requires:
               predicates:
@@ -524,11 +589,97 @@ invariants:
             basis: checked
             evidence:
               - {kind: runtime_check, file: kernel/sched/ext.c, line: 1744, end_line: 1750, symbol: find_dsq_for_dispatch}
-            note: "Resolution sites: scx_dsq_move 8410 (scx_bpf_dsq_move*), finish_dispatch 2741, direct_dispatch 1823, process_ddsp_deferred_locals 3988, scx_bpf_dsq_reenq 9179. A remote LOCAL_ON target is then written through dispatch_to_local_dsq / move_task_between_dsqs (I3.affinity.remote_local_dsq)."
-          - id: user_dsq_exists
-            access: {struct: scx_dispatch_q, fields: [list, priq, nr, seq], op: write, instance: dsq}
+            paths:
+              - root: scx_bpf_dsq_move_to_local___v2
+                steps:
+                  - {function: scx_bpf_dsq_move_to_local___v2, file: kernel/sched/ext.c, line: 8530, call: "flush_dispatch_buf(sch, dspc->rq)", held: [{lock: rq, instance: dspc->rq}]}
+                  - {function: flush_dispatch_buf, file: kernel/sched/ext.c, line: 2757, call: "finish_dispatch(sch, rq, ent->task, ent->qseq, ent->dsq_id, ent->enq_flags)", held: [{lock: rq, instance: rq}]}
+                  - {function: finish_dispatch, file: kernel/sched/ext.c, line: 2744, call: "dispatch_to_local_dsq(sch, rq, dsq, p, enq_flags)", held: [{lock: rq, instance: rq}], note: "dsq = find_dsq_for_dispatch(...) at 2741, guard 1747 inside"}
+                  - {function: dispatch_to_local_dsq, file: kernel/sched/ext.c, line: 2596, call: "dispatch_enqueue(sch, rq, dst_dsq, p, enq_flags | SCX_ENQ_CLEAR_OPSS)", held: [{lock: rq, instance: rq}], note: "same-rq branch 2595; a remote target goes through I3.affinity.remote_local_dsq"}
+                  - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1603, held: [{lock: rq, instance: rq}], note: "local DSQ: no dsq->lock (1528), the rq lock protects it"}
+            note: "The resolved DSQ is a local (built-in) DSQ: FIFO only (PRIQ cleared at 1551) and first_task is not written (1595, 1604), so only the FIFO list, seq and nr stores apply. Resolution sites: scx_dsq_move 8410 (scx_bpf_dsq_move*), finish_dispatch 2741, direct_dispatch 1823, process_ddsp_deferred_locals 3988, scx_bpf_dsq_reenq 9179. A remote LOCAL_ON target is then written through dispatch_to_local_dsq / move_task_between_dsqs (I3.affinity.remote_local_dsq)."
+          - id: local_on_cpu_seq
+            access: {struct: scx_dispatch_q, fields: [seq], op: write, instance: dsq}
             sites:
-              - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1568, end_line: 1613}
+              - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1610, note: "WRITE_ONCE(dsq->seq, dsq->seq + 1)"}
+            when: "(dsq_id & SCX_DSQ_LOCAL_ON) == SCX_DSQ_LOCAL_ON"
+            requires:
+              predicates:
+                - expr: "ops_cpu_valid(sch, cpu, \"in SCX_DSQ_LOCAL_ON dispatch verdict\")"
+                  captures:
+                    - {var: cpu, expr: "dsq_id & SCX_DSQ_LOCAL_CPU_MASK", function: find_dsq_for_dispatch, file: kernel/sched/ext.c, line: 1745}
+                  evaluated_at: {function: find_dsq_for_dispatch, file: kernel/sched/ext.c, line: 1747}
+                  checked_by: [find_dsq_for_dispatch, ops_cpu_valid]
+                  on_failure: fallback
+                  note: "guard 1747 -> scx_error + return find_global_dsq() 1748 -> cpu_rq(cpu) only at 1750. The write then lands on the global DSQ instead."
+            basis: checked
+            evidence:
+              - {kind: runtime_check, file: kernel/sched/ext.c, line: 1744, end_line: 1750, symbol: find_dsq_for_dispatch}
+            paths:
+              - root: scx_bpf_dsq_move_to_local___v2
+                steps:
+                  - {function: scx_bpf_dsq_move_to_local___v2, file: kernel/sched/ext.c, line: 8530, call: "flush_dispatch_buf(sch, dspc->rq)", held: [{lock: rq, instance: dspc->rq}]}
+                  - {function: flush_dispatch_buf, file: kernel/sched/ext.c, line: 2757, call: "finish_dispatch(sch, rq, ent->task, ent->qseq, ent->dsq_id, ent->enq_flags)", held: [{lock: rq, instance: rq}]}
+                  - {function: finish_dispatch, file: kernel/sched/ext.c, line: 2744, call: "dispatch_to_local_dsq(sch, rq, dsq, p, enq_flags)", held: [{lock: rq, instance: rq}], note: "dsq = find_dsq_for_dispatch(...) at 2741, guard 1747 inside"}
+                  - {function: dispatch_to_local_dsq, file: kernel/sched/ext.c, line: 2596, call: "dispatch_enqueue(sch, rq, dst_dsq, p, enq_flags | SCX_ENQ_CLEAR_OPSS)", held: [{lock: rq, instance: rq}], note: "same-rq branch 2595; a remote target goes through I3.affinity.remote_local_dsq"}
+                  - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1610, held: [{lock: rq, instance: rq}]}
+            note: "The resolved DSQ is a local (built-in) DSQ: FIFO only (PRIQ cleared at 1551) and first_task is not written (1595, 1604), so only the FIFO list, seq and nr stores apply. Resolution sites: scx_dsq_move 8410 (scx_bpf_dsq_move*), finish_dispatch 2741, direct_dispatch 1823, process_ddsp_deferred_locals 3988, scx_bpf_dsq_reenq 9179. A remote LOCAL_ON target is then written through dispatch_to_local_dsq / move_task_between_dsqs (I3.affinity.remote_local_dsq)."
+          - id: local_on_cpu_nr
+            access: {struct: scx_dispatch_q, fields: [nr], op: write, instance: dsq}
+            sites:
+              - {function: dsq_inc_nr, file: kernel/sched/ext.c, line: 1370, note: "WRITE_ONCE(dsq->nr, dsq->nr + 1); caller dispatch_enqueue 1613"}
+            when: "(dsq_id & SCX_DSQ_LOCAL_ON) == SCX_DSQ_LOCAL_ON"
+            requires:
+              predicates:
+                - expr: "ops_cpu_valid(sch, cpu, \"in SCX_DSQ_LOCAL_ON dispatch verdict\")"
+                  captures:
+                    - {var: cpu, expr: "dsq_id & SCX_DSQ_LOCAL_CPU_MASK", function: find_dsq_for_dispatch, file: kernel/sched/ext.c, line: 1745}
+                  evaluated_at: {function: find_dsq_for_dispatch, file: kernel/sched/ext.c, line: 1747}
+                  checked_by: [find_dsq_for_dispatch, ops_cpu_valid]
+                  on_failure: fallback
+                  note: "guard 1747 -> scx_error + return find_global_dsq() 1748 -> cpu_rq(cpu) only at 1750. The write then lands on the global DSQ instead."
+            basis: checked
+            evidence:
+              - {kind: runtime_check, file: kernel/sched/ext.c, line: 1744, end_line: 1750, symbol: find_dsq_for_dispatch}
+            paths:
+              - root: scx_bpf_dsq_move_to_local___v2
+                steps:
+                  - {function: scx_bpf_dsq_move_to_local___v2, file: kernel/sched/ext.c, line: 8530, call: "flush_dispatch_buf(sch, dspc->rq)", held: [{lock: rq, instance: dspc->rq}]}
+                  - {function: flush_dispatch_buf, file: kernel/sched/ext.c, line: 2757, call: "finish_dispatch(sch, rq, ent->task, ent->qseq, ent->dsq_id, ent->enq_flags)", held: [{lock: rq, instance: rq}]}
+                  - {function: finish_dispatch, file: kernel/sched/ext.c, line: 2744, call: "dispatch_to_local_dsq(sch, rq, dsq, p, enq_flags)", held: [{lock: rq, instance: rq}], note: "dsq = find_dsq_for_dispatch(...) at 2741, guard 1747 inside"}
+                  - {function: dispatch_to_local_dsq, file: kernel/sched/ext.c, line: 2596, call: "dispatch_enqueue(sch, rq, dst_dsq, p, enq_flags | SCX_ENQ_CLEAR_OPSS)", held: [{lock: rq, instance: rq}], note: "same-rq branch 2595; a remote target goes through I3.affinity.remote_local_dsq"}
+                  - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1613, call: "dsq_inc_nr(dsq, p, enq_flags)", held: [{lock: rq, instance: rq}]}
+                  - {function: dsq_inc_nr, file: kernel/sched/ext.c, line: 1370, held: [{lock: rq, instance: rq}]}
+            note: "The resolved DSQ is a local (built-in) DSQ: FIFO only (PRIQ cleared at 1551) and first_task is not written (1595, 1604), so only the FIFO list, seq and nr stores apply. Resolution sites: scx_dsq_move 8410 (scx_bpf_dsq_move*), finish_dispatch 2741, direct_dispatch 1823, process_ddsp_deferred_locals 3988, scx_bpf_dsq_reenq 9179. A remote LOCAL_ON target is then written through dispatch_to_local_dsq / move_task_between_dsqs (I3.affinity.remote_local_dsq)."
+          - id: user_dsq_exists_priq
+            access: {struct: scx_dispatch_q, fields: [priq], op: write, instance: dsq}
+            sites:
+              - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1568, note: "rb_add(&p->scx.dsq_priq, &dsq->priq, ...)"}
+            when: "dsq_id != SCX_DSQ_LOCAL && (dsq_id & SCX_DSQ_LOCAL_ON) != SCX_DSQ_LOCAL_ON && dsq_id != SCX_DSQ_GLOBAL && (enq_flags & SCX_ENQ_DSQ_PRIQ)"
+            requires:
+              predicates:
+                - expr: "find_user_dsq(sch, dsq_id) != NULL"
+                  evaluated_at: {function: find_dsq_for_dispatch, file: kernel/sched/ext.c, line: 1758}
+                  checked_by: [find_dsq_for_dispatch]
+                  on_failure: fallback
+                  note: "guard 1758 -> scx_error('non-existent DSQ') 1759 + return find_global_dsq() 1760"
+            basis: checked
+            evidence:
+              - {kind: runtime_check, file: kernel/sched/ext.c, line: 1756, end_line: 1760, symbol: find_dsq_for_dispatch}
+            paths:
+              - root: scx_bpf_dsq_move_to_local___v2
+                steps:
+                  - {function: scx_bpf_dsq_move_to_local___v2, file: kernel/sched/ext.c, line: 8530, call: "flush_dispatch_buf(sch, dspc->rq)", held: [{lock: rq, instance: dspc->rq}]}
+                  - {function: flush_dispatch_buf, file: kernel/sched/ext.c, line: 2757, call: "finish_dispatch(sch, rq, ent->task, ent->qseq, ent->dsq_id, ent->enq_flags)", held: [{lock: rq, instance: rq}]}
+                  - {function: finish_dispatch, file: kernel/sched/ext.c, line: 2746, call: "dispatch_enqueue(sch, rq, dsq, p, enq_flags | SCX_ENQ_CLEAR_OPSS)", held: [{lock: rq, instance: rq}], note: "dsq = find_dsq_for_dispatch(...) at 2741, guard 1758 inside"}
+                  - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1568, held: [{lock: rq, instance: rq}, {lock: dsq, instance: dsq}], note: "dsq->lock taken at 1529"}
+          - id: user_dsq_exists_list
+            access: {struct: scx_dispatch_q, fields: [list], op: write, instance: dsq}
+            sites:
+              - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1579, note: "PRIQ: list_add after the rb_prev task"}
+              - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1582, note: "PRIQ: list_add at the head"}
+              - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1593, note: "FIFO: list_add (SCX_ENQ_HEAD / SCX_ENQ_PREEMPT)"}
+              - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1603, note: "FIFO: list_add_tail"}
             when: "dsq_id != SCX_DSQ_LOCAL && (dsq_id & SCX_DSQ_LOCAL_ON) != SCX_DSQ_LOCAL_ON && dsq_id != SCX_DSQ_GLOBAL"
             requires:
               predicates:
@@ -547,6 +698,51 @@ invariants:
                   - {function: flush_dispatch_buf, file: kernel/sched/ext.c, line: 2757, call: "finish_dispatch(sch, rq, ent->task, ent->qseq, ent->dsq_id, ent->enq_flags)", held: [{lock: rq, instance: rq}]}
                   - {function: finish_dispatch, file: kernel/sched/ext.c, line: 2746, call: "dispatch_enqueue(sch, rq, dsq, p, enq_flags | SCX_ENQ_CLEAR_OPSS)", held: [{lock: rq, instance: rq}], note: "dsq = find_dsq_for_dispatch(...) at 2741, guard 1758 inside"}
                   - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1603, held: [{lock: rq, instance: rq}, {lock: dsq, instance: dsq}], note: "dsq->lock taken at 1529"}
+          - id: user_dsq_exists_seq
+            access: {struct: scx_dispatch_q, fields: [seq], op: write, instance: dsq}
+            sites:
+              - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1610, note: "WRITE_ONCE(dsq->seq, dsq->seq + 1)"}
+            when: "dsq_id != SCX_DSQ_LOCAL && (dsq_id & SCX_DSQ_LOCAL_ON) != SCX_DSQ_LOCAL_ON && dsq_id != SCX_DSQ_GLOBAL"
+            requires:
+              predicates:
+                - expr: "find_user_dsq(sch, dsq_id) != NULL"
+                  evaluated_at: {function: find_dsq_for_dispatch, file: kernel/sched/ext.c, line: 1758}
+                  checked_by: [find_dsq_for_dispatch]
+                  on_failure: fallback
+                  note: "guard 1758 -> scx_error('non-existent DSQ') 1759 + return find_global_dsq() 1760"
+            basis: checked
+            evidence:
+              - {kind: runtime_check, file: kernel/sched/ext.c, line: 1756, end_line: 1760, symbol: find_dsq_for_dispatch}
+            paths:
+              - root: scx_bpf_dsq_move_to_local___v2
+                steps:
+                  - {function: scx_bpf_dsq_move_to_local___v2, file: kernel/sched/ext.c, line: 8530, call: "flush_dispatch_buf(sch, dspc->rq)", held: [{lock: rq, instance: dspc->rq}]}
+                  - {function: flush_dispatch_buf, file: kernel/sched/ext.c, line: 2757, call: "finish_dispatch(sch, rq, ent->task, ent->qseq, ent->dsq_id, ent->enq_flags)", held: [{lock: rq, instance: rq}]}
+                  - {function: finish_dispatch, file: kernel/sched/ext.c, line: 2746, call: "dispatch_enqueue(sch, rq, dsq, p, enq_flags | SCX_ENQ_CLEAR_OPSS)", held: [{lock: rq, instance: rq}], note: "dsq = find_dsq_for_dispatch(...) at 2741, guard 1758 inside"}
+                  - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1610, held: [{lock: rq, instance: rq}, {lock: dsq, instance: dsq}], note: "dsq->lock taken at 1529"}
+          - id: user_dsq_exists_nr
+            access: {struct: scx_dispatch_q, fields: [nr], op: write, instance: dsq}
+            sites:
+              - {function: dsq_inc_nr, file: kernel/sched/ext.c, line: 1370, note: "WRITE_ONCE(dsq->nr, dsq->nr + 1); caller dispatch_enqueue 1613"}
+            when: "dsq_id != SCX_DSQ_LOCAL && (dsq_id & SCX_DSQ_LOCAL_ON) != SCX_DSQ_LOCAL_ON && dsq_id != SCX_DSQ_GLOBAL"
+            requires:
+              predicates:
+                - expr: "find_user_dsq(sch, dsq_id) != NULL"
+                  evaluated_at: {function: find_dsq_for_dispatch, file: kernel/sched/ext.c, line: 1758}
+                  checked_by: [find_dsq_for_dispatch]
+                  on_failure: fallback
+                  note: "guard 1758 -> scx_error('non-existent DSQ') 1759 + return find_global_dsq() 1760"
+            basis: checked
+            evidence:
+              - {kind: runtime_check, file: kernel/sched/ext.c, line: 1756, end_line: 1760, symbol: find_dsq_for_dispatch}
+            paths:
+              - root: scx_bpf_dsq_move_to_local___v2
+                steps:
+                  - {function: scx_bpf_dsq_move_to_local___v2, file: kernel/sched/ext.c, line: 8530, call: "flush_dispatch_buf(sch, dspc->rq)", held: [{lock: rq, instance: dspc->rq}]}
+                  - {function: flush_dispatch_buf, file: kernel/sched/ext.c, line: 2757, call: "finish_dispatch(sch, rq, ent->task, ent->qseq, ent->dsq_id, ent->enq_flags)", held: [{lock: rq, instance: rq}]}
+                  - {function: finish_dispatch, file: kernel/sched/ext.c, line: 2746, call: "dispatch_enqueue(sch, rq, dsq, p, enq_flags | SCX_ENQ_CLEAR_OPSS)", held: [{lock: rq, instance: rq}], note: "dsq = find_dsq_for_dispatch(...) at 2741, guard 1758 inside"}
+                  - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1613, call: "dsq_inc_nr(dsq, p, enq_flags)", held: [{lock: rq, instance: rq}, {lock: dsq, instance: dsq}], note: "dsq->lock taken at 1529"}
+                  - {function: dsq_inc_nr, file: kernel/sched/ext.c, line: 1370, held: [{lock: dsq, instance: dsq}]}
           - id: move_to_local_src_priq
             access: {struct: scx_dispatch_q, fields: [priq], op: write, instance: dsq}
             sites:
@@ -901,7 +1097,7 @@ invariants:
               on_failure: return
         obligations:
           - id: internal_bits
-            access: {struct: scx_dsp_ctx, fields: [buf, cursor], op: write, instance: "this_cpu_ptr(sch->pcpu)->dsp_ctx"}
+            access: {struct: scx_dsp_ctx, fields: [buf, cursor], op: write, instance: dspc}
             sites:
               - {function: scx_dsq_insert_commit, file: kernel/sched/ext.c, line: 8143, end_line: 8148, note: "dispatch buffer entry with dsq_id and enq_flags"}
             requires:
@@ -922,10 +1118,10 @@ invariants:
                   - {function: scx_bpf_dsq_insert, file: kernel/sched/ext.c, line: 8224, call: "scx_bpf_dsq_insert___v2(p, dsq_id, slice, enq_flags, aux)", held: []}
                   - {function: scx_bpf_dsq_insert___v2, file: kernel/sched/ext.c, line: 8212, call: "scx_dsq_insert_commit(sch, p, dsq_id, enq_flags)", held: [], note: "after the preamble at 8204"}
                   - {function: scx_dsq_insert_commit, file: kernel/sched/ext.c, line: 8143, held: []}
-          - id: internal_bits_ddsp
-            access: {struct: task_struct, fields: [scx.ddsp_dsq_id, scx.ddsp_enq_flags], op: write, instance: p}
+          - id: internal_bits_ddsp_dsq_id
+            access: {struct: task_struct, fields: [scx.ddsp_dsq_id], op: write, instance: p}
             sites:
-              - {function: mark_direct_dispatch, file: kernel/sched/ext.c, line: 1793, end_line: 1794, note: "p->scx.ddsp_dsq_id / ddsp_enq_flags, called from scx_dsq_insert_commit 8134 when direct_dispatch_task is set"}
+              - {function: mark_direct_dispatch, file: kernel/sched/ext.c, line: 1793, note: "p->scx.ddsp_dsq_id = dsq_id; called from scx_dsq_insert_commit 8134 when direct_dispatch_task is set"}
             requires:
               predicates:
                 - expr: "!(*enq_flags & __SCX_ENQ_INTERNAL_MASK)"
@@ -944,6 +1140,28 @@ invariants:
                   - {function: scx_bpf_dsq_insert___v2, file: kernel/sched/ext.c, line: 8212, call: "scx_dsq_insert_commit(sch, p, dsq_id, enq_flags)", held: [], note: "after the preamble at 8204"}
                   - {function: scx_dsq_insert_commit, file: kernel/sched/ext.c, line: 8134, call: "mark_direct_dispatch(sch, ddsp_task, p, dsq_id, enq_flags)", held: [], note: "only from ops.select_cpu / ops.enqueue (direct_dispatch_task set)"}
                   - {function: mark_direct_dispatch, file: kernel/sched/ext.c, line: 1793, held: []}
+          - id: internal_bits_ddsp_enq_flags
+            access: {struct: task_struct, fields: [scx.ddsp_enq_flags], op: write, instance: p}
+            sites:
+              - {function: mark_direct_dispatch, file: kernel/sched/ext.c, line: 1794, note: "p->scx.ddsp_enq_flags = enq_flags; called from scx_dsq_insert_commit 8134 when direct_dispatch_task is set"}
+            requires:
+              predicates:
+                - expr: "!(*enq_flags & __SCX_ENQ_INTERNAL_MASK)"
+                  evaluated_at: {function: scx_dsq_insert_preamble, file: kernel/sched/ext.c, line: 8109}
+                  checked_by: [scx_dsq_insert_preamble]
+                  on_failure: return
+                  note: "guard 8109 -> scx_error('invalid enq_flags') 8110 + return false 8111 -> kfunc returns at 8205 / 8231 -> scx_dsq_insert_commit 8212 / 8240 -> mark_direct_dispatch 8134 not reached"
+            basis: checked
+            evidence:
+              - {kind: runtime_check, file: kernel/sched/ext.c, line: 8109, end_line: 8111, symbol: scx_dsq_insert_preamble}
+              - {kind: runtime_check, file: kernel/sched/ext.c, line: 8204, end_line: 8205, symbol: scx_bpf_dsq_insert___v2}
+              - {kind: runtime_check, file: kernel/sched/ext.c, line: 8230, end_line: 8231, symbol: scx_dsq_insert_vtime}
+            paths:
+              - root: scx_bpf_dsq_insert___v2
+                steps:
+                  - {function: scx_bpf_dsq_insert___v2, file: kernel/sched/ext.c, line: 8212, call: "scx_dsq_insert_commit(sch, p, dsq_id, enq_flags)", held: [], note: "after the preamble at 8204"}
+                  - {function: scx_dsq_insert_commit, file: kernel/sched/ext.c, line: 8134, call: "mark_direct_dispatch(sch, ddsp_task, p, dsq_id, enq_flags)", held: [], note: "only from ops.select_cpu / ops.enqueue (direct_dispatch_task set)"}
+                  - {function: mark_direct_dispatch, file: kernel/sched/ext.c, line: 1794, held: []}
           - id: internal_bits_slice
             access: {struct: task_struct, fields: [scx.slice], op: write, instance: p}
             sites:
@@ -991,7 +1209,7 @@ invariants:
               - {kind: runtime_check, file: kernel/sched/ext.c, line: 8120, end_line: 8121, symbol: scx_dsq_insert_preamble}
               - {kind: runtime_check, file: kernel/sched/ext.c, line: 8230, end_line: 8231, symbol: scx_dsq_insert_vtime}
           - id: immed_local_only
-            access: {struct: scx_dsp_ctx, fields: [buf, cursor], op: write, instance: "this_cpu_ptr(sch->pcpu)->dsp_ctx"}
+            access: {struct: scx_dsp_ctx, fields: [buf, cursor], op: write, instance: dspc}
             sites:
               - {function: scx_dsq_insert_commit, file: kernel/sched/ext.c, line: 8143, end_line: 8148}
             when: "enq_flags & SCX_ENQ_IMMED"
@@ -1007,10 +1225,26 @@ invariants:
               - {kind: runtime_check, file: kernel/sched/ext.c, line: 8084, end_line: 8091, symbol: scx_vet_enq_flags}
               - {kind: runtime_check, file: kernel/sched/ext.c, line: 8120, end_line: 8121, symbol: scx_dsq_insert_preamble}
               - {kind: runtime_check, file: kernel/sched/ext.c, line: 8364, end_line: 8365, symbol: scx_dsq_move, note: "same check for scx_bpf_dsq_move*"}
-          - id: immed_local_only_ddsp
-            access: {struct: task_struct, fields: [scx.ddsp_dsq_id, scx.ddsp_enq_flags], op: write, instance: p}
+          - id: immed_local_only_ddsp_dsq_id
+            access: {struct: task_struct, fields: [scx.ddsp_dsq_id], op: write, instance: p}
             sites:
-              - {function: mark_direct_dispatch, file: kernel/sched/ext.c, line: 1793, end_line: 1794}
+              - {function: mark_direct_dispatch, file: kernel/sched/ext.c, line: 1793, note: "p->scx.ddsp_dsq_id = dsq_id; called from scx_dsq_insert_commit 8134 when direct_dispatch_task is set"}
+            when: "enq_flags & SCX_ENQ_IMMED"
+            requires:
+              predicates:
+                - expr: "dsq_id == SCX_DSQ_LOCAL || (dsq_id & SCX_DSQ_LOCAL_ON) == SCX_DSQ_LOCAL_ON"
+                  evaluated_at: {function: scx_vet_enq_flags, file: kernel/sched/ext.c, line: 8088}
+                  checked_by: [scx_dsq_insert_preamble, scx_vet_enq_flags]
+                  on_failure: return
+                  note: "guard 8087-8088 -> return false 8090 -> preamble returns false 8121 -> kfunc returns at 8205 / 8231 -> mark_direct_dispatch (via scx_dsq_insert_commit 8134) not reached"
+            basis: checked
+            evidence:
+              - {kind: runtime_check, file: kernel/sched/ext.c, line: 8084, end_line: 8091, symbol: scx_vet_enq_flags}
+              - {kind: runtime_check, file: kernel/sched/ext.c, line: 8120, end_line: 8121, symbol: scx_dsq_insert_preamble}
+          - id: immed_local_only_ddsp_enq_flags
+            access: {struct: task_struct, fields: [scx.ddsp_enq_flags], op: write, instance: p}
+            sites:
+              - {function: mark_direct_dispatch, file: kernel/sched/ext.c, line: 1794, note: "p->scx.ddsp_enq_flags = enq_flags; called from scx_dsq_insert_commit 8134 when direct_dispatch_task is set"}
             when: "enq_flags & SCX_ENQ_IMMED"
             requires:
               predicates:
@@ -1062,10 +1296,10 @@ invariants:
             - expr: "cpumask_test_cpu(prev_cpu, p->cpus_ptr)"
               on_failure: continue
         obligations:
-          - id: prev_in_task_mask
-            access: {struct: scx_idle_cpus, fields: [cpu, smt], op: atomic, instance: "idle_cpumask(node)"}
+          - id: prev_in_task_mask_cpu
+            access: {struct: scx_idle_cpus, fields: [cpu], op: atomic, instance: idle_cpus}
             sites:
-              - {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 959, end_line: 960}
+              - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 109, note: "cpumask_test_and_clear_cpu(cpu, idle_cpus) with cpu = prev_cpu"}
             when: "allowed != NULL && (p->nr_cpus_allowed == 1 || is_bpf_migration_disabled(p))"
             requires:
               predicates:
@@ -1075,6 +1309,50 @@ invariants:
             basis: hypothesis
             evidence:
               - {kind: kernel_comment, file: kernel/sched/ext_idle.c, line: 953, end_line: 957, symbol: select_cpu_from_kfunc, note: "'simply check whether the previously used CPU is idle and within the allowed cpumask'"}
+            paths:
+              - root: __scx_bpf_select_cpu_and
+                steps:
+                  - {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 960, call: "scx_idle_test_and_clear_cpu(prev_cpu)", held: [{lock: pi_lock, instance: p}], note: "after cpumask_test_cpu(prev_cpu, allowed) at 959"}
+                  - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 109, held: [{lock: pi_lock, instance: p}]}
+            note: "The first part of when is in select_cpu_from_kfunc's scope (path step 960), the rest at the site."
+          - id: prev_in_task_mask_smt_siblings
+            access: {struct: scx_idle_cpus, fields: [smt], op: write, instance: idle_smts}
+            sites:
+              - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 103, note: "cpumask_andnot(idle_smts, idle_smts, smt): plain bitmap store"}
+            when: "allowed != NULL && (p->nr_cpus_allowed == 1 || is_bpf_migration_disabled(p)) && IS_ENABLED(CONFIG_SCHED_SMT) && sched_smt_active() && cpumask_intersects(smt, idle_smts)"
+            requires:
+              predicates:
+                - expr: "cpumask_test_cpu(prev_cpu, p->cpus_ptr)"
+                  evaluated_at: {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 959}
+                  note: "hypothesis: the source tests only `allowed` here"
+            basis: hypothesis
+            evidence:
+              - {kind: kernel_comment, file: kernel/sched/ext_idle.c, line: 953, end_line: 957, symbol: select_cpu_from_kfunc, note: "'simply check whether the previously used CPU is idle and within the allowed cpumask'"}
+            paths:
+              - root: __scx_bpf_select_cpu_and
+                steps:
+                  - {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 960, call: "scx_idle_test_and_clear_cpu(prev_cpu)", held: [{lock: pi_lock, instance: p}], note: "after cpumask_test_cpu(prev_cpu, allowed) at 959"}
+                  - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 103, held: [{lock: pi_lock, instance: p}]}
+            note: "The first part of when is in select_cpu_from_kfunc's scope (path step 960), the rest at the site."
+          - id: prev_in_task_mask_smt_cpu
+            access: {struct: scx_idle_cpus, fields: [smt], op: write, instance: idle_smts}
+            sites:
+              - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 105, note: "__cpumask_clear_cpu(cpu, idle_smts): non-atomic __clear_bit"}
+            when: "allowed != NULL && (p->nr_cpus_allowed == 1 || is_bpf_migration_disabled(p)) && IS_ENABLED(CONFIG_SCHED_SMT) && sched_smt_active() && !cpumask_intersects(smt, idle_smts) && cpumask_test_cpu(cpu, idle_smts)"
+            requires:
+              predicates:
+                - expr: "cpumask_test_cpu(prev_cpu, p->cpus_ptr)"
+                  evaluated_at: {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 959}
+                  note: "hypothesis: the source tests only `allowed` here"
+            basis: hypothesis
+            evidence:
+              - {kind: kernel_comment, file: kernel/sched/ext_idle.c, line: 953, end_line: 957, symbol: select_cpu_from_kfunc, note: "'simply check whether the previously used CPU is idle and within the allowed cpumask'"}
+            paths:
+              - root: __scx_bpf_select_cpu_and
+                steps:
+                  - {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 960, call: "scx_idle_test_and_clear_cpu(prev_cpu)", held: [{lock: pi_lock, instance: p}], note: "after cpumask_test_cpu(prev_cpu, allowed) at 959"}
+                  - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 105, held: [{lock: pi_lock, instance: p}]}
+            note: "The first part of when is in select_cpu_from_kfunc's scope (path step 960), the rest at the site."
         applies_to: [__scx_bpf_select_cpu_and, scx_bpf_select_cpu_and]
         enforcement:
           expected: none
