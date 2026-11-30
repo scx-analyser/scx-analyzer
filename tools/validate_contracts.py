@@ -8,8 +8,8 @@ Besides JSON-Schema validation, catalog files get checks a schema cannot express
 - family ids and rule ids unique (within a file and across catalog/invariants/*.yaml),
   rule id prefix == enclosing family id, rule category == family category;
 - end_line >= line everywhere; applies_to ["*"] not mixed with names;
-- enforcement.expected consistent with enforcement.mechanisms (lockdep never counts
-  as runtime; expected none needs mechanism none and excludes unknown);
+- enforcement.expected consistent with enforcement.mechanisms (lockdep and warn never
+  count as runtime; expected none needs mechanism none and excludes unknown);
 - kernel_version: real catalogs == KERNEL_VERSION (once pinned), catalog fixtures ==
   the call-graph fixture's; kernel_commit == the known commit of kernel_version;
 - rule roles: protection rules have obligations, entry_state rules have
@@ -47,10 +47,11 @@ KNOWN_KERNEL_COMMITS = {
     "v7.1": "8cd9520d35a6c38db6567e97dd93b1f11f185dc6",
 }
 
-# enforcement.expected is about checks active on production kernels; lockdep
-# (CONFIG_LOCKDEP only) is allowed in any rule but never counts.
+# enforcement.expected is about checks that stop a violation on production kernels.
+# lockdep (CONFIG_LOCKDEP only) and warn (detects but lets the access proceed) are
+# allowed in any rule but never count. A WARN that stops the access is guard + warn.
 STATIC_MECHS = {"kfunc_set", "verifier"}
-RUNTIME_MECHS = {"lock", "scx_error", "warn", "guard", "atomic", "kf_mask"}
+RUNTIME_MECHS = {"lock", "scx_error", "guard", "atomic", "kf_mask"}
 
 # obligation basis -> evidence kinds that can support it
 BASIS_EVIDENCE = {
@@ -86,7 +87,7 @@ def enforcement_errors(enf: dict) -> list[str]:
     errs = []
     if want and (has_s, has_r) != want:
         errs.append(f"expected {exp!r} does not match mechanisms {sorted(mechs)} "
-                    f"(static: {sorted(STATIC_MECHS)}; runtime: {sorted(RUNTIME_MECHS)}; lockdep counts as neither)")
+                    f"(static: {sorted(STATIC_MECHS)}; runtime: {sorted(RUNTIME_MECHS)}; lockdep and warn count as neither)")
     if "none" in mechs and exp != "none":
         errs.append(f"mechanism 'none' used with expected {exp!r}")
     if exp == "none":

@@ -99,6 +99,16 @@ class CatalogValidatorTests(unittest.TestCase):
         rule0(doc)["enforcement"] = {"expected": "runtime", "mechanisms": ["lockdep"]}
         self.assert_fails(doc, "does not match mechanisms")
 
+    def test_expected_none_with_none_and_warn_accepted(self):
+        doc = catalog()
+        rule0(doc)["enforcement"] = {"expected": "none", "mechanisms": ["none", "warn"]}
+        self.assert_ok(doc)
+
+    def test_warn_alone_is_not_runtime(self):
+        doc = catalog()
+        rule0(doc)["enforcement"] = {"expected": "runtime", "mechanisms": ["warn"]}
+        self.assert_fails(doc, "does not match mechanisms")
+
     def test_none_mechanism_with_other_expected_rejected(self):
         doc = catalog()
         rule0(doc)["enforcement"] = {"expected": "unknown", "mechanisms": ["none"]}

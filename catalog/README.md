@@ -106,21 +106,23 @@ fixture by the checker tests, so it carries the call-graph fixture's value
 
 ### Enforcement semantics
 
-`enforcement.expected` describes checks that are active on a **production** kernel:
+`enforcement.expected` describes checks that are active on a **production** kernel and stop
+the violation:
 
 | Mechanism | Kind | Counts toward `expected` |
 |---|---|---|
 | `kfunc_set`, `verifier` | load / verify time | `static` |
-| `lock`, `scx_error`, `warn`, `guard`, `atomic`, `kf_mask` (absent in v7.1) | every kernel at run time | `runtime` |
+| `lock`, `scx_error`, `guard`, `atomic`, `kf_mask` (absent in v7.1) | every kernel at run time | `runtime` |
+| `warn` | `WARN_ON*()`: detects the violation but lets the access proceed | nothing: a WARN that stops the access is listed as `guard` + `warn` |
 | `lockdep` | `lockdep_assert_*()`, only with `CONFIG_LOCKDEP` (debug kernels) | nothing: it is listed for completeness but never makes a rule `runtime` |
 | `none` | not enforced | only with, and required by, `expected: none` |
 | `unknown` | not determined | anything except `expected: none` |
 
 So `static` needs a static mechanism and no production run-time one, `runtime` the reverse,
-`static+runtime` both, and `none` neither (`[none]`, optionally plus `lockdep`; never with
+`static+runtime` both, and `none` neither (`[none]`, optionally plus `lockdep` and/or `warn`; never with
 `unknown`, since "not enforced" and "not determined" are different conclusions). A rule whose
-only run-time check is a lockdep assertion is therefore `static`, or `none` if nothing else
-checks it.
+only run-time check is a lockdep assertion or a WARN is therefore `static`, or `none` if nothing
+else checks it.
 
 `tools/validate_contracts.py` additionally checks: rule id starts with the family id; rule
 category = family category; `end_line >= line` everywhere; family and rule ids unique within
