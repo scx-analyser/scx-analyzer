@@ -412,7 +412,6 @@ invariants:
         role: protection
         objects:
           - {struct: task_struct, fields: [thread_info.cpu, wake_cpu]}
-          - {struct: scx_dispatch_q, fields: [list, nr]}
         access: write
         requires:
           predicates:
@@ -541,7 +540,7 @@ invariants:
           - {file: kernel/sched/ext.c, line: 2458, end_line: 2510, symbol: move_task_between_dsqs}
           - {file: kernel/sched/ext.c, line: 2581, end_line: 2660, symbol: dispatch_to_local_dsq}
           - {file: kernel/sched/ext.c, line: 3965, end_line: 3992, symbol: process_ddsp_deferred_locals, note: "direct dispatches to a remote local DSQ (deferred at 1834-1860) also go through dispatch_to_local_dsq (3990)"}
-        notes: "scx_bpf_dsq_insert* are not in applies_to: their move happens later in the core (finish_dispatch / process_ddsp_deferred_locals), outside the kfunc's own call path. The check sits in the shared helpers, so it covers those core paths too."
+        notes: "scx_bpf_dsq_insert* are not in applies_to: their move happens later in the core (finish_dispatch / process_ddsp_deferred_locals), outside the kfunc's own call path. The check sits in the shared helpers, so it covers those core paths too. The insert into dst_rq's local DSQ after activate_task (2305) is not bound here: its scx_dispatch_q stores are covered by I3.dsq_id.dispatch_target (target resolution) and I1 (locking)."
 
       - id: I3.dsq_id.dispatch_target
         title: "A BPF-supplied DSQ id is resolved and checked (LOCAL_ON cpu range/possible-checked, user DSQ existence) before a task is enqueued on the resulting DSQ"
@@ -576,11 +575,11 @@ invariants:
             sites:
               - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1593, note: "list_add (SCX_ENQ_HEAD / SCX_ENQ_PREEMPT)"}
               - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1603, note: "list_add_tail"}
-            when: "(dsq_id & SCX_DSQ_LOCAL_ON) == SCX_DSQ_LOCAL_ON"
             requires:
               predicates:
-                - expr: "ops_cpu_valid(sch, cpu, \"in SCX_DSQ_LOCAL_ON dispatch verdict\")"
+                - expr: "(dsq_id & SCX_DSQ_LOCAL_ON) != SCX_DSQ_LOCAL_ON || ops_cpu_valid(sch, cpu, \"in SCX_DSQ_LOCAL_ON dispatch verdict\")"
                   captures:
+                    - {var: dsq_id, expr: "dsq_id", function: find_dsq_for_dispatch, file: kernel/sched/ext.c, line: 1744, note: "the BPF-supplied id being resolved"}
                     - {var: cpu, expr: "dsq_id & SCX_DSQ_LOCAL_CPU_MASK", function: find_dsq_for_dispatch, file: kernel/sched/ext.c, line: 1745}
                   evaluated_at: {function: find_dsq_for_dispatch, file: kernel/sched/ext.c, line: 1747}
                   checked_by: [find_dsq_for_dispatch, ops_cpu_valid]
@@ -602,11 +601,11 @@ invariants:
             access: {struct: scx_dispatch_q, fields: [seq], op: write, instance: dsq}
             sites:
               - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1610, note: "WRITE_ONCE(dsq->seq, dsq->seq + 1)"}
-            when: "(dsq_id & SCX_DSQ_LOCAL_ON) == SCX_DSQ_LOCAL_ON"
             requires:
               predicates:
-                - expr: "ops_cpu_valid(sch, cpu, \"in SCX_DSQ_LOCAL_ON dispatch verdict\")"
+                - expr: "(dsq_id & SCX_DSQ_LOCAL_ON) != SCX_DSQ_LOCAL_ON || ops_cpu_valid(sch, cpu, \"in SCX_DSQ_LOCAL_ON dispatch verdict\")"
                   captures:
+                    - {var: dsq_id, expr: "dsq_id", function: find_dsq_for_dispatch, file: kernel/sched/ext.c, line: 1744, note: "the BPF-supplied id being resolved"}
                     - {var: cpu, expr: "dsq_id & SCX_DSQ_LOCAL_CPU_MASK", function: find_dsq_for_dispatch, file: kernel/sched/ext.c, line: 1745}
                   evaluated_at: {function: find_dsq_for_dispatch, file: kernel/sched/ext.c, line: 1747}
                   checked_by: [find_dsq_for_dispatch, ops_cpu_valid]
@@ -628,11 +627,11 @@ invariants:
             access: {struct: scx_dispatch_q, fields: [nr], op: write, instance: dsq}
             sites:
               - {function: dsq_inc_nr, file: kernel/sched/ext.c, line: 1370, note: "WRITE_ONCE(dsq->nr, dsq->nr + 1); caller dispatch_enqueue 1613"}
-            when: "(dsq_id & SCX_DSQ_LOCAL_ON) == SCX_DSQ_LOCAL_ON"
             requires:
               predicates:
-                - expr: "ops_cpu_valid(sch, cpu, \"in SCX_DSQ_LOCAL_ON dispatch verdict\")"
+                - expr: "(dsq_id & SCX_DSQ_LOCAL_ON) != SCX_DSQ_LOCAL_ON || ops_cpu_valid(sch, cpu, \"in SCX_DSQ_LOCAL_ON dispatch verdict\")"
                   captures:
+                    - {var: dsq_id, expr: "dsq_id", function: find_dsq_for_dispatch, file: kernel/sched/ext.c, line: 1744, note: "the BPF-supplied id being resolved"}
                     - {var: cpu, expr: "dsq_id & SCX_DSQ_LOCAL_CPU_MASK", function: find_dsq_for_dispatch, file: kernel/sched/ext.c, line: 1745}
                   evaluated_at: {function: find_dsq_for_dispatch, file: kernel/sched/ext.c, line: 1747}
                   checked_by: [find_dsq_for_dispatch, ops_cpu_valid]
@@ -655,10 +654,12 @@ invariants:
             access: {struct: scx_dispatch_q, fields: [priq], op: write, instance: dsq}
             sites:
               - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1568, note: "rb_add(&p->scx.dsq_priq, &dsq->priq, ...)"}
-            when: "dsq_id != SCX_DSQ_LOCAL && (dsq_id & SCX_DSQ_LOCAL_ON) != SCX_DSQ_LOCAL_ON && dsq_id != SCX_DSQ_GLOBAL && (enq_flags & SCX_ENQ_DSQ_PRIQ)"
+            when: "enq_flags & SCX_ENQ_DSQ_PRIQ"
             requires:
               predicates:
-                - expr: "find_user_dsq(sch, dsq_id) != NULL"
+                - expr: "dsq_id == SCX_DSQ_LOCAL || (dsq_id & SCX_DSQ_LOCAL_ON) == SCX_DSQ_LOCAL_ON || dsq_id == SCX_DSQ_GLOBAL || find_user_dsq(sch, dsq_id) != NULL"
+                  captures:
+                    - {var: dsq_id, expr: "dsq_id", function: find_dsq_for_dispatch, file: kernel/sched/ext.c, line: 1741, note: "the BPF-supplied id being resolved; LOCAL returns at 1742, LOCAL_ON at 1748/1750, GLOBAL resolves at 1754"}
                   evaluated_at: {function: find_dsq_for_dispatch, file: kernel/sched/ext.c, line: 1758}
                   checked_by: [find_dsq_for_dispatch]
                   on_failure: fallback
@@ -680,10 +681,11 @@ invariants:
               - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1582, note: "PRIQ: list_add at the head"}
               - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1593, note: "FIFO: list_add (SCX_ENQ_HEAD / SCX_ENQ_PREEMPT)"}
               - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1603, note: "FIFO: list_add_tail"}
-            when: "dsq_id != SCX_DSQ_LOCAL && (dsq_id & SCX_DSQ_LOCAL_ON) != SCX_DSQ_LOCAL_ON && dsq_id != SCX_DSQ_GLOBAL"
             requires:
               predicates:
-                - expr: "find_user_dsq(sch, dsq_id) != NULL"
+                - expr: "dsq_id == SCX_DSQ_LOCAL || (dsq_id & SCX_DSQ_LOCAL_ON) == SCX_DSQ_LOCAL_ON || dsq_id == SCX_DSQ_GLOBAL || find_user_dsq(sch, dsq_id) != NULL"
+                  captures:
+                    - {var: dsq_id, expr: "dsq_id", function: find_dsq_for_dispatch, file: kernel/sched/ext.c, line: 1741, note: "the BPF-supplied id being resolved; LOCAL returns at 1742, LOCAL_ON at 1748/1750, GLOBAL resolves at 1754"}
                   evaluated_at: {function: find_dsq_for_dispatch, file: kernel/sched/ext.c, line: 1758}
                   checked_by: [find_dsq_for_dispatch]
                   on_failure: fallback
@@ -702,10 +704,11 @@ invariants:
             access: {struct: scx_dispatch_q, fields: [seq], op: write, instance: dsq}
             sites:
               - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1610, note: "WRITE_ONCE(dsq->seq, dsq->seq + 1)"}
-            when: "dsq_id != SCX_DSQ_LOCAL && (dsq_id & SCX_DSQ_LOCAL_ON) != SCX_DSQ_LOCAL_ON && dsq_id != SCX_DSQ_GLOBAL"
             requires:
               predicates:
-                - expr: "find_user_dsq(sch, dsq_id) != NULL"
+                - expr: "dsq_id == SCX_DSQ_LOCAL || (dsq_id & SCX_DSQ_LOCAL_ON) == SCX_DSQ_LOCAL_ON || dsq_id == SCX_DSQ_GLOBAL || find_user_dsq(sch, dsq_id) != NULL"
+                  captures:
+                    - {var: dsq_id, expr: "dsq_id", function: find_dsq_for_dispatch, file: kernel/sched/ext.c, line: 1741, note: "the BPF-supplied id being resolved; LOCAL returns at 1742, LOCAL_ON at 1748/1750, GLOBAL resolves at 1754"}
                   evaluated_at: {function: find_dsq_for_dispatch, file: kernel/sched/ext.c, line: 1758}
                   checked_by: [find_dsq_for_dispatch]
                   on_failure: fallback
@@ -724,10 +727,11 @@ invariants:
             access: {struct: scx_dispatch_q, fields: [nr], op: write, instance: dsq}
             sites:
               - {function: dsq_inc_nr, file: kernel/sched/ext.c, line: 1370, note: "WRITE_ONCE(dsq->nr, dsq->nr + 1); caller dispatch_enqueue 1613"}
-            when: "dsq_id != SCX_DSQ_LOCAL && (dsq_id & SCX_DSQ_LOCAL_ON) != SCX_DSQ_LOCAL_ON && dsq_id != SCX_DSQ_GLOBAL"
             requires:
               predicates:
-                - expr: "find_user_dsq(sch, dsq_id) != NULL"
+                - expr: "dsq_id == SCX_DSQ_LOCAL || (dsq_id & SCX_DSQ_LOCAL_ON) == SCX_DSQ_LOCAL_ON || dsq_id == SCX_DSQ_GLOBAL || find_user_dsq(sch, dsq_id) != NULL"
+                  captures:
+                    - {var: dsq_id, expr: "dsq_id", function: find_dsq_for_dispatch, file: kernel/sched/ext.c, line: 1741, note: "the BPF-supplied id being resolved; LOCAL returns at 1742, LOCAL_ON at 1748/1750, GLOBAL resolves at 1754"}
                   evaluated_at: {function: find_dsq_for_dispatch, file: kernel/sched/ext.c, line: 1758}
                   checked_by: [find_dsq_for_dispatch]
                   on_failure: fallback
@@ -1300,10 +1304,9 @@ invariants:
             access: {struct: scx_idle_cpus, fields: [cpu], op: atomic, instance: idle_cpus}
             sites:
               - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 109, note: "cpumask_test_and_clear_cpu(cpu, idle_cpus) with cpu = prev_cpu"}
-            when: "allowed != NULL && (p->nr_cpus_allowed == 1 || is_bpf_migration_disabled(p))"
             requires:
               predicates:
-                - expr: "cpumask_test_cpu(prev_cpu, p->cpus_ptr)"
+                - expr: "!(allowed && (p->nr_cpus_allowed == 1 || is_bpf_migration_disabled(p))) || cpumask_test_cpu(prev_cpu, p->cpus_ptr)"
                   evaluated_at: {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 959}
                   note: "hypothesis: the source tests only `allowed` here"
             basis: hypothesis
@@ -1314,15 +1317,14 @@ invariants:
                 steps:
                   - {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 960, call: "scx_idle_test_and_clear_cpu(prev_cpu)", held: [{lock: pi_lock, instance: p}], note: "after cpumask_test_cpu(prev_cpu, allowed) at 959"}
                   - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 109, held: [{lock: pi_lock, instance: p}]}
-            note: "The first part of when is in select_cpu_from_kfunc's scope (path step 960), the rest at the site."
           - id: prev_in_task_mask_smt_siblings
             access: {struct: scx_idle_cpus, fields: [smt], op: write, instance: idle_smts}
             sites:
               - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 103, note: "cpumask_andnot(idle_smts, idle_smts, smt): plain bitmap store"}
-            when: "allowed != NULL && (p->nr_cpus_allowed == 1 || is_bpf_migration_disabled(p)) && IS_ENABLED(CONFIG_SCHED_SMT) && sched_smt_active() && cpumask_intersects(smt, idle_smts)"
+            when: "IS_ENABLED(CONFIG_SCHED_SMT) && sched_smt_active() && cpumask_intersects(smt, idle_smts)"
             requires:
               predicates:
-                - expr: "cpumask_test_cpu(prev_cpu, p->cpus_ptr)"
+                - expr: "!(allowed && (p->nr_cpus_allowed == 1 || is_bpf_migration_disabled(p))) || cpumask_test_cpu(prev_cpu, p->cpus_ptr)"
                   evaluated_at: {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 959}
                   note: "hypothesis: the source tests only `allowed` here"
             basis: hypothesis
@@ -1333,15 +1335,14 @@ invariants:
                 steps:
                   - {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 960, call: "scx_idle_test_and_clear_cpu(prev_cpu)", held: [{lock: pi_lock, instance: p}], note: "after cpumask_test_cpu(prev_cpu, allowed) at 959"}
                   - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 103, held: [{lock: pi_lock, instance: p}]}
-            note: "The first part of when is in select_cpu_from_kfunc's scope (path step 960), the rest at the site."
           - id: prev_in_task_mask_smt_cpu
             access: {struct: scx_idle_cpus, fields: [smt], op: write, instance: idle_smts}
             sites:
               - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 105, note: "__cpumask_clear_cpu(cpu, idle_smts): non-atomic __clear_bit"}
-            when: "allowed != NULL && (p->nr_cpus_allowed == 1 || is_bpf_migration_disabled(p)) && IS_ENABLED(CONFIG_SCHED_SMT) && sched_smt_active() && !cpumask_intersects(smt, idle_smts) && cpumask_test_cpu(cpu, idle_smts)"
+            when: "IS_ENABLED(CONFIG_SCHED_SMT) && sched_smt_active() && !cpumask_intersects(smt, idle_smts) && cpumask_test_cpu(cpu, idle_smts)"
             requires:
               predicates:
-                - expr: "cpumask_test_cpu(prev_cpu, p->cpus_ptr)"
+                - expr: "!(allowed && (p->nr_cpus_allowed == 1 || is_bpf_migration_disabled(p))) || cpumask_test_cpu(prev_cpu, p->cpus_ptr)"
                   evaluated_at: {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 959}
                   note: "hypothesis: the source tests only `allowed` here"
             basis: hypothesis
@@ -1352,7 +1353,6 @@ invariants:
                 steps:
                   - {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 960, call: "scx_idle_test_and_clear_cpu(prev_cpu)", held: [{lock: pi_lock, instance: p}], note: "after cpumask_test_cpu(prev_cpu, allowed) at 959"}
                   - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 105, held: [{lock: pi_lock, instance: p}]}
-            note: "The first part of when is in select_cpu_from_kfunc's scope (path step 960), the rest at the site."
         applies_to: [__scx_bpf_select_cpu_and, scx_bpf_select_cpu_and]
         enforcement:
           expected: none

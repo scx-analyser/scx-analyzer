@@ -4,6 +4,7 @@ Run: python -m unittest discover -s tools/tests
 Set I3_YAML to check another copy of the catalog file.
 """
 import os
+import re
 import unittest
 from pathlib import Path
 
@@ -319,6 +320,60 @@ GRAPH_EXPR = {
     ("scx_dsq_insert_vtime", 8236, "task_struct.scx.slice"): "p",
     ("scx_dsq_insert_vtime", 8238, "task_struct.scx.dsq_vtime"): "p",
 }
+
+
+# Parameters and locals of each site function that has a `when` (v7.1).
+SCOPE = {
+    "scx_kick_cpu": {"sch", "cpu", "flags", "this_rq", "irq_flags"},
+    "scx_idle_test_and_clear_cpu": {"cpu", "node", "idle_cpus", "smt", "idle_smts"},
+    "__set_task_cpu": {"p", "cpu"},
+    "dispatch_enqueue": {"sch", "rq", "dsq", "p", "enq_flags", "is_local", "rbp"},
+    "dsq_inc_nr": {"dsq", "p", "enq_flags", "rq"},
+    "task_unlink_from_dsq": {"p", "dsq", "first_task"},
+    "scx_dsq_insert_commit": {"sch", "p", "dsq_id", "enq_flags", "dspc", "ddsp_task"},
+    "mark_direct_dispatch": {"sch", "ddsp_task", "p", "dsq_id", "enq_flags"},
+}
+# Kernel functions and macros a `when` may call.
+WHEN_CALLS = {"IS_ENABLED", "sched_smt_active", "cpumask_intersects", "cpumask_test_cpu"}
+
+
+class I3WhenScope(unittest.TestCase):
+    def test_when_names_are_in_site_scope(self):
+        for rid, r in rules().items():
+            for ob in r.get("obligations", []):
+                if "when" not in ob:
+                    continue
+                # Identifiers that are not members (after -> or .) and not macros.
+                names = {m.group(1) for m in re.finditer(r"(?<![>.\w])([A-Za-z_]\w*)", ob["when"])
+                         if not m.group(1).isupper()} - WHEN_CALLS
+                for s in ob["sites"]:
+                    with self.subTest(ob=f"{rid}/{ob['id']}", site=s["function"]):
+                        self.assertIn(s["function"], SCOPE)
+                        self.assertLessEqual(names, SCOPE[s["function"]])
+
+    def test_caller_conditions_are_predicates(self):
+        # dsq_id is only in scope where the id is resolved: the LOCAL_ON and
+        # user-id cases are part of the find_dsq_for_dispatch predicates.
+        rule = rules()["I3.dsq_id.dispatch_target"]
+        for line, cond in ((1747, "(dsq_id & SCX_DSQ_LOCAL_ON) != SCX_DSQ_LOCAL_ON ||"),
+                           (1758, "dsq_id == SCX_DSQ_LOCAL ||")):
+            obs = guarded_by(rule, line)
+            self.assertTrue(obs)
+            for ob in obs:
+                with self.subTest(ob=ob["id"]):
+                    pred = ob["requires"]["predicates"][0]
+                    self.assertTrue(pred["expr"].startswith(cond))
+                    self.assertEqual(pred["evaluated_at"]["function"], "find_dsq_for_dispatch")
+                    self.assertIn("dsq_id", {c["var"] for c in pred["captures"]})
+
+
+class I3ObjectsBound(unittest.TestCase):
+    def test_every_object_field_is_bound(self):
+        for rid, r in rules().items():
+            with self.subTest(rule=rid):
+                declared = {(o["struct"], f) for o in r["objects"] for f in o["fields"]}
+                bound = {(st, f) for st, f, _, _ in pairs(r)}
+                self.assertEqual(declared, bound)
 
 
 class I3Instances(unittest.TestCase):
