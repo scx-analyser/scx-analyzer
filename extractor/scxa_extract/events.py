@@ -40,6 +40,10 @@ LOCK_CALLS.update({
     "double_rq_lock": ("lock", ("rq", "rq"), None),
     "double_rq_unlock": ("unlock", ("rq", "rq"), None),
 })
+# Loops that take an rq lock and, under SCHED_CORE, drop and retake it when rq_lockp()
+# changed meanwhile (core.c:644, 670): their net effect is one acquisition, so the
+# retry unlock is not an event.
+RETRY_LOCK_FRAMES = {"raw_spin_rq_lock_nested", "raw_spin_rq_trylock"}
 ASSERT_CALL = "lock_is_held_type"
 ERROR_CALLS = ("scx_exit", "scx_vexit", "__scx_exit")
 SCX_EXIT_ERROR = 1024            # enum scx_exit_kind: SCX_EXIT_ERROR and above are errors
@@ -302,6 +306,8 @@ class EventExtractor:
         pointer = args[0].split()[-1] if args else ""
         if target in LOCK_CALLS:
             kind, tokens, op = LOCK_CALLS[target]
+            if kind == "unlock" and any(f.sub.name in RETRY_LOCK_FRAMES for f in frames[:k + 1]):
+                return []
             if tokens is None:
                 token = lock_token(self.resolver, pointer)
                 if token not in ("rq", "dsq", "pi_lock") and rq_frame(frames, k):

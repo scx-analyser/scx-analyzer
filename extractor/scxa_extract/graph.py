@@ -183,11 +183,18 @@ class Program:
     # -- per-instruction attribution ---------------------------------------------
     def owner_index(self, frames: tuple[Frame, ...]) -> int:
         """Index of the frame an instruction is attributed to: the innermost frame
-        that is not inlined generic library code (the physical function at worst)."""
+        that is not inlined generic library code (the physical function at worst).
+        Everything inlined inside a lock/assert wrapper, including its own sched.h
+        helpers (rq_pin_lock() -> assert_balance_callbacks_empty()), belongs to the
+        wrapper's caller, so a folded wrapper never reappears as a call edge."""
         if not self.collapse_library:
             return 0
+        start = 0
         for i, frame in enumerate(frames[:-1]):
-            if not is_collapsed(frame.sub):
+            if PRIMITIVE_FRAME.fullmatch(frame.sub.name):
+                start = i + 1
+        for i in range(start, len(frames) - 1):
+            if not is_collapsed(frames[i].sub):
                 return i
         return len(frames) - 1
 

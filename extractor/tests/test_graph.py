@@ -342,7 +342,7 @@ class RealIRTests(unittest.TestCase):
         self.assertTrue(all(self.graph["nodes"][r]["kind"] == "kfunc" for r in self.graph["roots"]))
 
     def test_core_c_is_a_boundary_by_default(self):
-        node = self.graph["nodes"]["raw_spin_rq_lock_nested"]
+        node = self.graph["nodes"]["set_task_cpu"]
         self.assertEqual(("boundary", "kernel/sched/core.c", []), (node["kind"], node["file"], node["callees"]))
         self.assertFalse(any(name.startswith(("lock_acquire", "__SCT__")) for name in self.graph["nodes"]))
     def test_graph_is_labelled_with_the_built_tag(self):
