@@ -46,6 +46,59 @@ declare void @llvm.dbg.value(metadata, metadata, metadata)
 """
 
 
+# struct wrap { long pad; struct { void (*cb)(void); }; void (*fn)(void); }
+SLOTS_IR = r"""
+%struct.wrap = type { i64, %struct.anon, ptr }
+%struct.anon = type { ptr }
+
+define dso_local void @slots(ptr %w) !dbg !10 {
+entry:
+  call void @llvm.dbg.value(metadata ptr %w, metadata !60, metadata !DIExpression()), !dbg !11
+  %a = getelementptr inbounds %struct.wrap, ptr %w, i64 0, i32 1, i32 0, !dbg !11
+  %cb = load ptr, ptr %a, align 8, !dbg !11
+  call void %cb(), !dbg !11
+  %b = getelementptr inbounds %struct.wrap, ptr %w, i64 0, i32 2, !dbg !12
+  %fn = load ptr, ptr %b, align 8, !dbg !12
+  call void %fn(), !dbg !12
+  %c = getelementptr inbounds i8, ptr %w, i64 4, !dbg !13
+  %odd = load ptr, ptr %c, align 4, !dbg !13
+  call void %odd(), !dbg !13
+  ret void, !dbg !13
+}
+
+declare void @llvm.dbg.value(metadata, metadata, metadata)
+
+!2 = !DIFile(filename: "kernel/sched/ext.c", directory: "/k")
+!10 = distinct !DISubprogram(name: "slots", scope: !2, file: !2, line: 10, spFlags: DISPFlagDefinition)
+!11 = !DILocation(line: 11, column: 2, scope: !10)
+!12 = !DILocation(line: 12, column: 2, scope: !10)
+!13 = !DILocation(line: 13, column: 2, scope: !10)
+!50 = distinct !DICompositeType(tag: DW_TAG_structure_type, name: "wrap", file: !2, line: 1, size: 192, elements: !51)
+!51 = !{!52, !53, !54}
+!52 = !DIDerivedType(tag: DW_TAG_member, name: "pad", scope: !50, file: !2, line: 2, baseType: !59, size: 64)
+!53 = !DIDerivedType(tag: DW_TAG_member, scope: !50, file: !2, line: 3, baseType: !55, size: 64, offset: 64)
+!54 = !DIDerivedType(tag: DW_TAG_member, name: "fn", scope: !50, file: !2, line: 4, baseType: !58, size: 64, offset: 128)
+!55 = distinct !DICompositeType(tag: DW_TAG_structure_type, scope: !50, file: !2, line: 3, size: 64, elements: !56)
+!56 = !{!57}
+!57 = !DIDerivedType(tag: DW_TAG_member, name: "cb", scope: !55, file: !2, line: 3, baseType: !58, size: 64)
+!58 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: null, size: 64)
+!59 = !DIBasicType(name: "long", size: 64, encoding: DW_ATE_signed)
+!60 = !DILocalVariable(name: "w", arg: 1, scope: !10, file: !2, line: 10, type: !61)
+!61 = !DIDerivedType(tag: DW_TAG_pointer_type, baseType: !50, size: 64)
+"""
+
+
+class SlotNameTests(unittest.TestCase):
+    def test_struct_member_anon_member_and_partial_load(self):
+        path = Path(tempfile.mkdtemp()) / "s.ll"
+        path.write_text(SLOTS_IR, encoding="utf-8")
+        program = Program([parse_module(path)], Path("/k"))
+        program.collect()
+        callees = program.to_json(["slots"], {"slots"}, "v7.1", None, Limits(expand=("*",)))["nodes"]["slots"]["callees"]
+        self.assertEqual([("<anon>.cb", 11), ("wrap.fn", 12), ("<indirect>", 13)],
+                         [(c["target"], c["line"]) for c in callees if c["kind"] == "indirect"])
+
+
 class IndirectTests(unittest.TestCase):
     def setUp(self):
         path = Path(tempfile.mkdtemp()) / "i.ll"
