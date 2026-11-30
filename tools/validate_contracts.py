@@ -10,8 +10,12 @@ Besides JSON-Schema validation, catalog files get checks a schema cannot express
 - end_line >= line everywhere; applies_to ["*"] not mixed with names;
 - enforcement.expected consistent with enforcement.mechanisms (lockdep and warn never
   count as runtime; expected none needs mechanism none and excludes unknown);
-- kernel_version: real catalogs == KERNEL_VERSION (once pinned), catalog fixtures ==
-  the call-graph fixture's; kernel_commit == the known commit of kernel_version;
+- kernel_version / kernel_commit: real catalogs == the pin in /KERNEL_VERSION and
+  /KERNEL_COMMIT (the single source of truth); catalog fixtures' kernel_version ==
+  the call-graph fixture's, and their kernel_commit == KERNEL_COMMIT when they
+  carry the pinned tag;
+- real catalogs: every applies_to name (except "*") and every paths[].root is a
+  kfunc listed in catalog/kfuncs.csv;
 - rule roles: protection rules have obligations, entry_state rules have
   objects [] / access none / no obligations;
 - obligations: unique ids per rule, access names a struct/fields listed in the rule's
@@ -20,7 +24,9 @@ Besides JSON-Schema validation, catalog files get checks a schema cannot express
   each path's root among the rule's applies_to and its last step a site function.
 The catalog's enforcement-mechanism enum must equal the findings schema's.
 """
+import csv
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -40,20 +46,22 @@ TARGETS = {
 # Real catalog files share one id namespace; fixtures are self-contained.
 CATALOG_NAMESPACE = "catalog/invariants/"
 CALLGRAPH_FIXTURE = ROOT / "contracts/fixtures/callgraph.example.json"
-
-# Full commits of the kernel tags catalogs are verified against. A catalog whose
-# kernel_version is listed here must carry exactly this kernel_commit.
-KNOWN_KERNEL_COMMITS = {
-    "v7.1": "8cd9520d35a6c38db6567e97dd93b1f11f185dc6",
-}
+# kfunc inventory of the pinned kernel (A1); real catalogs may only name these.
+KFUNCS_CSV = "catalog/kfuncs.csv"
+RE_SHA = re.compile(r"^[0-9a-f]{40}$")
 
 # enforcement.expected is about checks that stop a violation on production kernels.
 # lockdep (CONFIG_LOCKDEP only) and warn (detects but lets the access proceed) are
 # allowed in any rule but never count. A WARN that stops the access is guard + warn.
+# scx_error stays runtime at rule level: the scheduler is ejected. Whether the
+# access at a given site still proceeds is the obligation evidence's business
+# (runtime_check vs warn_only), not the mechanism's.
 STATIC_MECHS = {"kfunc_set", "verifier"}
 RUNTIME_MECHS = {"lock", "scx_error", "guard", "atomic", "kf_mask"}
 
-# obligation basis -> evidence kinds that can support it
+# obligation basis -> evidence kinds that can support it. runtime_check = a check
+# that stops the access; warn_only = detection only (a WARN, or an scx_error()
+# report that does not stop the access), so it never supports checked.
 BASIS_EVIDENCE = {
     "checked": {"lockdep_assert", "runtime_check"},
     "documented": {"kernel_comment", "warn_only"},
@@ -66,17 +74,46 @@ def load(p: Path):
     return yaml.safe_load(text) if p.suffix in (".yaml", ".yml") else json.loads(text)
 
 
-def pinned_kernel_version():
-    """KERNEL_VERSION's tag, or None while it is still TBD."""
+class PinError(Exception):
+    """KERNEL_VERSION / KERNEL_COMMIT / kfuncs.csv missing or malformed."""
+
+
+def read_pin_file(path: Path):
+    """First non-empty, non-comment line of a pin file, or None if absent/empty."""
     try:
-        text = (ROOT / "KERNEL_VERSION").read_text(encoding="utf-8")
+        text = path.read_text(encoding="utf-8")
     except OSError:
         return None
     for line in text.splitlines():
         line = line.strip()
         if line and not line.startswith("#"):
-            return None if line.upper().startswith("TBD") else line
+            return line
     return None
+
+
+def kernel_pin(root: Path = None) -> tuple[str, str]:
+    """(tag, commit) from /KERNEL_VERSION and /KERNEL_COMMIT; PinError if unusable."""
+    root = root or ROOT
+    tag = read_pin_file(root / "KERNEL_VERSION")
+    commit = read_pin_file(root / "KERNEL_COMMIT")
+    if not tag or tag.upper().startswith("TBD"):
+        raise PinError(f"KERNEL_VERSION is missing, empty or TBD (got {tag!r})")
+    if not commit or not RE_SHA.match(commit):
+        raise PinError(f"KERNEL_COMMIT must hold the full 40-hex commit SHA of {tag} (got {commit!r})")
+    return tag, commit
+
+
+def known_kfuncs(root: Path = None) -> set[str]:
+    """kfunc names in catalog/kfuncs.csv; PinError if the inventory is unusable."""
+    path = (root or ROOT) / KFUNCS_CSV
+    try:
+        with path.open(encoding="utf-8", newline="") as f:
+            names = {row["name"] for row in csv.DictReader(f) if row.get("name")}
+    except (OSError, KeyError, csv.Error) as e:
+        raise PinError(f"cannot read kfunc names from {KFUNCS_CSV}: {e!r}") from e
+    if not names:
+        raise PinError(f"{KFUNCS_CSV} lists no kfuncs")
+    return names
 
 
 def enforcement_errors(enf: dict) -> list[str]:
@@ -207,22 +244,45 @@ def catalog_semantic_errors(doc: dict) -> list[str]:
     return errs
 
 
-def kernel_version_errors(doc: dict, rel: str) -> list[str]:
+def kernel_version_errors(doc: dict, rel: str, root: Path = None) -> list[str]:
     kv, errs = doc["kernel_version"], []
-    if rel.startswith(CATALOG_NAMESPACE):
-        pinned = pinned_kernel_version()
-        if pinned and kv != pinned:
-            errs.append(f"$.kernel_version: {kv!r} != KERNEL_VERSION {pinned!r}")
-    elif CALLGRAPH_FIXTURE.exists():
+    real = rel.startswith(CATALOG_NAMESPACE)
+    try:
+        tag, commit = kernel_pin(root)
+    except PinError as e:
+        # Real catalogs cannot be checked without the pin; fixtures do not depend on it.
+        return [f"$.kernel_version: cannot check against the pin: {e}"] if real else []
+    if real and kv != tag:
+        errs.append(f"$.kernel_version: {kv!r} != KERNEL_VERSION {tag!r}")
+    elif not real and CALLGRAPH_FIXTURE.exists():
         cg = load(CALLGRAPH_FIXTURE).get("kernel_version")
         if kv != cg:
             errs.append(f"$.kernel_version: {kv!r} != {CALLGRAPH_FIXTURE.name} kernel_version {cg!r} "
                         "(the checker pairs the fixtures; change them together)")
-    known = KNOWN_KERNEL_COMMITS.get(kv)
-    if known and "kernel_commit" in doc and doc["kernel_commit"] != known:
-        errs.append(f"$.kernel_commit: {doc['kernel_commit']!r} is not the commit of {kv} ({known})")
-    if rel.startswith(CATALOG_NAMESPACE) and "kernel_commit" in doc and kv not in KNOWN_KERNEL_COMMITS:
-        errs.append(f"$.kernel_version: {kv!r} has no known commit; add it to KNOWN_KERNEL_COMMITS")
+    if kv == tag and "kernel_commit" in doc and doc["kernel_commit"] != commit:
+        errs.append(f"$.kernel_commit: {doc['kernel_commit']!r} is not the commit of {kv} "
+                    f"(KERNEL_COMMIT: {commit})")
+    return errs
+
+
+def kfunc_name_errors(doc: dict, root: Path = None) -> list[str]:
+    """applies_to names (except "*") and paths[].root must be kfuncs in catalog/kfuncs.csv."""
+    try:
+        names = known_kfuncs(root)
+    except PinError as e:
+        return [f"$: {e}"]
+    errs = []
+    for i, fam in enumerate(doc["invariants"]):
+        for j, rule in enumerate(fam["rules"]):
+            loc = f"$.invariants[{i}].rules[{j}]"
+            for k, name in enumerate(rule["applies_to"]):
+                if name != "*" and name not in names:
+                    errs.append(f"{loc}.applies_to[{k}]: {name!r} is not a kfunc in {KFUNCS_CSV}")
+            for o, ob in enumerate(rule.get("obligations", [])):
+                for p, path in enumerate(ob.get("paths", [])):
+                    if path["root"] not in names:
+                        errs.append(f"{loc}.obligations[{o}].paths[{p}].root: {path['root']!r} "
+                                    f"is not a kfunc in {KFUNCS_CSV}")
     return errs
 
 
@@ -240,13 +300,19 @@ def cross_contract_errors() -> list[str]:
     return []
 
 
-def catalog_errors(doc, rel: str) -> list[str]:
-    """All errors of one catalog document (schema first, then semantic checks)."""
+def catalog_errors(doc, rel: str, root: Path = None) -> list[str]:
+    """All errors of one catalog document (schema first, then semantic checks).
+
+    root: where KERNEL_VERSION, KERNEL_COMMIT and catalog/kfuncs.csv are read
+    (default: this repository); tests point it at a temporary tree.
+    """
     v = jsonschema.Draft202012Validator(SCHEMAS["catalog"])
     errs = [f"{e.json_path}: {e.message}" for e in sorted(v.iter_errors(doc), key=lambda e: list(map(str, e.path)))]
     if not errs:
         errs += catalog_semantic_errors(doc)
-        errs += kernel_version_errors(doc, rel)
+        errs += kernel_version_errors(doc, rel, root)
+        if rel.startswith(CATALOG_NAMESPACE):
+            errs += kfunc_name_errors(doc, root)
     return errs
 
 

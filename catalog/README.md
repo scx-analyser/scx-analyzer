@@ -16,8 +16,8 @@ Owner: Person A · Contract: `contracts/catalog.schema.json`
 
 A catalog file has `kernel_version` (must equal the call graph's), `kernel_commit` (full
 40-hex commit the references were checked against; **required as soon as one rule is
-`source_verified`**, and it must equal the known commit of `kernel_version`, e.g. v7.1 =
-`8cd9520d35a6c38db6567e97dd93b1f11f185dc6`) and `invariants`: one entry per invariant
+`source_verified`**, and it must equal `/KERNEL_COMMIT`, the commit of the tag in
+`/KERNEL_VERSION`: these two files are the single source of truth for the pin) and `invariants`: one entry per invariant
 **family**, each holding its concrete **rules**. This is the shape the checker runner
 (`checker/runner.py`) expects: plug-ins register under the family id (`register("I1", fn)`)
 and findings carry it in `invariant`.
@@ -44,7 +44,7 @@ Rule (`invariants[].rules[]`):
 | `access` | yes | `read`, `write`, `rw`, `none`. |
 | `requires` | yes | Rule-level context: `contexts` (one BTF set: {`kfunc_sets` (exactly one), `callbacks`, `program_types`}, conjunctive) **or** `contexts_any_of` (two or more alternative contexts, one per set: the call is allowed if any one alternative allows it; alternatives are never combined); `locks` [{`lock`, `instance`?, `state`, `where`: callback_entry / access_site, `callbacks`?}] = entry facts and kfunc-wide conditions, never field protection; `predicates` [{`expr`, `captures`?, `evaluated_at`?, `checked_by`, `on_failure`}]; `transitions` [{`from`, `to`, `op`, `lock`?, `sites`?}]. |
 | `obligations` | no | Field-to-requirement bindings, see below. |
-| `applies_to` | yes | Root kfunc names, or `["*"]`. Root applicability only; the transitive write sites are in the obligations. |
+| `applies_to` | yes | Root kfunc names, or `["*"]`. Root applicability only; the transitive write sites are in the obligations. In `invariants/*.yaml` every name (and every obligation `paths[].root`) must be a `name` in `kfuncs.csv`. |
 | `enforcement` | yes | `expected`, `mechanisms`, `sites`; see "Enforcement semantics". |
 | `references` | yes | `[{file, line?, end_line?, symbol?, note?}]`, paths relative to the kernel tree. |
 | `notes` | no | Caveats, open questions. |
@@ -85,10 +85,15 @@ obligations:
 * All locks and predicates in one obligation, and all obligations on the same access, are
   conjunctive. A consumer that cannot resolve `when` reports UNKNOWN.
 * `basis` says why it is a requirement and must be backed by `evidence` of a matching kind:
-  `checked` (lockdep_assert / runtime_check on every path; a runtime_check must stop the access),
-  `documented` (kernel_comment, or a warn_only check that detects a violation but lets it proceed),
+  `checked` (lockdep_assert / runtime_check on every path),
+  `documented` (kernel_comment or warn_only),
   `observed` (acquired_on_path / lockdep_assert, but the kernel states no rule),
   `hypothesis` (draft rules only). Epic C should compile only `checked` / `documented`.
+* Evidence kinds for checks: `runtime_check` is a production check that **stops the access**
+  on failure (`scx_error()` / WARN followed by a `return`, or `BUG`). `warn_only` is
+  **detection only**: a WARN, or an `scx_error()` report, that does not stop the access (no
+  return, so the access still runs in the current call). It can back `documented`, never
+  `checked`.
 * `paths[].steps[].held` lists the tracked locks held at that line (instances in that
   function's scope); the last step is in a site function.
 
@@ -101,7 +106,9 @@ vocabulary: `rq`, `task_rq`, `dsq`, `pi_lock`, `scx_dump_lock` and pseudo-locks
 `callback_entry` states the documented precondition of the cited call sites, not an
 object-specific absence fact for every ambient lock.
 `kernel_version`: a real catalog file (`invariants/*.yaml`) carries the tag it was derived
-from (`v7.1`, the course kernel), which must equal `/KERNEL_VERSION` once that file is set.
+from (`v7.1`, the course kernel), which must equal `/KERNEL_VERSION`; its `kernel_commit` must
+equal `/KERNEL_COMMIT`. The validator reads both files and fails with a clear message if
+either is missing or malformed; no commit is hard-coded in the tools.
 `contracts/fixtures/catalog.example.yaml` is illustrative and is paired with the call-graph
 fixture by the checker tests, so it carries the call-graph fixture's value
 (`"TBD (see KERNEL_VERSION)"`) and must change in the same PR as that fixture.
@@ -120,6 +127,11 @@ the violation:
 | `none` | not enforced | only with, and required by, `expected: none` |
 | `unknown` | not determined | anything except `expected: none` |
 
+`scx_error` is a `runtime` mechanism at rule level even when the reporting site has no
+`return`: `scx_error()` ejects the BPF scheduler, so the violation cannot persist. Whether the
+access at that site still proceeds is recorded per obligation, by its evidence kind
+(`runtime_check` if a return stops it, `warn_only` if it does not).
+
 So `static` needs a static mechanism and no production run-time one, `runtime` the reverse,
 `static+runtime` both, and `none` neither (`[none]`, optionally plus `lockdep` and/or `warn`; never with
 `unknown`, since "not enforced" and "not determined" are different conclusions). A rule whose
@@ -129,9 +141,10 @@ else checks it.
 `tools/validate_contracts.py` additionally checks: rule id starts with the family id; rule
 category = family category; `end_line >= line` everywhere; family and rule ids unique within
 and across `invariants/*.yaml`; `applies_to: ["*"]` is not mixed with names; `expected` agrees
-with `mechanisms` as in the table above; `kernel_commit` equals the known commit of
-`kernel_version`; real catalogs match `KERNEL_VERSION` and catalog fixtures match the
-call-graph fixture's `kernel_version`; role constraints; obligation ids unique per rule,
+with `mechanisms` as in the table above; real catalogs match `/KERNEL_VERSION` and
+`/KERNEL_COMMIT`, and catalog fixtures match the call-graph fixture's `kernel_version` (and
+`/KERNEL_COMMIT` if they carry the pinned tag); in real catalogs every `applies_to` name and
+`paths[].root` is a kfunc in `kfuncs.csv`; role constraints; obligation ids unique per rule,
 accesses listed in `objects`, `ordering` only on atomics, `basis` backed by evidence, no
 `hypothesis` in a `source_verified` rule; and the mechanism enum equals the findings schema's.
 Errors are reported as `FAIL <file>: $.json.path: message`. Negative tests:
