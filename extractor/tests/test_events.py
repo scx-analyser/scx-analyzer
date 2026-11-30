@@ -154,6 +154,21 @@ class GuardSourceTests(unittest.TestCase):
         self.assertEqual(("a", "continue"), self.guard("if (a) {", "\tunlock(r);", "\tgoto out;", "}"))
         self.assertEqual(("b", "continue"), self.guard("if (b) break;"))
 
+    def test_goto_to_a_label_that_only_cleans_up_and_returns_is_return(self):
+        self.assertEqual(("a", "return"), self.guard("if (a) {", "\tunlock(r);", "\tgoto out;", "\t}",
+                                                     "\tkick();", "out:", "\tlocal_irq_restore(f);", "}"))
+        # labels falling through into each other are still cleanup
+        self.assertEqual(("b", "return"), self.guard("if (b)", "\tgoto out_dsq;", "\twork();", "out_dsq:",
+                                                     "\tunlock(d);", "out_rcu:", "\trcu_read_unlock();", "}"))
+        # the error is in the label's code
+        self.assertEqual(("c", "error"), self.guard("if (c)", "\tgoto cross;", "\treturn 0;", "cross:",
+                                                    '\tscx_error(sch, "x");', "\treturn -EINVAL;", "}"))
+
+    def test_goto_back_or_into_more_control_flow_is_continue(self):
+        self.assertEqual(("a", "continue"), self.guard("if (a)", "\tgoto retry;", "\twork();", "}"))
+        self.assertEqual(("b", "continue"), self.guard("if (b)", "\tgoto out;", "\twork();", "out:",
+                                                       "\tif (x)", "\t\tkick();", "}"))
+
     def test_fallback_only_without_else(self):
         self.assertEqual(("!dsq", "fallback"), self.guard("if (!dsq)", "\tdsq = find_global_dsq(sch);"))
         self.assertIsNone(self.guard("if (slice)", "\tp->scx.slice = slice;", "else", "\tp->scx.slice = 1;"))
@@ -263,12 +278,16 @@ class RealIREventTests(unittest.TestCase):
         self.assertIn({"kind": "assert_held", "lock": "dsq", "expr": "&src_dsq->lock", "line": 2256}, events)
         self.assertIn({"kind": "assert_held", "lock": "rq", "expr": "dst_rq", "line": 2257}, events)
         self.assertNotIn(2257, [e.get("line") for e in events if e["kind"] == "warn"])   # folded into the assert
-        self.assertIn({"kind": "assert_held", "lock": "irqs_disabled", "expr": "lockdep_assert_irqs_disabled()",
-                       "line": 8102}, self.events("scx_dsq_insert_preamble"))
+        self.assertIn({"kind": "assert_held", "lock": "irqs_disabled", "line": 8102},
+                      self.events("scx_dsq_insert_preamble"))         # no object, so no expr
 
     def test_guards_including_inlined_conditions(self):
         events = self.events("scx_kick_cpu")
         self.assertIn({"kind": "guard", "cond": "!ops_cpu_valid(sch, cpu, NULL)", "action": "return", "line": 8886}, events)
+        # goto out; where out: only restores IRQs and returns
+        self.assertIn({"kind": "guard", "cond": "can_skip_idle_kick(target_rq)", "action": "return", "line": 8913}, events)
+        self.assertIn({"kind": "guard", "cond": "task_rq(p) != scx_locked_rq()", "action": "error", "line": 945},
+                      self.events("select_cpu_from_kfunc"))           # cross_task: scx_error(); return
         self.assertIn({"kind": "guard", "cond": "unlikely(dspc->cursor >= sch->dsp_max_batch)", "action": "error",
                        "line": 8138}, self.events("scx_dsq_insert_commit"))
 

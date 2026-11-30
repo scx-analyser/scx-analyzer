@@ -198,10 +198,45 @@ def guard_at(source: Source, file: str, line: int) -> tuple[str, str] | None:
     if leaves == "return":
         erroring = any(re.match(r"(?:scx_error|scx_exit|WARN\w*|BUG\w*)\s*\(", st) for st in statements)
         return cond, "error" if erroring else "return"
+    tail = _label_tail(source, file, line, last.split()[-1]) if leaves == "goto" else None
+    if tail is not None:
+        erroring = any(re.match(r"(?:scx_error|scx_exit|WARN\w*|BUG\w*)\s*\(", st)
+                       for st in statements + _top_level_statements(tail))
+        return cond, "error" if erroring else "return"
     if leaves in ("goto", "break", "continue"):
         return cond, "continue"
     if not has_else and len(statements) == 1 and re.match(r"^[\w\->.\[\]*]+\s*=[^=]", last):
         return cond, "fallback"
+    return None
+
+
+_CONTROL = re.compile(r"\b(?:if|else|for|while|do|switch|goto|break|continue)\b")
+_LABEL = re.compile(r"^\s*[A-Za-z_]\w*\s*:(?!:)", re.M)
+
+
+def _label_tail(source: Source, file: str, line: int, label: str, limit: int = 600) -> str | None:
+    """The code after `label:` when `goto label;` (at `line`) leaves the function: the
+    label comes later in the function and is followed only by straight-line code
+    (cleanup calls, further labels it falls through, `return`) up to the function's
+    closing brace, e.g. `out: local_irq_restore(f); }`. None for a backward label
+    (`goto retry;`) or a label followed by more control flow."""
+    label = label.rstrip(";").strip()
+    if not re.fullmatch(r"[A-Za-z_]\w*", label):
+        return None
+    target = re.compile(rf"^\s*{re.escape(label)}\s*:(?!:)")
+    for n in range(line + 1, line + limit):
+        text = source.line(file, n)
+        if text.startswith("}"):
+            return None                       # function ended before the label: backward goto
+        if target.match(text):
+            tail = [target.sub("", text)]
+            for m in range(n + 1, n + limit):
+                after = source.line(file, m)
+                if after.startswith("}"):
+                    code = _LABEL.sub("", _strip_comments("\n".join(tail)))
+                    return None if _CONTROL.search(code) else code
+                tail.append(after)
+            return None
     return None
 
 
@@ -351,9 +386,9 @@ class EventExtractor:
         if "@hardirqs_enabled" in body:
             text = self.source.line(file, line)
             if "lockdep_assert_irqs_disabled" in text:
-                return [{"kind": "assert_held", "lock": "irqs_disabled", "expr": "lockdep_assert_irqs_disabled()"}]
+                return [{"kind": "assert_held", "lock": "irqs_disabled"}]      # no object: no expr
             if "lockdep_assert_irqs_enabled" in text:
-                return [{"kind": "assert_not_held", "lock": "irqs_disabled", "expr": "lockdep_assert_irqs_enabled()"}]
+                return [{"kind": "assert_not_held", "lock": "irqs_disabled"}]
             return []
         if "ud2" in body and "__bug_table" in body:
             ev = {"kind": "warn"}
