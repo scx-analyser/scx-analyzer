@@ -586,7 +586,7 @@ class ReviewBlockerTests(unittest.TestCase):
         self.assertFalse(result.work.exhausted)
 
     def test_metadata_work_is_charged_and_cannot_escape_the_budget(self):
-        nodes = {"root": node([*[call("leaf", line=i) for i in range(100)], write()]), "leaf": node([])}
+        nodes = {"root": node([*[call("leaf", line=i) for i in range(1, 101)], write()]), "leaf": node([])}
         result = self.run_nodes(nodes, rules=policy("root"), max_work=25)
         self.assertTrue(result.work.exhausted)
         self.assertGreater(result.work.metadata, 0)
