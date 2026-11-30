@@ -1,6 +1,6 @@
 # Example catalog entries - DRAFT, to be replaced by Epic A (tasks A3-A5).
 # Field names and enforcement points must be verified against the pinned kernel.
-kernel_version: "TBD (see KERNEL_VERSION)"
+kernel_version: "v7.1"
 invariants:
   - id: I1
     title: "kfuncs are only callable from the ops callbacks/contexts their kfunc set allows"

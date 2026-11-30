@@ -39,8 +39,10 @@ Output in `extractor/build/` (git-ignored):
 
 The IR is built at the kernel's normal `-O2`, so small static helpers (for example `mark_direct_dispatch`) are
 inlined. Their call sites survive as `inlinedAt` debug locations, which the extractor uses to rebuild the calls.
-`extractor/kernel.config` mirrors Epic D's `validation/vm/config` (sched_ext, BTF, lockdep) plus
-`CONFIG_SCHED_CORE`, so the call graph and the test VM describe the same options.
+`extractor/kernel.config` has the same sched_ext/BTF/lockdep fragment as Epic D's `validation/vm/config`,
+plus `CONFIG_SCHED_CORE`. The base configs differ (`defconfig` here, virtme-ng's minimal config in D), so options
+outside the fragment, such as the preemption model, can differ between the analysed kernel and the test VM.
+With `--allow-kernel-mismatch` the manifest says `kernel_mismatch: true` instead of a `kernel_tag`.
 
 ## Extracting the call graph (B3)
 
