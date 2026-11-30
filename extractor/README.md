@@ -69,6 +69,10 @@ python3 -m extractor --roots catalog/kfuncs.csv --kernel ~/linux
 - **Depth** is the shortest call distance from any root.
 
 The kernel tree is inferred from the IR's debug info (pass `--kernel` if it moved); it is needed for `end_line`.
+`kernel_version`/`kernel_commit` come from `ir-manifest.txt`: the built tag (so the graph says `v7.1` even while
+`KERNEL_VERSION` is TBD), `unpinned` for a tree built with `--allow-kernel-mismatch`, and an error if the built
+commit differs from `KERNEL_COMMIT`. If two different functions share a name, the `kernel/sched/ext*.c` one keeps
+the plain name and the others are keyed `name@file:line`.
 
 Notes:
 - Inlined helpers: use debug-info `inlinedAt` or build analysis IR with `-fno-inline`.

@@ -131,6 +131,58 @@ class GraphTests(unittest.TestCase):
             self.program.to_json(["nope"], set(), "v7.1", None)
 
 
+class KeyAndSourceTests(unittest.TestCase):
+    """Review follow-ups: deterministic keys, block comments, graph version."""
+
+    def program(self, first: str, second: str) -> Program:
+        """Two out-of-line functions named `dup`, in the given file order."""
+        ir = f"""
+define internal void @dup(ptr %p) !dbg !10 {{
+entry:
+  ret void, !dbg !11
+}}
+define internal void @dup.1(ptr %p) !dbg !20 {{
+entry:
+  ret void, !dbg !21
+}}
+!1 = !DIFile(filename: "{first}", directory: "/k")
+!2 = !DIFile(filename: "{second}", directory: "/k")
+!10 = distinct !DISubprogram(name: "dup", scope: !1, file: !1, line: 5, spFlags: DISPFlagDefinition)
+!11 = !DILocation(line: 6, column: 1, scope: !10)
+!20 = distinct !DISubprogram(name: "dup", scope: !2, file: !2, line: 9, spFlags: DISPFlagDefinition)
+!21 = !DILocation(line: 10, column: 1, scope: !20)
+"""
+        path = Path(tempfile.mkdtemp()) / "d.ll"
+        path.write_text(ir, encoding="utf-8")
+        program = Program([parse_module(path)], Path("/k"))
+        program.collect()
+        return program
+
+    def test_ext_definition_keeps_the_plain_name_in_any_order(self):
+        for first, second in (("kernel/sched/ext.c", "kernel/sched/fair.c"),
+                              ("kernel/sched/fair.c", "kernel/sched/ext.c")):
+            nodes = self.program(first, second).nodes
+            self.assertEqual("kernel/sched/ext.c", nodes["dup"].sub.file)
+            self.assertIn("dup@fair.c:" + ("5" if first.endswith("fair.c") else "9"), nodes)
+
+    def test_end_line_ignores_braces_in_block_comments(self):
+        root = Path(tempfile.mkdtemp())
+        (root / "f.c").write_text("void f(void)\n{\n\t/* } { */ int a;\n\t/* multi {\n\t   line } */\n\ta = 1; // }\n}\n",
+                                  encoding="utf-8")
+        from extractor.scxa_extract.debuginfo import Source
+        self.assertEqual(7, Source(root).end_line("f.c", 1))
+
+    def test_graph_version_comes_from_the_ir_manifest(self):
+        commit = "8cd9520d35a6c38db6567e97dd93b1f11f185dc6"
+        pinned = extract.pinned_commit()
+        manifest = {"kernel_tag": "v7.1", "kernel_commit": pinned or commit}
+        self.assertEqual(("v7.1", pinned or commit), extract.graph_version(manifest))
+        self.assertEqual("unpinned", extract.graph_version({"kernel_mismatch": "true", "kernel_commit": pinned or commit})[0])
+        if pinned:
+            with self.assertRaisesRegex(ValueError, "KERNEL_COMMIT pins"):
+                extract.graph_version({"kernel_tag": "v7.1", "kernel_commit": "0" * 40})
+
+
 @unittest.skipUnless((BUILD / "kernel/sched/build_policy.ll").exists(),
                      "real IR not built (run extractor/build_kernel_ir.sh)")
 class RealIRTests(unittest.TestCase):
@@ -144,6 +196,9 @@ class RealIRTests(unittest.TestCase):
     def test_all_kfuncs_are_roots(self):
         self.assertEqual(59, len(self.graph["roots"]))
         self.assertTrue(all(self.graph["nodes"][r]["kind"] == "kfunc" for r in self.graph["roots"]))
+
+    def test_graph_is_labelled_with_the_built_tag(self):
+        self.assertEqual("v7.1", self.graph["kernel_version"])
 
     def test_known_v7_1_edges(self):
         def callees(name):
