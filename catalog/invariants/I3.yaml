@@ -27,8 +27,9 @@
 #   check that the CPU is online.
 # - on_failure: return = explicit return before the write; error = scx_error()
 #   and the write is skipped by control flow but no return statement (except
-#   I3.dsq_id.vtime_ordering no_mixed_mode, a reporting check whose write still
-#   happens; its basis is documented, and the note says so); fallback
+#   the I3.dsq_id.vtime_ordering priq_mode_* / fifo_mode_* obligations, reporting
+#   checks whose write still happens; their basis is documented, and the notes
+#   say so); fallback
 #   = the write is redirected to the global DSQ; continue = the candidate is
 #   skipped silently and the loop continues.
 kernel_version: "v7.1"
@@ -243,16 +244,16 @@ invariants:
               on_failure: return
         obligations:
           - id: test_and_clear
-            access: {struct: scx_idle_cpus, fields: [cpu, smt], op: atomic, instance: "idle_cpumask(node)"}
+            access: {struct: scx_idle_cpus, fields: [cpu], op: atomic, instance: "idle_cpumask(node)"}
             sites:
-              - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 102, end_line: 109, note: "cpumask_andnot / __cpumask_clear_cpu on smt (103/105), cpumask_test_and_clear_cpu on cpu (109)"}
+              - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 109, note: "cpumask_test_and_clear_cpu(cpu, idle_cpus): atomic test_and_clear_bit"}
             requires:
               predicates:
                 - expr: "ops_cpu_valid(sch, cpu, NULL)"
                   evaluated_at: {function: scx_bpf_test_and_clear_cpu_idle, file: kernel/sched/ext_idle.c, line: 1275}
                   checked_by: [scx_bpf_test_and_clear_cpu_idle, ops_cpu_valid]
                   on_failure: return
-                  note: "guard 1275 -> return false 1276 -> call 1278 -> writes 103-109"
+                  note: "guard 1275 -> return false 1276 -> call 1278 -> atomic clear 109"
                 - expr: "check_builtin_idle_enabled(sch)"
                   evaluated_at: {function: scx_bpf_test_and_clear_cpu_idle, file: kernel/sched/ext_idle.c, line: 1272}
                   checked_by: [check_builtin_idle_enabled]
@@ -266,17 +267,67 @@ invariants:
                 steps:
                   - {function: scx_bpf_test_and_clear_cpu_idle, file: kernel/sched/ext_idle.c, line: 1278, call: "scx_idle_test_and_clear_cpu(cpu)", held: []}
                   - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 109, held: []}
-          - id: select_cpu_prev
-            access: {struct: scx_idle_cpus, fields: [cpu, smt], op: atomic, instance: "idle_cpumask(node)"}
+          - id: test_and_clear_smt_siblings
+            access: {struct: scx_idle_cpus, fields: [smt], op: write, instance: "idle_cpumask(node)"}
             sites:
-              - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 102, end_line: 109}
+              - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 103, note: "cpumask_andnot(idle_smts, idle_smts, smt): plain bitmap store"}
+            when: "IS_ENABLED(CONFIG_SCHED_SMT) && sched_smt_active() && cpumask_intersects(smt, idle_smts)"
+            requires:
+              predicates:
+                - expr: "ops_cpu_valid(sch, cpu, NULL)"
+                  evaluated_at: {function: scx_bpf_test_and_clear_cpu_idle, file: kernel/sched/ext_idle.c, line: 1275}
+                  checked_by: [scx_bpf_test_and_clear_cpu_idle, ops_cpu_valid]
+                  on_failure: return
+                  note: "guard 1275 -> return false 1276 -> call 1278 -> cpu_smt_mask(cpu) 89 and the write 103 (#ifdef CONFIG_SCHED_SMT 82-107, sched_smt_active() 88, intersects 102)"
+                - expr: "check_builtin_idle_enabled(sch)"
+                  evaluated_at: {function: scx_bpf_test_and_clear_cpu_idle, file: kernel/sched/ext_idle.c, line: 1272}
+                  checked_by: [check_builtin_idle_enabled]
+                  on_failure: return
+                  note: "scx_error('built-in idle tracking is disabled') 875, return false 1273"
+            basis: checked
+            evidence:
+              - {kind: runtime_check, file: kernel/sched/ext_idle.c, line: 1272, end_line: 1276, symbol: scx_bpf_test_and_clear_cpu_idle}
+            paths:
+              - root: scx_bpf_test_and_clear_cpu_idle
+                steps:
+                  - {function: scx_bpf_test_and_clear_cpu_idle, file: kernel/sched/ext_idle.c, line: 1278, call: "scx_idle_test_and_clear_cpu(cpu)", held: []}
+                  - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 103, held: []}
+          - id: test_and_clear_smt_cpu
+            access: {struct: scx_idle_cpus, fields: [smt], op: write, instance: "idle_cpumask(node)"}
+            sites:
+              - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 105, note: "__cpumask_clear_cpu(cpu, idle_smts): non-atomic __clear_bit"}
+            when: "IS_ENABLED(CONFIG_SCHED_SMT) && sched_smt_active() && !cpumask_intersects(smt, idle_smts) && cpumask_test_cpu(cpu, idle_smts)"
+            requires:
+              predicates:
+                - expr: "ops_cpu_valid(sch, cpu, NULL)"
+                  evaluated_at: {function: scx_bpf_test_and_clear_cpu_idle, file: kernel/sched/ext_idle.c, line: 1275}
+                  checked_by: [scx_bpf_test_and_clear_cpu_idle, ops_cpu_valid]
+                  on_failure: return
+                  note: "guard 1275 -> return false 1276 -> call 1278 -> the write 105, where cpu is the bit index (#ifdef CONFIG_SCHED_SMT 82-107, sched_smt_active() 88, else-if 104)"
+                - expr: "check_builtin_idle_enabled(sch)"
+                  evaluated_at: {function: scx_bpf_test_and_clear_cpu_idle, file: kernel/sched/ext_idle.c, line: 1272}
+                  checked_by: [check_builtin_idle_enabled]
+                  on_failure: return
+                  note: "scx_error('built-in idle tracking is disabled') 875, return false 1273"
+            basis: checked
+            evidence:
+              - {kind: runtime_check, file: kernel/sched/ext_idle.c, line: 1272, end_line: 1276, symbol: scx_bpf_test_and_clear_cpu_idle}
+            paths:
+              - root: scx_bpf_test_and_clear_cpu_idle
+                steps:
+                  - {function: scx_bpf_test_and_clear_cpu_idle, file: kernel/sched/ext_idle.c, line: 1278, call: "scx_idle_test_and_clear_cpu(cpu)", held: []}
+                  - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 105, held: []}
+          - id: select_cpu_prev
+            access: {struct: scx_idle_cpus, fields: [cpu], op: atomic, instance: "idle_cpumask(node)"}
+            sites:
+              - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 109, note: "cpumask_test_and_clear_cpu(cpu, idle_cpus) with cpu = prev_cpu: atomic test_and_clear_bit"}
             requires:
               predicates:
                 - expr: "ops_cpu_valid(sch, prev_cpu, NULL)"
                   evaluated_at: {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 920}
                   checked_by: [select_cpu_from_kfunc, ops_cpu_valid]
                   on_failure: return
-                  note: "guard 920 -> return -EINVAL 921 -> scx_idle_test_and_clear_cpu(prev_cpu) at 960 or via scx_select_cpu_dfl (961)"
+                  note: "guard 920 -> return -EINVAL 921 -> scx_idle_test_and_clear_cpu(prev_cpu) at 960 or via scx_select_cpu_dfl (965) -> atomic clear 109"
             basis: checked
             evidence:
               - {kind: runtime_check, file: kernel/sched/ext_idle.c, line: 920, end_line: 924, symbol: select_cpu_from_kfunc}
@@ -285,6 +336,46 @@ invariants:
                 steps:
                   - {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 960, call: "scx_idle_test_and_clear_cpu(prev_cpu)", held: [{lock: pi_lock, instance: p}], note: "per-CPU / migration-disabled branch (958); pi_lock held from select_cpu or taken at 948"}
                   - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 109, held: [{lock: pi_lock, instance: p}]}
+          - id: select_cpu_prev_smt_siblings
+            access: {struct: scx_idle_cpus, fields: [smt], op: write, instance: "idle_cpumask(node)"}
+            sites:
+              - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 103, note: "cpumask_andnot(idle_smts, idle_smts, smt) with smt = cpu_smt_mask(prev_cpu): plain bitmap store"}
+            when: "IS_ENABLED(CONFIG_SCHED_SMT) && sched_smt_active() && cpumask_intersects(smt, idle_smts)"
+            requires:
+              predicates:
+                - expr: "ops_cpu_valid(sch, prev_cpu, NULL)"
+                  evaluated_at: {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 920}
+                  checked_by: [select_cpu_from_kfunc, ops_cpu_valid]
+                  on_failure: return
+                  note: "guard 920 -> return -EINVAL 921 -> scx_idle_test_and_clear_cpu(prev_cpu) at 960 -> the write 103 (#ifdef CONFIG_SCHED_SMT 82-107, sched_smt_active() 88, intersects 102)"
+            basis: checked
+            evidence:
+              - {kind: runtime_check, file: kernel/sched/ext_idle.c, line: 920, end_line: 924, symbol: select_cpu_from_kfunc}
+            paths:
+              - root: scx_bpf_select_cpu_dfl
+                steps:
+                  - {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 960, call: "scx_idle_test_and_clear_cpu(prev_cpu)", held: [{lock: pi_lock, instance: p}], note: "per-CPU / migration-disabled branch (958)"}
+                  - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 103, held: [{lock: pi_lock, instance: p}]}
+          - id: select_cpu_prev_smt_cpu
+            access: {struct: scx_idle_cpus, fields: [smt], op: write, instance: "idle_cpumask(node)"}
+            sites:
+              - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 105, note: "__cpumask_clear_cpu(cpu, idle_smts) with cpu = prev_cpu: non-atomic __clear_bit"}
+            when: "IS_ENABLED(CONFIG_SCHED_SMT) && sched_smt_active() && !cpumask_intersects(smt, idle_smts) && cpumask_test_cpu(cpu, idle_smts)"
+            requires:
+              predicates:
+                - expr: "ops_cpu_valid(sch, prev_cpu, NULL)"
+                  evaluated_at: {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 920}
+                  checked_by: [select_cpu_from_kfunc, ops_cpu_valid]
+                  on_failure: return
+                  note: "guard 920 -> return -EINVAL 921 -> scx_idle_test_and_clear_cpu(prev_cpu) at 960 -> the write 105 (#ifdef CONFIG_SCHED_SMT 82-107, sched_smt_active() 88, else-if 104)"
+            basis: checked
+            evidence:
+              - {kind: runtime_check, file: kernel/sched/ext_idle.c, line: 920, end_line: 924, symbol: select_cpu_from_kfunc}
+            paths:
+              - root: scx_bpf_select_cpu_dfl
+                steps:
+                  - {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 960, call: "scx_idle_test_and_clear_cpu(prev_cpu)", held: [{lock: pi_lock, instance: p}], note: "per-CPU / migration-disabled branch (958)"}
+                  - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 105, held: [{lock: pi_lock, instance: p}]}
         applies_to: [scx_bpf_test_and_clear_cpu_idle, scx_bpf_select_cpu_dfl, __scx_bpf_select_cpu_and, scx_bpf_select_cpu_and]
         enforcement:
           expected: runtime
@@ -456,20 +547,68 @@ invariants:
                   - {function: flush_dispatch_buf, file: kernel/sched/ext.c, line: 2757, call: "finish_dispatch(sch, rq, ent->task, ent->qseq, ent->dsq_id, ent->enq_flags)", held: [{lock: rq, instance: rq}]}
                   - {function: finish_dispatch, file: kernel/sched/ext.c, line: 2746, call: "dispatch_enqueue(sch, rq, dsq, p, enq_flags | SCX_ENQ_CLEAR_OPSS)", held: [{lock: rq, instance: rq}], note: "dsq = find_dsq_for_dispatch(...) at 2741, guard 1758 inside"}
                   - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1603, held: [{lock: rq, instance: rq}, {lock: dsq, instance: dsq}], note: "dsq->lock taken at 1529"}
-          - id: move_to_local_src
-            access: {struct: scx_dispatch_q, fields: [list, priq, nr], op: write, instance: dsq}
+          - id: move_to_local_src_priq
+            access: {struct: scx_dispatch_q, fields: [priq], op: write, instance: dsq}
             sites:
-              - {function: task_unlink_from_dsq, file: kernel/sched/ext.c, line: 1652, end_line: 1664}
+              - {function: task_unlink_from_dsq, file: kernel/sched/ext.c, line: 1652, note: "rb_erase(&p->scx.dsq_priq, &dsq->priq)"}
+            when: "p->scx.dsq_flags & SCX_TASK_DSQ_ON_PRIQ"
             requires:
               predicates:
                 - expr: "find_user_dsq(sch, dsq_id) != NULL"
                   evaluated_at: {function: scx_bpf_dsq_move_to_local___v2, file: kernel/sched/ext.c, line: 8533}
                   checked_by: [scx_bpf_dsq_move_to_local___v2]
                   on_failure: return
-                  note: "guard 8533 -> scx_error 8534 -> return false 8535 -> consume_dispatch_q 8538 -> task_unlink_from_dsq (2542 or via 2415)"
+                  note: "guard 8533 -> scx_error 8534 -> return false 8535 -> consume_dispatch_q 8538 -> task_unlink_from_dsq (2542 or via 2415) -> 1652"
             basis: checked
             evidence:
               - {kind: runtime_check, file: kernel/sched/ext.c, line: 8532, end_line: 8535, symbol: scx_bpf_dsq_move_to_local___v2}
+            paths:
+              - root: scx_bpf_dsq_move_to_local___v2
+                steps:
+                  - {function: scx_bpf_dsq_move_to_local___v2, file: kernel/sched/ext.c, line: 8538, call: "consume_dispatch_q(sch, dspc->rq, dsq, enq_flags)", held: [{lock: rq, instance: dspc->rq}]}
+                  - {function: consume_dispatch_q, file: kernel/sched/ext.c, line: 2542, call: "task_unlink_from_dsq(p, dsq)", held: [{lock: rq, instance: rq}, {lock: dsq, instance: dsq}], note: "dsq->lock taken at 2525"}
+                  - {function: task_unlink_from_dsq, file: kernel/sched/ext.c, line: 1652, held: [{lock: rq, instance: rq}, {lock: dsq, instance: dsq}]}
+          - id: move_to_local_src_list
+            access: {struct: scx_dispatch_q, fields: [list], op: write, instance: dsq}
+            sites:
+              - {function: task_unlink_from_dsq, file: kernel/sched/ext.c, line: 1657, note: "list_del_init(&p->scx.dsq_list.node) unlinks p from dsq->list"}
+            requires:
+              predicates:
+                - expr: "find_user_dsq(sch, dsq_id) != NULL"
+                  evaluated_at: {function: scx_bpf_dsq_move_to_local___v2, file: kernel/sched/ext.c, line: 8533}
+                  checked_by: [scx_bpf_dsq_move_to_local___v2]
+                  on_failure: return
+                  note: "guard 8533 -> scx_error 8534 -> return false 8535 -> consume_dispatch_q 8538 -> task_unlink_from_dsq (2542 or via 2415) -> 1657"
+            basis: checked
+            evidence:
+              - {kind: runtime_check, file: kernel/sched/ext.c, line: 8532, end_line: 8535, symbol: scx_bpf_dsq_move_to_local___v2}
+            paths:
+              - root: scx_bpf_dsq_move_to_local___v2
+                steps:
+                  - {function: scx_bpf_dsq_move_to_local___v2, file: kernel/sched/ext.c, line: 8538, call: "consume_dispatch_q(sch, dspc->rq, dsq, enq_flags)", held: [{lock: rq, instance: dspc->rq}]}
+                  - {function: consume_dispatch_q, file: kernel/sched/ext.c, line: 2542, call: "task_unlink_from_dsq(p, dsq)", held: [{lock: rq, instance: rq}, {lock: dsq, instance: dsq}], note: "dsq->lock taken at 2525"}
+                  - {function: task_unlink_from_dsq, file: kernel/sched/ext.c, line: 1657, held: [{lock: rq, instance: rq}, {lock: dsq, instance: dsq}]}
+          - id: move_to_local_src_nr
+            access: {struct: scx_dispatch_q, fields: [nr], op: write, instance: dsq}
+            sites:
+              - {function: dsq_dec_nr, file: kernel/sched/ext.c, line: 1408, note: "WRITE_ONCE(dsq->nr, dsq->nr - 1); caller task_unlink_from_dsq 1658"}
+            requires:
+              predicates:
+                - expr: "find_user_dsq(sch, dsq_id) != NULL"
+                  evaluated_at: {function: scx_bpf_dsq_move_to_local___v2, file: kernel/sched/ext.c, line: 8533}
+                  checked_by: [scx_bpf_dsq_move_to_local___v2]
+                  on_failure: return
+                  note: "guard 8533 -> scx_error 8534 -> return false 8535 -> consume_dispatch_q 8538 -> task_unlink_from_dsq (2542 or via 2415) -> dsq_dec_nr 1658 -> 1408. dsq_id is the kfunc argument; the dsq passed down is the find_user_dsq() result."
+            basis: checked
+            evidence:
+              - {kind: runtime_check, file: kernel/sched/ext.c, line: 8532, end_line: 8535, symbol: scx_bpf_dsq_move_to_local___v2}
+            paths:
+              - root: scx_bpf_dsq_move_to_local___v2
+                steps:
+                  - {function: scx_bpf_dsq_move_to_local___v2, file: kernel/sched/ext.c, line: 8538, call: "consume_dispatch_q(sch, dspc->rq, dsq, enq_flags)", held: [{lock: rq, instance: dspc->rq}]}
+                  - {function: consume_dispatch_q, file: kernel/sched/ext.c, line: 2542, call: "task_unlink_from_dsq(p, dsq)", held: [{lock: rq, instance: rq}, {lock: dsq, instance: dsq}], note: "dsq->lock taken at 2525"}
+                  - {function: task_unlink_from_dsq, file: kernel/sched/ext.c, line: 1658, call: "dsq_dec_nr(dsq, p)", held: [{lock: rq, instance: rq}, {lock: dsq, instance: dsq}]}
+                  - {function: dsq_dec_nr, file: kernel/sched/ext.c, line: 1408, held: [{lock: dsq, instance: dsq}]}
         applies_to: [scx_bpf_dsq_move, scx_bpf_dsq_move_vtime, scx_bpf_dsq_move_to_local, scx_bpf_dsq_move_to_local___v2, scx_bpf_dsq_reenq]
         enforcement:
           expected: runtime
@@ -485,7 +624,7 @@ invariants:
         notes: "find_dsq_for_dispatch() never returns NULL: every invalid id becomes the global DSQ after scx_error(), so the scheduler is aborted but the task is still enqueued somewhere valid. A LOCAL_ON cpu that is possible but offline passes here and is caught by I3.affinity.remote_local_dsq (offline -> global, event only). scx_bpf_dsq_reenq resolves the id synchronously (9179), but the re-enqueue is asynchronous: schedule_dsq_reenq() (1216, called at 9180) only queues the DSQ for deferred processing, so the dispatch_enqueue sites are not on the kfunc's own call path and a consumer should not expect a direct path from it."
 
       - id: I3.dsq_id.vtime_ordering
-        title: "Vtime (PRIQ) ordering is only applied to a user DSQ that holds no FIFO-queued tasks, and FIFO inserts are refused on a DSQ that holds PRIQ tasks"
+        title: "Vtime (PRIQ) ordering is refused on built-in DSQs (the insert falls back to FIFO); mixing FIFO and PRIQ inserts on a user DSQ is reported with scx_error, but the insert still happens"
         description: >-
           scx_bpf_dsq_insert_vtime() / __scx_bpf_dsq_insert_vtime() and
           scx_bpf_dsq_move_vtime() tag the insert with the internal flag
@@ -533,31 +672,187 @@ invariants:
               - {kind: runtime_check, file: kernel/sched/ext.c, line: 1541, end_line: 1552, symbol: dispatch_enqueue}
               - {kind: kernel_comment, file: kernel/sched/ext.c, line: 1543, end_line: 1548, symbol: dispatch_enqueue, note: "built-in DSQs always consume FIFO; vtime ordering is disallowed on them"}
               - {kind: kernel_comment, file: kernel/sched/ext.c, line: 8277, end_line: 8278, symbol: __scx_bpf_dsq_insert_vtime}
-          - id: no_mixed_mode
-            access: {struct: scx_dispatch_q, fields: [list, priq, nr, seq, first_task], op: write, instance: dsq}
+          - id: priq_mode_priq
+            access: {struct: scx_dispatch_q, fields: [priq], op: write, instance: dsq}
             sites:
-              - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1567, end_line: 1585, note: "PRIQ insert"}
-              - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1592, end_line: 1606, note: "FIFO insert"}
+              - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1568, note: "rb_add(&p->scx.dsq_priq, &dsq->priq, scx_dsq_priq_less)"}
+            when: "enq_flags & SCX_ENQ_DSQ_PRIQ"
             requires:
               predicates:
                 - expr: "!(RB_EMPTY_ROOT(&dsq->priq) && nldsq_next_task(dsq, NULL, false))"
                   evaluated_at: {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1562}
                   checked_by: [dispatch_enqueue]
                   on_failure: error
-                  note: "PRIQ insert. guard 1562-1563 -> scx_error('already had FIFO-enqueued tasks') 1564, no return, the write 1567-1585 still happens. Only detected while the rbtree is empty, i.e. on the first PRIQ insert (comment 1557-1560)."
-                - expr: "RB_EMPTY_ROOT(&dsq->priq)"
-                  evaluated_at: {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1588}
-                  checked_by: [dispatch_enqueue]
-                  on_failure: error
-                  note: "FIFO insert. guard 1588 -> scx_error('already had PRIQ-enqueued tasks') 1589, no return, the write 1592-1606 still happens."
+                  note: "PRIQ branch (1554; enq_flags as left by 1551). guard 1562-1563 -> scx_error('already had FIFO-enqueued tasks') 1564, no return, the write 1568 still happens. Only detected while the rbtree is empty, i.e. on the first PRIQ insert (comment 1557-1560)."
             basis: documented
             evidence:
               - {kind: kernel_comment, file: kernel/sched/ext.c, line: 8275, end_line: 8277, symbol: __scx_bpf_dsq_insert_vtime, note: "a DSQ is a FIFO or a priority queue at any given time"}
               - {kind: kernel_comment, file: kernel/sched/ext.c, line: 1557, end_line: 1560, symbol: dispatch_enqueue}
-              - {kind: kernel_comment, file: kernel/sched/ext.c, line: 1587, symbol: dispatch_enqueue}
               - {kind: warn_only, file: kernel/sched/ext.c, line: 1562, end_line: 1565, symbol: dispatch_enqueue, note: "detection only: scx_error without return, the insert still happens"}
+            note: "Reporting check, not a dominating guard: the scheduler is aborted but this insert is done. basis is documented, not checked, for that reason."
+          - id: priq_mode_list
+            access: {struct: scx_dispatch_q, fields: [list], op: write, instance: dsq}
+            sites:
+              - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1579, note: "list_add after the rb_prev task"}
+              - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1582, note: "list_add(&p->scx.dsq_list.node, &dsq->list) when p is the new head"}
+            when: "enq_flags & SCX_ENQ_DSQ_PRIQ"
+            requires:
+              predicates:
+                - expr: "!(RB_EMPTY_ROOT(&dsq->priq) && nldsq_next_task(dsq, NULL, false))"
+                  evaluated_at: {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1562}
+                  checked_by: [dispatch_enqueue]
+                  on_failure: error
+                  note: "PRIQ branch (1554; enq_flags as left by 1551). guard 1562-1563 -> scx_error('already had FIFO-enqueued tasks') 1564, no return, the write 1579, 1582 still happens. Only detected while the rbtree is empty, i.e. on the first PRIQ insert (comment 1557-1560)."
+            basis: documented
+            evidence:
+              - {kind: kernel_comment, file: kernel/sched/ext.c, line: 8275, end_line: 8277, symbol: __scx_bpf_dsq_insert_vtime, note: "a DSQ is a FIFO or a priority queue at any given time"}
+              - {kind: kernel_comment, file: kernel/sched/ext.c, line: 1557, end_line: 1560, symbol: dispatch_enqueue}
+              - {kind: warn_only, file: kernel/sched/ext.c, line: 1562, end_line: 1565, symbol: dispatch_enqueue, note: "detection only: scx_error without return, the insert still happens"}
+            note: "Reporting check, not a dominating guard: the scheduler is aborted but this insert is done. basis is documented, not checked, for that reason."
+          - id: priq_mode_first_task
+            access: {struct: scx_dispatch_q, fields: [first_task], op: write, instance: dsq}
+            sites:
+              - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1584, note: "rcu_assign_pointer(dsq->first_task, p) when p is the new head"}
+            when: "enq_flags & SCX_ENQ_DSQ_PRIQ"
+            requires:
+              predicates:
+                - expr: "!(RB_EMPTY_ROOT(&dsq->priq) && nldsq_next_task(dsq, NULL, false))"
+                  evaluated_at: {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1562}
+                  checked_by: [dispatch_enqueue]
+                  on_failure: error
+                  note: "PRIQ branch (1554; enq_flags as left by 1551). guard 1562-1563 -> scx_error('already had FIFO-enqueued tasks') 1564, no return, the write 1584 still happens. Only detected while the rbtree is empty, i.e. on the first PRIQ insert (comment 1557-1560)."
+            basis: documented
+            evidence:
+              - {kind: kernel_comment, file: kernel/sched/ext.c, line: 8275, end_line: 8277, symbol: __scx_bpf_dsq_insert_vtime, note: "a DSQ is a FIFO or a priority queue at any given time"}
+              - {kind: kernel_comment, file: kernel/sched/ext.c, line: 1557, end_line: 1560, symbol: dispatch_enqueue}
+              - {kind: warn_only, file: kernel/sched/ext.c, line: 1562, end_line: 1565, symbol: dispatch_enqueue, note: "detection only: scx_error without return, the insert still happens"}
+            note: "Reporting check, not a dominating guard: the scheduler is aborted but this insert is done. basis is documented, not checked, for that reason."
+          - id: priq_mode_seq
+            access: {struct: scx_dispatch_q, fields: [seq], op: write, instance: dsq}
+            sites:
+              - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1610, note: "WRITE_ONCE(dsq->seq, dsq->seq + 1), after both branches"}
+            when: "enq_flags & SCX_ENQ_DSQ_PRIQ"
+            requires:
+              predicates:
+                - expr: "!(RB_EMPTY_ROOT(&dsq->priq) && nldsq_next_task(dsq, NULL, false))"
+                  evaluated_at: {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1562}
+                  checked_by: [dispatch_enqueue]
+                  on_failure: error
+                  note: "PRIQ branch (1554; enq_flags as left by 1551). guard 1562-1563 -> scx_error('already had FIFO-enqueued tasks') 1564, no return, the write 1610 still happens. Only detected while the rbtree is empty, i.e. on the first PRIQ insert (comment 1557-1560)."
+            basis: documented
+            evidence:
+              - {kind: kernel_comment, file: kernel/sched/ext.c, line: 8275, end_line: 8277, symbol: __scx_bpf_dsq_insert_vtime, note: "a DSQ is a FIFO or a priority queue at any given time"}
+              - {kind: kernel_comment, file: kernel/sched/ext.c, line: 1557, end_line: 1560, symbol: dispatch_enqueue}
+              - {kind: warn_only, file: kernel/sched/ext.c, line: 1562, end_line: 1565, symbol: dispatch_enqueue, note: "detection only: scx_error without return, the insert still happens"}
+            note: "Reporting check, not a dominating guard: the scheduler is aborted but this insert is done. basis is documented, not checked, for that reason."
+          - id: priq_mode_nr
+            access: {struct: scx_dispatch_q, fields: [nr], op: write, instance: dsq}
+            sites:
+              - {function: dsq_inc_nr, file: kernel/sched/ext.c, line: 1370, note: "WRITE_ONCE(dsq->nr, dsq->nr + 1); caller dispatch_enqueue 1613"}
+            when: "enq_flags & SCX_ENQ_DSQ_PRIQ"
+            requires:
+              predicates:
+                - expr: "!(RB_EMPTY_ROOT(&dsq->priq) && nldsq_next_task(dsq, NULL, false))"
+                  evaluated_at: {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1562}
+                  checked_by: [dispatch_enqueue]
+                  on_failure: error
+                  note: "PRIQ branch (1554; enq_flags as left by 1551). guard 1562-1563 -> scx_error('already had FIFO-enqueued tasks') 1564, no return, the write dsq_inc_nr 1613 -> 1370 still happens. Only detected while the rbtree is empty, i.e. on the first PRIQ insert (comment 1557-1560)."
+            basis: documented
+            evidence:
+              - {kind: kernel_comment, file: kernel/sched/ext.c, line: 8275, end_line: 8277, symbol: __scx_bpf_dsq_insert_vtime, note: "a DSQ is a FIFO or a priority queue at any given time"}
+              - {kind: kernel_comment, file: kernel/sched/ext.c, line: 1557, end_line: 1560, symbol: dispatch_enqueue}
+              - {kind: warn_only, file: kernel/sched/ext.c, line: 1562, end_line: 1565, symbol: dispatch_enqueue, note: "detection only: scx_error without return, the insert still happens"}
+            paths:
+              - root: scx_bpf_dsq_move_vtime
+                steps:
+                  - {function: scx_bpf_dsq_move_vtime, file: kernel/sched/ext.c, line: 8651, call: "scx_dsq_move((struct bpf_iter_scx_dsq_kern *)it__iter, p, dsq_id, enq_flags | SCX_ENQ_DSQ_PRIQ)", held: []}
+                  - {function: scx_dsq_move, file: kernel/sched/ext.c, line: 8423, call: "move_task_between_dsqs(sch, p, enq_flags, src_dsq, dst_dsq)", held: [{lock: rq, instance: src_rq}, {lock: dsq, instance: src_dsq}]}
+                  - {function: move_task_between_dsqs, file: kernel/sched/ext.c, line: 2506, call: "dispatch_enqueue(sch, dst_rq, dst_dsq, p, enq_flags)", held: [{lock: rq, instance: dst_rq}], note: "non-local destination; src_dsq->lock dropped at 2504"}
+                  - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1613, call: "dsq_inc_nr(dsq, p, enq_flags)", held: [{lock: rq, instance: rq}, {lock: dsq, instance: dsq}], note: "after the check at 1562; dsq->lock taken at 1529"}
+                  - {function: dsq_inc_nr, file: kernel/sched/ext.c, line: 1370, held: [{lock: dsq, instance: dsq}]}
+            note: "Reporting check, not a dominating guard (basis documented). Only the call from dispatch_enqueue 1613 is covered (see paths). The other caller, move_local_task_to_local_dsq 2266, inserts into a local DSQ without passing this check, so a consumer should match 1370 only on paths through dispatch_enqueue."
+          - id: fifo_mode_list
+            access: {struct: scx_dispatch_q, fields: [list], op: write, instance: dsq}
+            sites:
+              - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1593, note: "list_add (SCX_ENQ_HEAD / SCX_ENQ_PREEMPT)"}
+              - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1603, note: "list_add_tail"}
+            when: "!(enq_flags & SCX_ENQ_DSQ_PRIQ)"
+            requires:
+              predicates:
+                - expr: "RB_EMPTY_ROOT(&dsq->priq)"
+                  evaluated_at: {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1588}
+                  checked_by: [dispatch_enqueue]
+                  on_failure: error
+                  note: "FIFO branch (1586). guard 1588 -> scx_error('already had PRIQ-enqueued tasks') 1589, no return, the write 1593, 1603 still happens."
+            basis: documented
+            evidence:
+              - {kind: kernel_comment, file: kernel/sched/ext.c, line: 8275, end_line: 8277, symbol: __scx_bpf_dsq_insert_vtime, note: "a DSQ is a FIFO or a priority queue at any given time"}
+              - {kind: kernel_comment, file: kernel/sched/ext.c, line: 1587, symbol: dispatch_enqueue}
               - {kind: warn_only, file: kernel/sched/ext.c, line: 1588, end_line: 1590, symbol: dispatch_enqueue, note: "detection only: scx_error without return, the insert still happens"}
             note: "Reporting check, not a dominating guard: the scheduler is aborted but this insert is done. basis is documented, not checked, for that reason."
+          - id: fifo_mode_first_task
+            access: {struct: scx_dispatch_q, fields: [first_task], op: write, instance: dsq}
+            sites:
+              - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1596, note: "rcu_assign_pointer, head insert into a non-built-in DSQ"}
+              - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1605, note: "rcu_assign_pointer, tail insert into an empty non-built-in DSQ"}
+            when: "!(enq_flags & SCX_ENQ_DSQ_PRIQ)"
+            requires:
+              predicates:
+                - expr: "RB_EMPTY_ROOT(&dsq->priq)"
+                  evaluated_at: {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1588}
+                  checked_by: [dispatch_enqueue]
+                  on_failure: error
+                  note: "FIFO branch (1586). guard 1588 -> scx_error('already had PRIQ-enqueued tasks') 1589, no return, the write 1596, 1605 still happens."
+            basis: documented
+            evidence:
+              - {kind: kernel_comment, file: kernel/sched/ext.c, line: 8275, end_line: 8277, symbol: __scx_bpf_dsq_insert_vtime, note: "a DSQ is a FIFO or a priority queue at any given time"}
+              - {kind: kernel_comment, file: kernel/sched/ext.c, line: 1587, symbol: dispatch_enqueue}
+              - {kind: warn_only, file: kernel/sched/ext.c, line: 1588, end_line: 1590, symbol: dispatch_enqueue, note: "detection only: scx_error without return, the insert still happens"}
+            note: "Reporting check, not a dominating guard: the scheduler is aborted but this insert is done. basis is documented, not checked, for that reason."
+          - id: fifo_mode_seq
+            access: {struct: scx_dispatch_q, fields: [seq], op: write, instance: dsq}
+            sites:
+              - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1610, note: "WRITE_ONCE(dsq->seq, dsq->seq + 1), after both branches"}
+            when: "!(enq_flags & SCX_ENQ_DSQ_PRIQ)"
+            requires:
+              predicates:
+                - expr: "RB_EMPTY_ROOT(&dsq->priq)"
+                  evaluated_at: {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1588}
+                  checked_by: [dispatch_enqueue]
+                  on_failure: error
+                  note: "FIFO branch (1586). guard 1588 -> scx_error('already had PRIQ-enqueued tasks') 1589, no return, the write 1610 still happens."
+            basis: documented
+            evidence:
+              - {kind: kernel_comment, file: kernel/sched/ext.c, line: 8275, end_line: 8277, symbol: __scx_bpf_dsq_insert_vtime, note: "a DSQ is a FIFO or a priority queue at any given time"}
+              - {kind: kernel_comment, file: kernel/sched/ext.c, line: 1587, symbol: dispatch_enqueue}
+              - {kind: warn_only, file: kernel/sched/ext.c, line: 1588, end_line: 1590, symbol: dispatch_enqueue, note: "detection only: scx_error without return, the insert still happens"}
+            note: "Reporting check, not a dominating guard: the scheduler is aborted but this insert is done. basis is documented, not checked, for that reason."
+          - id: fifo_mode_nr
+            access: {struct: scx_dispatch_q, fields: [nr], op: write, instance: dsq}
+            sites:
+              - {function: dsq_inc_nr, file: kernel/sched/ext.c, line: 1370, note: "WRITE_ONCE(dsq->nr, dsq->nr + 1); caller dispatch_enqueue 1613"}
+            when: "!(enq_flags & SCX_ENQ_DSQ_PRIQ)"
+            requires:
+              predicates:
+                - expr: "RB_EMPTY_ROOT(&dsq->priq)"
+                  evaluated_at: {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1588}
+                  checked_by: [dispatch_enqueue]
+                  on_failure: error
+                  note: "FIFO branch (1586). guard 1588 -> scx_error('already had PRIQ-enqueued tasks') 1589, no return, the write dsq_inc_nr 1613 -> 1370 still happens."
+            basis: documented
+            evidence:
+              - {kind: kernel_comment, file: kernel/sched/ext.c, line: 8275, end_line: 8277, symbol: __scx_bpf_dsq_insert_vtime, note: "a DSQ is a FIFO or a priority queue at any given time"}
+              - {kind: kernel_comment, file: kernel/sched/ext.c, line: 1587, symbol: dispatch_enqueue}
+              - {kind: warn_only, file: kernel/sched/ext.c, line: 1588, end_line: 1590, symbol: dispatch_enqueue, note: "detection only: scx_error without return, the insert still happens"}
+            paths:
+              - root: scx_bpf_dsq_move
+                steps:
+                  - {function: scx_bpf_dsq_move, file: kernel/sched/ext.c, line: 8626, call: "scx_dsq_move((struct bpf_iter_scx_dsq_kern *)it__iter, p, dsq_id, enq_flags)", held: []}
+                  - {function: scx_dsq_move, file: kernel/sched/ext.c, line: 8423, call: "move_task_between_dsqs(sch, p, enq_flags, src_dsq, dst_dsq)", held: [{lock: rq, instance: src_rq}, {lock: dsq, instance: src_dsq}]}
+                  - {function: move_task_between_dsqs, file: kernel/sched/ext.c, line: 2506, call: "dispatch_enqueue(sch, dst_rq, dst_dsq, p, enq_flags)", held: [{lock: rq, instance: dst_rq}], note: "non-local destination; src_dsq->lock dropped at 2504"}
+                  - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1613, call: "dsq_inc_nr(dsq, p, enq_flags)", held: [{lock: rq, instance: rq}, {lock: dsq, instance: dsq}], note: "after the check at 1588; dsq->lock taken at 1529"}
+                  - {function: dsq_inc_nr, file: kernel/sched/ext.c, line: 1370, held: [{lock: dsq, instance: dsq}]}
+            note: "Reporting check, not a dominating guard (basis documented). Only the call from dispatch_enqueue 1613 is covered (see paths). The other caller, move_local_task_to_local_dsq 2266, inserts into a local DSQ without passing this check, so a consumer should match 1370 only on paths through dispatch_enqueue."
         applies_to: [scx_bpf_dsq_insert, scx_bpf_dsq_insert___v2, scx_bpf_dsq_insert_vtime, __scx_bpf_dsq_insert_vtime, scx_bpf_dsq_move, scx_bpf_dsq_move_vtime]
         enforcement:
           expected: runtime
