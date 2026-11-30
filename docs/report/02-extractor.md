@@ -14,7 +14,8 @@ kernel tree ──build_kernel_ir.sh──► build_policy.ll, core.ll ──scx
 
 **IR build (B2).** `extractor/build_kernel_ir.sh` checks that the tree is the pinned commit, configures it with
 `defconfig`, the upstream sched_ext selftest fragment and the options of Epic D's test VM (sched_ext, BTF,
-lockdep, plus `SCHED_CORE`), runs `make prepare` and only the two Kbuild `.ll` targets. Building the IR takes about
+lockdep, plus `SCHED_CORE`), runs `make prepare` and only the two Kbuild `.ll` targets. It writes a manifest
+(kernel commit, clang version, `.config` hash, IR hashes) that is committed next to the reference graph. Building the IR takes about
 30 s on 4 cores instead of a full kernel build. We keep the kernel's normal `-O2`: lowering the optimisation level
 breaks the kernel's compile-time assertions, and the optimised IR is what actually runs. DWARF debug info is the
 key input. It gives source lines, struct member names and, through `inlinedAt`, the functions that were inlined.
@@ -42,27 +43,37 @@ memory accesses and lock operations become events of the scheduler function that
 at which the invariants are stated. Macros such as `scx_error()`, `WARN_ON_ONCE()`, `lockdep_assert_held()` and
 `guard(...)` have no frame of their own and are recognised by what they expand to: a call to `scx_exit()` with an
 `SCX_EXIT_ERROR` kind, a `ud2` + `__bug_table` asm, `lock_is_held_type()` followed by a comparison with 0
-(held) or 1 (not held), and the out-of-line `_raw_spin_*` / `raw_spin_rq_*` / `_task_rq_lock` calls.
+(held) or 1 (not held) inside a `lockdep_assert*()`, and the out-of-line `_raw_spin_*` / `raw_spin_rq_*` /
+`_task_rq_lock` calls. `lockdep_is_held()` outside an assertion (one side of the `||` in
+`rcu_dereference_protected()`) is not an assertion. The wrapper names are matched on the lock word, so
+`rq_clock*()` stays an ordinary callee.
 
 **Fields (B5).** A pointer is resolved to a root struct and byte offset (struct GEPs with offsets from the IR
 type layout, byte GEPs, typed debug values, loads of pointer fields, and `container_of` both as a negative
 offset and in clang's folded form). The member name then comes from DWARF. The computed IR layout equals the
 DWARF offsets for every tracked struct. Fields are named by the outermost tracked struct (`task_struct.scx.slice`,
-`rq.scx.nr_immed`) and stop at generic containers (`list_head`, `rb_node`, atomics, locks, `cpumask`).
+`rq.scx.nr_immed`) and stop at generic containers (`list_head`, `rb_node`, atomics, locks, `cpumask`). A pointer
+`phi`/`select` is followed only when every input resolves to the same place.
 
 **Events (B6).** Events are ordered by source line and column (then IR position). This is program order for
 straight-line code but is not a control-flow graph; that limit is stated in the contract so that consumers
 treat ordering across branches as unknown. Lock events carry a class token (`rq`, `dsq`, `pi_lock`, or a global
-name) and `expr`, the argument as written in the source (`&dsq->lock`, `dst_rq`), so that C can bind a token to
-a specific instance. Guards combine the IR and the source. A conditional branch on a line `if (cond)` is a guard
+name), taken from the struct that declares the lock member, and `expr`, the argument as written in the source
+(`&dsq->lock`, `dst_rq`), so that C can bind a token to a specific instance. Under `CONFIG_SCHED_CORE`,
+`raw_spin_rq_unlock()` unlocks through `rq_lockp()`, which picks one of two locks; the enclosing rq wrapper still
+makes it an `rq` unlock. Writes and atomics also carry `expr`, the object written (`p`, `dsq`, `this_rq()`), and
+an `op` read from the source (`or` for `|=`, `andnot`, `inc`, `dec`, `list_add`, ...). Calls to the out-of-line
+`rb_erase()`/`rb_insert_color()` count as writes of the node and root they are given. Guards combine the IR and the source. A conditional branch on a line `if (cond)` is a guard
 when its branch ends in `return` (`error` if it also calls `scx_error`/WARN), `goto`/`break`/`continue`, or a
 single assignment without `else` (`fallback`). Because a branch often sits in inlined callee code
 (`if (!ops_cpu_valid(...)) return;`), the enclosing call-site lines are checked too. Stores the optimizer merged
-into a line-0 location are placed on the source lines that assign the field.
+into a line-0 location are placed on the source lines that assign the field, matched by its path below the
+root struct (`->scx.flags`, not any `->flags`).
 
 **Indirect calls (B7).** Calls through function pointers are never dropped. They are named by the slot they
 load from: `ops.<op>` for `SCX_CALL_OP*` into the BPF scheduler (`ops.enqueue` at ext.c:1948, `ops.dispatch` at
-2840/2844), `sched_class.<method>` for scheduling-class methods, `<struct>.<member>` otherwise. They are not
+2840/2844), `sched_class.<method>` for scheduling-class methods, `<struct>.<member>` otherwise (`<anon>.<member>` for an
+unnamed struct). They are not
 resolved to implementations: BPF ops are not in the kernel image, and a `sched_class` method may belong to any
 class.
 
@@ -80,20 +91,23 @@ All runs read the same IR (157k + 88k lines of `.ll`) and use about 160 MB of me
 
 | Scope | Time | Nodes (kfunc / internal / boundary / external) | Edges | Events | Max depth |
 |---|---|---|---|---|---|
-| default | 6.4 s | 208 (59 / 106 / 11 / 32) | 376 | 831 | 5 |
-| `--expand kernel/sched/core.c` | 6.6 s | 227 (59 / 128 / 7 / 33) | 415 | 915 | 7 |
-| everything in the IR | 6.2 s | 241 (59 / 147 / 0 / 35) | 443 | 973 | 10 |
+| default | 6.2 s | 208 (59 / 106 / 11 / 32) | 376 | 842 | 5 |
+| `--expand kernel/sched/core.c` | 6.9 s | 228 (59 / 129 / 7 / 33) | 416 | 929 | 7 |
+| everything in the IR | 6.2 s | 242 (59 / 148 / 0 / 35) | 444 | 984 | 10 |
 
 Most of the time is parsing; graph construction is linear in the IR size, so analysing more of the kernel
 mainly costs building more `.ll` files. With the default scope the graph contains 188 guards, 25 lock and
-33 unlock events, 29 lockdep assertions, 44 `scx_error` and 35 WARN sites, 84 writes and 17 atomic operations
-on 40 distinct scheduler-state fields, and 5 indirect calls (all `SCX_CALL_OP` into BPF or `cpufreq` hooks).
+33 unlock events, 24 lockdep assertions, 44 `scx_error` and 35 WARN sites, 98 writes and 19 atomic operations
+on 47 distinct scheduler-state fields, and 5 indirect calls (all `SCX_CALL_OP` into BPF or `cpufreq` hooks).
 
 **Validation.** The hand-written fixture (`contracts/fixtures/callgraph.example.json`) was written from the v7.1
-source independently of the extractor. Of its 98 call edges, written fields and non-call events, the extractor
-reproduces 92 with the same line. All six misses are writes to a DSQ's list head or rbtree root: they happen
-through neighbour pointers loaded from the task's list node, or inside the out-of-line `rb_erase()`, so the
-extractor cannot tell which struct they hit. In addition the tests check, on the real IR, that every callee has a
+source independently of the extractor. It covers 27 of the 208 nodes (the paths of `scx_bpf_dsq_insert`,
+`scx_bpf_dsq_move_to_local` and `scx_bpf_kick_cpu`). Of its 106 facts (28 call edges, 18 written fields and 60
+non-call events), the extractor reproduces 101 with the same line. This measures agreement on that sample, not
+recall over the whole graph. All five misses are the `scx_dispatch_q.list` write in `task_unlink_from_dsq` and
+`move_local_task_to_local_dsq`: `list_del_init()` writes the list head through the neighbour pointers loaded from
+the task's list node, and the `list_add()`/`list_add_tail()` pair is merged into a store through a pointer `phi`
+of the head and a neighbour, so the extractor cannot tell which struct is hit. In addition the tests check, on the real IR, that every callee has a
 `call` event and every written field a `write`/`atomic` event, as the contract requires. They also check that
 known facts are present: the dsq lock in `consume_dispatch_q`, the `dsq`/`rq` assertions in
 `move_local_task_to_local_dsq`, the `ops_cpu_valid` guard in `scx_kick_cpu`, and `rq.scx.nr_immed` through
@@ -113,3 +127,9 @@ known facts are present: the dsq lock in `consume_dispatch_q`, the `dsq`/`rq` as
   kernel are `external` leaves, and indirect calls are named but not resolved.
 - **x86-64 only.** Atomic and WARN detection rely on x86 inline asm, and the layout code assumes the x86-64 data
   layout.
+- **Toolchain and config.** Inlining at `-O2` decides which helpers are nodes (`cpu_rq()`, for example, is never
+  one), and Kconfig decides which code exists. Another clang version or config can give a slightly different
+  graph. The reference graph's `generator` names the clang version and `.config` hash, and
+  `extractor/out/v7.1.ir-manifest.txt` records the build, so a regenerated graph can be checked for comparability.
+- **Source-level `expr`.** The object of a write is its source spelling. A local alias (`this_scx->cpus_to_kick`)
+  is not followed back to the struct that owns it.
