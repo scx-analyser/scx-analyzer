@@ -103,12 +103,25 @@ invariants:
                   - {function: consume_dispatch_q, file: kernel/sched/ext.c, line: 2543, call: "move_local_task_to_local_dsq(sch, p, enq_flags, dsq, rq)", held: [{lock: rq, instance: rq}, {lock: dsq, instance: dsq}], note: "task_unlink_from_dsq(p, dsq) at 2542: nodes empty, p->scx.dsq == dsq retained"}
                   - {function: move_local_task_to_local_dsq, file: kernel/sched/ext.c, line: 2267, held: [{lock: rq, instance: dst_rq}, {lock: dsq, instance: src_dsq}]}
             note: "Expected-accept case: the consume path above reaches 2261-2267 with a non-NULL p->scx.dsq (== src_dsq) and empty linkage nodes. It must not be reported against link_once."
-          - id: nr_with_list
-            access: {struct: scx_dispatch_q, fields: [list, priq, nr], op: write, instance: dsq}
+          - id: dsq_links
+            access: {struct: scx_dispatch_q, fields: [list, priq], op: write, instance: dsq}
             sites:
-              - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1568, end_line: 1605, note: "rb_add 1568, list_add* 1579-1603 (priq / list)"}
-              - {function: dsq_inc_nr, file: kernel/sched/ext.c, line: 1370, note: "WRITE_ONCE(dsq->nr, dsq->nr + 1), called from dispatch_enqueue 1613"}
+              - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1568, end_line: 1605, note: "rb_add 1568, list_add* 1579-1603"}
               - {function: task_unlink_from_dsq, file: kernel/sched/ext.c, line: 1652, end_line: 1657, note: "rb_erase 1652, list_del_init 1657"}
+            when: "dsq->id != SCX_DSQ_LOCAL"
+            requires:
+              locks:
+                - {lock: dsq, instance: dsq, state: held}
+            basis: observed
+            evidence:
+              - {kind: acquired_on_path, file: kernel/sched/ext.c, line: 1528, end_line: 1530, symbol: dispatch_enqueue}
+              - {kind: lockdep_assert, file: kernel/sched/ext.c, line: 1729, symbol: dispatch_dequeue_locked}
+              - {kind: lockdep_assert, file: kernel/sched/ext.c, line: 2412, symbol: unlink_dsq_and_lock_src_rq}
+            note: "nr is updated by the same callers in the same critical section, see nr_with_list."
+          - id: nr_with_list
+            access: {struct: scx_dispatch_q, fields: [nr], op: write, instance: dsq}
+            sites:
+              - {function: dsq_inc_nr, file: kernel/sched/ext.c, line: 1370, note: "WRITE_ONCE(dsq->nr, dsq->nr + 1), called from dispatch_enqueue 1613"}
               - {function: dsq_dec_nr, file: kernel/sched/ext.c, line: 1408, note: "WRITE_ONCE(dsq->nr, dsq->nr - 1), called from task_unlink_from_dsq 1658"}
             when: "dsq->id != SCX_DSQ_LOCAL"
             requires:

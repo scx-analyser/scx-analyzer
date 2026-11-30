@@ -118,6 +118,7 @@ class I2StoreSites(unittest.TestCase):
         lines = {(s["function"], s["line"]) for s in ob["sites"]}
         self.assertIn(("dsq_inc_nr", 1370), lines)
         self.assertIn(("dsq_dec_nr", 1408), lines)
+        self.assertEqual(ob["access"]["fields"], ["nr"])
         ends = {p["steps"][-1]["function"] for p in ob["paths"]}
         self.assertEqual(ends, {"dsq_inc_nr", "dsq_dec_nr"})
 
