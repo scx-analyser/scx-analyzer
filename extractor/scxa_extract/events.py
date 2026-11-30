@@ -480,7 +480,8 @@ def _top_level_args(text: str) -> list[str]:
 
 def write_op(source: Source, file: str, line: int, field: str) -> str | None:
     """Refines a plain store (`set`) from the source: `|=` or, `&= ~` andnot, `++` inc,
-    `--` dec, rcu_assign_pointer() rcu_assign."""
+    `--` dec, rcu_assign_pointer() rcu_assign, and list_add/list_del for a store that the
+    optimizer merged out of an inlined list helper (it has no inline frame left)."""
     text = _strip_comments(source.line(file, line))
     m = re.search(member_re(field), text)
     if not m:
@@ -488,6 +489,9 @@ def write_op(source: Source, file: str, line: int, field: str) -> str | None:
     before = text[:m.start()]
     if re.search(r"\brcu_assign_pointer\s*\([^;,]*$", before):
         return "rcu_assign"
+    helper = re.search(r"\b((?:__)?(?:list|hlist|llist)_\w+|INIT_LIST_HEAD)\s*\([^;]*$", before)
+    if helper:      # a store merged out of an inlined list_add()/list_del() call
+        return list_op(helper.group(1))
     after = re.sub(r"^\s*\[[^\]]*\]", "", text[m.end():])
     base = _base_before(text, m.start()) or ""
     pre = before.rstrip()
