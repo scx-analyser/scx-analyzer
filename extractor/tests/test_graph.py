@@ -95,6 +95,9 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(("direct", "leaf.constprop.0"), call_target(insts[0]))
         self.assertEqual(("indirect", "%fp"), call_target(insts[3]))
         self.assertEqual(["ptr noundef %p"], call_args(insts[3]))
+        from extractor.scxa_extract.ir import Instruction
+        named = Instruction("%r = call %struct.pair @pair_of(ptr %p), !dbg !1", "%r", 1, "entry")
+        self.assertEqual(("direct", "pair_of"), call_target(named))     # named struct return type
 
     def test_btf_kfunc_sets_only_scx_sets(self):
         self.assertEqual({"scx_kfunc_ids_any": ["kfunc_a"]}, btf_kfunc_sets(self.module))
@@ -231,6 +234,7 @@ entry:
         if pinned:
             with self.assertRaisesRegex(ValueError, "KERNEL_COMMIT pins"):
                 extract.graph_version({"kernel_tag": "v7.1", "kernel_commit": "0" * 40})
+        self.assertEqual(("unpinned", None), extract.graph_version({}))     # --ir without a manifest
 
 
 @unittest.skipUnless((BUILD / "kernel/sched/build_policy.ll").exists(),

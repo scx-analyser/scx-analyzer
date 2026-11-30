@@ -23,10 +23,15 @@ extractor/build_kernel_ir.sh --kernel-src /path/to/linux --build-dir /tmp/kir -j
 Requirements: `clang`, `ld.lld`, `llvm-ar` (LLVM 18 tested), `make`, `flex`, `bison`, `bc`, `libelf-dev`,
 `libssl-dev` (Ubuntu: `apt-get install clang lld llvm flex bison bc libelf-dev libssl-dev`).
 
-The script checks that the kernel tree is the pinned commit (`KERNEL_COMMIT`, else v7.1 =
-`8cd9520d35a6c38db6567e97dd93b1f11f185dc6`) with no local changes under `kernel/sched` or `include`,
-then runs `defconfig` + `tools/testing/selftests/sched_ext/config` + `extractor/kernel.config`,
-`make prepare` and the two Kbuild `.ll` targets. It does not build a full kernel (about 30 s on 4 cores).
+The build never reads the kernel repository's working tree. The script exports the pinned commit
+(`KERNEL_COMMIT`, else v7.1 = `8cd9520d35a6c38db6567e97dd93b1f11f185dc6`) from the repository's object store with
+`git archive` into `extractor/build/src/` (fetching the commit first if the repository lacks it), and builds that
+snapshot. Local edits, files hidden from `git status` by `--assume-unchanged` / `--skip-worktree`, edited build
+helpers (`scripts/kconfig/merge_config.sh`, Kconfig, `scripts/Makefile.build`) and the checked-out HEAD therefore
+cannot change what is built; if the commit cannot be exported the script stops before running `make` and keeps the
+previous manifest. It then runs `defconfig` + `tools/testing/selftests/sched_ext/config` +
+`extractor/kernel.config`, `make prepare` and the two Kbuild `.ll` targets. It does not build a full kernel (about
+35 s on 4 cores, including the export).
 
 Output in `extractor/build/` (git-ignored):
 
@@ -34,15 +39,20 @@ Output in `extractor/build/` (git-ignored):
 |---|---|
 | `kernel/sched/build_policy.ll` | `ext.c` and `ext_idle.c` (both `#include`d by `build_policy.c`), with DWARF debug info |
 | `kernel/sched/core.ll` | `core.c` |
+| `src/` | the snapshot of the pinned commit that was built (debug info points here) |
 | `.config` | the exact configuration |
-| `ir-manifest.txt` | kernel commit, clang version, config SHA-256, IR SHA-256s |
+| `ir-manifest.txt` | kernel tag and commit, how the source was obtained, clang version, config SHA-256, IR SHA-256s; written only when the build completes |
 
 The IR is built at the kernel's normal `-O2`, so small static helpers (for example `mark_direct_dispatch`) are
 inlined. Their call sites survive as `inlinedAt` debug locations, which the extractor uses to rebuild the calls.
 `extractor/kernel.config` has the same sched_ext/BTF/lockdep fragment as Epic D's `validation/vm/config`,
 plus `CONFIG_SCHED_CORE`. The base configs differ (`defconfig` here, virtme-ng's minimal config in D), so options
 outside the fragment, such as the preemption model, can differ between the analysed kernel and the test VM.
-With `--allow-kernel-mismatch` the manifest says `kernel_mismatch: true` instead of a `kernel_tag`.
+`--allow-kernel-mismatch` is for exploratory runs: it builds the repository's working tree as it is (HEAD plus
+any local changes). Those bytes are not verified, so the manifest says `kernel_mismatch: true` and
+`kernel_source: working tree (clean|modified; not verified)` instead of a `kernel_tag`, even when HEAD is the pinned
+commit; a failing `git status` stops the script. `extractor/tests/test_build_script.py` checks these cases with stub
+tools (no clang needed).
 
 ## Extracting the call graph (B3)
 
@@ -86,7 +96,8 @@ Roots are always expanded. With the defaults, v7.1 gives 267 nodes (59 kfuncs, 9
 The kernel tree is inferred from the IR's debug info (pass `--kernel` if it moved); it is needed for `end_line`.
 `kernel_version`/`kernel_commit` come from `ir-manifest.txt`: `unpinned` for a tree built with
 `--allow-kernel-mismatch`, otherwise the built tag, and an error if the built commit differs from `KERNEL_COMMIT`
-(stale IR from before the pin moved). If two different functions share a name, the `kernel/sched/ext*.c` one keeps
+(stale IR from before the pin moved). `--ir` files are labelled from the manifest of the build directory they
+are in; without one the graph says `unpinned` with no `kernel_commit`. If two different functions share a name, the `kernel/sched/ext*.c` one keeps
 the plain name and the others are keyed `name@file:line`.
 
 Notes:
