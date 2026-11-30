@@ -12,7 +12,9 @@ kernel tree ──build_kernel_ir.sh──► build_policy.ll, core.ll ──scx
  (pinned)     clang -O2 + DWARF       (ext.c, ext_idle.c, core.c)    (Python, no LLVM bindings)
 ```
 
-**IR build (B2).** `extractor/build_kernel_ir.sh` checks that the tree is the pinned commit, configures it with
+**IR build (B2).** `extractor/build_kernel_ir.sh` exports the pinned commit from the kernel repository's object store
+(`git archive`) into a fresh snapshot, so local edits, files hidden from `git status` and edited build helpers cannot
+reach the build, and builds that snapshot. It configures it with
 `defconfig`, the upstream sched_ext selftest fragment and the options of Epic D's test VM (sched_ext, BTF,
 lockdep, plus `SCHED_CORE`), runs `make prepare` and only the two Kbuild `.ll` targets. It writes a manifest
 (kernel commit, clang version, `.config` hash, IR hashes) that is committed next to the reference graph. Building the IR takes about
@@ -52,7 +54,9 @@ at which the invariants are stated. Macros such as `scx_error()`, `WARN_ON_ONCE(
 
 **Fields (B5).** A pointer is resolved to a root struct and byte offset (struct GEPs with offsets from the IR
 type layout, byte GEPs, typed debug values, loads of pointer fields, and `container_of` both as a negative
-offset and in clang's folded form). The member name then comes from DWARF. The computed IR layout equals the
+offset and in clang's folded form, but only from a tracked struct, since the only tracked container of an
+untracked type is not necessarily the real one). Debug values written as `%x - N` (`DW_OP_minus`, used for
+`list_for_each_entry()` cursors) are typed at offset N. The member name then comes from DWARF. The computed IR layout equals the
 DWARF offsets for every tracked struct. Fields are named by the outermost tracked struct (`task_struct.scx.slice`,
 `rq.scx.nr_immed`) and stop at generic containers (`list_head`, `rb_node`, atomics, locks, `cpumask`). A pointer
 `phi`/`select` is followed only when every input resolves to the same place.
@@ -72,7 +76,9 @@ cleanup up to the end of the function (`goto out;` before `out: local_irq_restor
 the guards on v7.1); any other `goto`, such as `goto retry;`, is `continue`. Because a branch often sits in inlined callee code
 (`if (!ops_cpu_valid(...)) return;`), the enclosing call-site lines are checked too. Stores the optimizer merged
 into a line-0 location are placed on the source lines that assign the field, matched by its path below the
-root struct (`->scx.flags`, not any `->flags`).
+root struct (`->scx.flags`, not any `->flags`). Events inside a guard's branch (the unlock and calls before an
+early `return`, for example) are listed just before the guard with its condition in `cond`, so a consumer that
+follows the guard's continuation does not see them on the fall-through path (71 events on v7.1).
 
 **Indirect calls (B7).** Calls through function pointers are never dropped. They are named by the slot they
 load from: `ops.<op>` for `SCX_CALL_OP*` into the BPF scheduler (`ops.enqueue` at ext.c:1948, `ops.dispatch` at
@@ -95,14 +101,14 @@ All runs read the same IR (157k + 88k lines of `.ll`) and use about 160 MB of me
 
 | Scope | Time | Nodes (kfunc / internal / boundary / external) | Edges | Events | Max depth |
 |---|---|---|---|---|---|
-| default | 6.5 s | 199 (59 / 98 / 10 / 32) | 367 | 825 | 5 |
-| `--expand kernel/sched/core.c` | 7.3 s | 219 (59 / 120 / 7 / 33) | 406 | 907 | 7 |
-| everything in the IR | 6.5 s | 233 (59 / 139 / 0 / 35) | 434 | 962 | 10 |
+| default | 6.8 s | 199 (59 / 98 / 10 / 32) | 367 | 825 | 5 |
+| `--expand kernel/sched/core.c` | 6.4 s | 219 (59 / 120 / 7 / 33) | 406 | 907 | 7 |
+| everything in the IR | 6.3 s | 233 (59 / 139 / 0 / 35) | 435 | 963 | 10 |
 
 Most of the time is parsing; graph construction is linear in the IR size, so analysing more of the kernel
 mainly costs building more `.ll` files. With the default scope the graph contains 187 guards, 22 lock and
-30 unlock events, 24 lockdep assertions, 44 `scx_error` and 35 WARN sites, 97 writes and 19 atomic operations
-on 47 distinct scheduler-state fields, and 5 indirect calls (all `SCX_CALL_OP` into BPF or `cpufreq` hooks).
+30 unlock events, 24 lockdep assertions, 44 `scx_error` and 36 WARN sites, 97 writes and 18 atomic operations
+on 45 distinct scheduler-state fields, and 5 indirect calls (all `SCX_CALL_OP` into BPF or `cpufreq` hooks).
 
 **Validation.** The hand-written fixture (`contracts/fixtures/callgraph.example.json`) was written from the v7.1
 source independently of the extractor. It covers 27 of the 199 nodes (the paths of `scx_bpf_dsq_insert`,
@@ -119,8 +125,8 @@ known facts are present: the dsq lock in `consume_dispatch_q`, the `dsq`/`rq` as
 
 ## 2.4 Limitations
 
-- **No control flow.** Events are ordered but carry no branch structure (`cond` is not filled on non-guard
-  events), and loops are not represented. Consumers must not assume an event happens on every path.
+- **No control flow.** Events are ordered and only the branches of guards are marked (their events carry the
+  guard's `cond`); an event inside an ordinary `if`/`else` has no `cond`, and loops are not represented. Consumers must not assume an event happens on every path.
 - **Aliasing.** Accesses through pointers whose type is lost (list neighbours, `phi`/`select` of pointers,
   pointers returned by out-of-line calls) are not attributed to a field. Bitfield storage is not attributed.
 - **Guards from source text.** The guard `action` is read from the source of the `if` and, for a `goto`, of the
