@@ -639,15 +639,17 @@ class ControlFlowReviewTests(unittest.TestCase):
         return LocksetTests.run_nodes(self, nodes, **kwargs)
 
     def annotation(self, event, effect=ControlEffect.FALLTHROUGH, *, function="root", index=0,
-                   branch_when=None):
+                   branch_when=None, immediate_return=False):
         ref = SourceReference("synthetic.c", function, event["line"], event["line"],
                               "synthetic-c3-v1", "synthetic-control")
-        return ControlSemantics.for_event(function, index, event, effect, ref, branch_when=branch_when)
+        return ControlSemantics.for_event(function, index, event, effect, ref, branch_when=branch_when,
+                                          immediate_return=immediate_return)
 
-    def return_guard(self, *, function="root", index=0, branch_when=GuardBranch.CONDITION_TRUE):
+    def return_guard(self, *, function="root", index=0, branch_when=GuardBranch.CONDITION_TRUE,
+                     immediate_return=False):
         event = {"kind": "guard", "cond": "invalid_argument", "action": "return", "line": 10}
         return event, self.annotation(event, ControlEffect.EARLY_RETURN, function=function,
-                                      index=index, branch_when=branch_when)
+                                      index=index, branch_when=branch_when, immediate_return=immediate_return)
 
     def test_nonterminating_warn_before_lock_allows_protected_write(self):
         event = {"kind": "warn", "msg": "diagnostic", "line": 1}
@@ -852,6 +854,199 @@ class ControlFlowReviewTests(unittest.TestCase):
                 bool(value)
 
 
+class EarlyReturnJoinTests(unittest.TestCase):
+    run_nodes = ControlFlowReviewTests.run_nodes
+    annotation = ControlFlowReviewTests.annotation
+    return_guard = ControlFlowReviewTests.return_guard
+    provenance = ControlFlowReviewTests.provenance
+    assert_assessments = LocksetTests.assert_assessments
+    codes = LocksetTests.codes
+
+    def test_callee_immediate_return_preserves_caller_held_lock(self):
+        guard, semantics = self.return_guard(function="leaf", immediate_return=True)
+        result = self.run_nodes({"root": node([lock(), call("leaf"), write(), unlock()]),
+                                 "leaf": node([guard])}, control_semantics=(semantics,))
+        self.assert_assessments(result, Assessment.PROTECTED)
+        leaf = next(s for s in result.summaries if s.site.function == "leaf")
+        self.assertEqual(LockState.KNOWN_HELD, leaf.exit.state(RQ))
+        self.assertEqual(LockState.KNOWN_NOT_HELD, result.exits[0].locks.state(RQ))
+        self.assertNotIn("early_return_join", self.codes(result))
+
+    def test_agreeing_exits_preserve_known_absence_and_unknown(self):
+        guard, semantics = self.return_guard(function="leaf", immediate_return=True)
+        for state, expected in ((LockState.KNOWN_NOT_HELD, Assessment.UNPROTECTED),
+                                (LockState.UNKNOWN, Assessment.UNKNOWN)):
+            with self.subTest(state=state):
+                result = self.run_nodes({"root": node([call("leaf"), write()]), "leaf": node([guard])},
+                                        entry_states={"root": Lockset.from_mapping({RQ: state})},
+                                        control_semantics=(semantics,))
+                self.assert_assessments(result, expected)
+                self.assertEqual(state, result.exits[0].locks.state(RQ))
+
+    def test_multiple_immediate_returns_all_preserve_caller_lock(self):
+        first, a = self.return_guard(function="leaf", immediate_return=True)
+        second = {**first, "line": 20, "cond": "another_argument"}
+        b = self.annotation(second, ControlEffect.EARLY_RETURN, function="leaf", index=1,
+                            branch_when=GuardBranch.CONDITION_FALSE, immediate_return=True)
+        result = self.run_nodes({"root": node([lock(), call("leaf"), write()]),
+                                 "leaf": node([first, second])}, control_semantics=(a, b))
+        self.assert_assessments(result, Assessment.PROTECTED)
+        self.assertEqual(LockState.KNOWN_HELD, next(s for s in result.summaries
+                                                  if s.site.function == "leaf").exit.state(RQ))
+
+    def test_release_on_one_exit_makes_only_that_lock_unknown(self):
+        first, a = self.return_guard(function="leaf", immediate_return=True)
+        second = {**first, "line": 20, "cond": "another_argument"}
+        b = self.annotation(second, ControlEffect.EARLY_RETURN, function="leaf", index=2,
+                            branch_when=GuardBranch.CONDITION_TRUE, immediate_return=True)
+        rules = ProtectionPolicy((ProtectionRule("root", FIELD, RQ),
+                                  ProtectionRule("root", "scx_dispatch_q.nr", DSQ)))
+        result = self.run_nodes({"root": node([call("leaf"), write(), write("scx_dispatch_q.nr")]),
+                                 "leaf": node([first, unlock(), second])}, rules=rules,
+                                entry_states={"root": Lockset.from_mapping({RQ: LockState.KNOWN_HELD,
+                                                                           DSQ: LockState.KNOWN_HELD})},
+                                control_semantics=(a, b))
+        self.assert_assessments(result, Assessment.UNKNOWN, Assessment.PROTECTED)
+        self.assertEqual(LockState.UNKNOWN, result.exits[0].locks.state(RQ))
+        self.assertEqual(LockState.KNOWN_HELD, result.exits[0].locks.state(DSQ))
+        self.assertIn("early_return_join", self.codes(result))
+
+    def test_return_snapshot_does_not_borrow_a_later_continuation_lock(self):
+        guard, semantics = self.return_guard(function="leaf", immediate_return=True)
+        result = self.run_nodes({"root": node([call("leaf"), write()]),
+                                 "leaf": node([guard, lock(), write(), unlock()])},
+                                control_semantics=(semantics,))
+        self.assert_assessments(result, Assessment.PROTECTED, Assessment.UNKNOWN)
+        self.assertEqual(("root", "leaf"), result.accesses[0].site.path)
+        self.assertEqual(LockState.UNKNOWN, result.exits[0].locks.state(RQ))
+
+    def test_exit_disagreement_does_not_taint_a_later_other_lock_acquisition(self):
+        guard, semantics = self.return_guard(function="leaf", immediate_return=True)
+        result = self.run_nodes({"root": node([call("leaf"), lock("dsq.lock"), write(), unlock("dsq.lock")]),
+                                 "leaf": node([guard, unlock()])},
+                                rules=policy("root", required=DSQ),
+                                bindings={"root": {"dsq.lock": DSQ}, "leaf": {"rq.lock": RQ}},
+                                entry_states={"root": Lockset.from_mapping({RQ: LockState.KNOWN_HELD,
+                                                                           DSQ: LockState.KNOWN_NOT_HELD})},
+                                control_semantics=(semantics,))
+        self.assert_assessments(result, Assessment.PROTECTED)
+        self.assertEqual(LockState.UNKNOWN, result.exits[0].locks.state(RQ))
+        self.assertEqual(LockState.KNOWN_NOT_HELD, result.exits[0].locks.state(DSQ))
+
+    def test_absent_return_and_released_continuation_agree(self):
+        guard, semantics = self.return_guard(function="leaf", immediate_return=True)
+        result = self.run_nodes({"root": node([call("leaf"), write()]),
+                                 "leaf": node([guard, lock(), write(), unlock()])},
+                                entry_states={"root": Lockset.from_mapping({RQ: LockState.KNOWN_NOT_HELD})},
+                                control_semantics=(semantics,))
+        self.assert_assessments(result, Assessment.PROTECTED, Assessment.UNPROTECTED)
+        self.assertEqual(LockState.KNOWN_NOT_HELD, result.exits[0].locks.state(RQ))
+
+    def test_scoped_acquisition_on_early_exit_cannot_escape_as_held(self):
+        guard, semantics = self.return_guard(function="leaf", index=1, immediate_return=True)
+        result = self.run_nodes({"root": node([call("leaf"), write()]),
+                                 "leaf": node([lock(), guard, unlock()])}, control_semantics=(semantics,))
+        self.assert_assessments(result, Assessment.UNKNOWN)
+        self.assertEqual(LockState.UNKNOWN, result.exits[0].locks.state(RQ))
+        self.assertIn("unverified_lock_escape", self.codes(result))
+
+    def test_unspecified_return_cleanup_keeps_caller_unknown(self):
+        guard, semantics = self.return_guard(function="leaf")
+        result = self.run_nodes({"root": node([lock(), call("leaf"), write()]),
+                                 "leaf": node([guard])}, control_semantics=(semantics,))
+        self.assert_assessments(result, Assessment.UNKNOWN)
+        self.assertIn("unknown_return_effects", self.codes(result))
+
+    def test_opaque_fallthrough_cannot_be_repaired_by_a_known_return_exit(self):
+        guard, semantics = self.return_guard(function="leaf", immediate_return=True)
+        result = self.run_nodes({"root": node([lock(), call("leaf"), write()]),
+                                 "leaf": node([guard, call("missing")])}, control_semantics=(semantics,))
+        self.assert_assessments(result, Assessment.UNKNOWN)
+        self.assertIn("missing_callee", self.codes(result))
+
+    def test_two_rq_objects_are_not_conflated_at_exit_join(self):
+        guard, semantics = self.return_guard(function="leaf", immediate_return=True)
+        result = self.run_nodes({"root": node([call("leaf"), write()]), "leaf": node([guard])},
+                                rules=policy("root", required=OTHER_RQ),
+                                entry_states={"root": Lockset.from_mapping({RQ: LockState.KNOWN_HELD,
+                                                                           OTHER_RQ: LockState.KNOWN_NOT_HELD})},
+                                control_semantics=(semantics,))
+        self.assert_assessments(result, Assessment.UNPROTECTED)
+        self.assertEqual(LockState.KNOWN_HELD, result.exits[0].locks.state(RQ))
+        self.assertEqual(LockState.KNOWN_NOT_HELD, result.exits[0].locks.state(OTHER_RQ))
+
+    def test_unannotated_return_still_invalidates_caller_locks(self):
+        guard, _ = self.return_guard(function="leaf", immediate_return=True)
+        result = self.run_nodes({"root": node([lock(), call("leaf"), write()]), "leaf": node([guard])})
+        self.assert_assessments(result, Assessment.UNKNOWN)
+        self.assertIn("unknown_control_flow", self.codes(result))
+
+    def test_immediate_return_does_not_repair_incomplete_or_illustrative_input(self):
+        guard, semantics = self.return_guard(function="leaf", immediate_return=True)
+        nodes = {"root": node([call("leaf"), write()]), "leaf": node([guard])}
+        for attribute in ("complete_events", "linear_events"):
+            with self.subTest(attribute=attribute):
+                result = self.run_nodes(nodes, control_semantics=(semantics,),
+                                        entry_states={"root": Lockset.from_mapping({RQ: LockState.KNOWN_HELD})},
+                                        provenance=replace(self.provenance, **{attribute: False}))
+                self.assert_assessments(result, Assessment.UNKNOWN)
+        result = analyze(graph(nodes, illustrative=True), policy("root"),
+                         provenance=self.provenance, control_semantics=(semantics,),
+                         entry_states={"root": Lockset.from_mapping({RQ: LockState.KNOWN_HELD})})
+        self.assert_assessments(result, Assessment.UNKNOWN)
+
+    def test_conditional_exit_branch_acquisition_cannot_protect_continuation(self):
+        guard, semantics = self.return_guard(function="leaf", index=1, immediate_return=True)
+        result = self.run_nodes({"root": node([call("leaf"), write()]),
+                                 "leaf": node([lock(cond="only_on_returning_branch"), guard, write()])},
+                                control_semantics=(semantics,))
+        self.assert_assessments(result, Assessment.UNKNOWN, Assessment.UNKNOWN)
+        self.assertIn("conditional_event", self.codes(result))
+
+    def test_recursion_after_an_immediate_return_stays_unknown(self):
+        guard, semantics = self.return_guard(function="leaf", immediate_return=True)
+        result = self.run_nodes({"root": node([lock(), call("leaf"), write()]),
+                                 "leaf": node([guard, call("leaf")])}, control_semantics=(semantics,))
+        self.assert_assessments(result, Assessment.UNKNOWN)
+        self.assertIn("recursion", self.codes(result))
+
+    def test_every_budget_cut_including_exit_join_is_conservative(self):
+        guard, semantics = self.return_guard(function="leaf", immediate_return=True)
+        nodes = {"root": node([call("leaf"), write()]), "leaf": node([guard])}
+        for state, expected in ((LockState.KNOWN_HELD, Assessment.PROTECTED),
+                                (LockState.KNOWN_NOT_HELD, Assessment.UNPROTECTED)):
+            kwargs = {"entry_states": {"root": Lockset.from_mapping({RQ: state})},
+                      "control_semantics": (semantics,)}
+            full = self.run_nodes(nodes, **kwargs)
+            for limit in range(1, full.work.consumed):
+                with self.subTest(state=state, limit=limit):
+                    cut = self.run_nodes(nodes, max_work=limit, **kwargs)
+                    self.assertTrue(cut.work.exhausted)
+                    self.assertEqual(limit, cut.work.consumed)
+                    self.assert_assessments(cut, Assessment.UNKNOWN)
+            boundary = self.run_nodes(nodes, max_work=full.work.consumed, **kwargs)
+            self.assertFalse(boundary.work.exhausted)
+            self.assert_assessments(boundary, expected)
+
+    def test_join_is_deterministic_and_does_not_share_entry_states(self):
+        guard, semantics = self.return_guard(function="leaf", immediate_return=True)
+        nodes = {"root": node([call("leaf"), write()]), "leaf": node([guard])}
+        entry = Lockset.from_mapping({RQ: LockState.KNOWN_HELD})
+        kwargs = {"entry_states": {"root": entry}, "control_semantics": (semantics,)}
+        self.assertEqual(self.run_nodes(nodes, **kwargs).to_json(), self.run_nodes(nodes, **kwargs).to_json())
+        self.assertEqual(LockState.KNOWN_HELD, entry.state(RQ))
+        unknown = self.run_nodes(nodes, control_semantics=(semantics,))
+        self.assert_assessments(unknown, Assessment.UNKNOWN)
+
+    def test_immediate_return_attestation_is_typed_and_only_for_return_guards(self):
+        guard, semantics = self.return_guard(immediate_return=True)
+        for value in (None, 0, 1, "yes"):
+            with self.subTest(value=value), self.assertRaises(TypeError):
+                replace(semantics, immediate_return=value)
+        with self.assertRaises(ValueError):
+            self.annotation({"kind": "warn", "line": 1}, immediate_return=True)
+
+
 class MetadataIndexTests(unittest.TestCase):
     run_nodes = LocksetTests.run_nodes
     assert_assessments = LocksetTests.assert_assessments
@@ -921,11 +1116,12 @@ class SourceHelperExampleTests(unittest.TestCase):
         self.assertEqual([("dsq_dec_nr", "scx_dispatch_q.nr", 1408), ("dsq_dec_nr", "rq.scx.nr_immed", 1417)],
                          [(a.site.function, a.field, a.site.line) for a in result.accesses])
         self.assertEqual([Assessment.PROTECTED, Assessment.PROTECTED], [a.assessment for a in result.accesses])
-        self.assertEqual(LockState.UNKNOWN, result.exits[0].locks.state(result.accesses[0].required_lock))
+        self.assertEqual(LockState.KNOWN_HELD, result.exits[0].locks.state(result.accesses[0].required_lock))
         self.assertEqual(SOURCE_COMMIT, result.provenance.source_commit)
         self.assertTrue(result.provenance.synthetic)  # hand model, not an extracted kernel trace
         self.assertEqual([GuardBranch.CONDITION_FALSE, GuardBranch.CONDITION_TRUE],
                          [s.branch_when for s in result.control_semantics])
+        self.assertTrue(all(s.immediate_return for s in result.control_semantics))
         self.assertTrue(all(f["verdict"] == "unknown" for f in to_findings(result, invariant="I1")))
 
     def test_helper_does_not_infer_entry_ownership_or_completeness(self):

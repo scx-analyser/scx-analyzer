@@ -44,7 +44,7 @@ locks and the current A3 hypotheses cannot simply become access-site policies.
 | `write` / `atomic` | Evaluate only explicit policies for that access kind. |
 | Confirmed direct `call` | Analyze with the caller's current state; propagate the conservative callee exit. |
 | Reviewed nonterminating `warn` / `error` | Preserve existing locks; do not acquire locks or repair prior uncertainty. |
-| Reviewed guard with a returning branch | Preserve the continuing path; join unknown return/cleanup effects at function exit. |
+| Reviewed guard with a returning branch | Preserve the continuation; join each exit per lock. Only an explicit immediate-return attestation preserves the returning branch's lock facts. |
 | Reviewed unconditional diagnostic exit | Stop the local body; caller locks/reachability remain UNKNOWN. |
 | Unannotated guard/error/warn, unresolved fallback/continue, conditional or unsupported lock operation | Control/effect uncertainty is sticky; later acquisitions do not recover proof of reachability. |
 | Missing/indirect/opaque call, recursion, depth or work limit | UNKNOWN effects with an explicit condition and the actual cut path. |
@@ -81,9 +81,18 @@ source verification performed by C3.
 * `EARLY_RETURN`: a guard has one actual returning branch and a lock-preserving
   continuation. It needs `action: return` **and** explicit `GuardBranch` polarity.
   C3 tracks neither predicate truth nor feasibility and derives no ownership
-  from the guard. Locks on the continuation remain usable; all possible returning
-  branches are conservatively joined to UNKNOWN at function exit, including
-  known-absent locks. A callee's continuation cannot stand for its exit effects.
+  from the guard. By default, return cleanup/effects remain unknown. Set
+  `immediate_return=True` only after reviewing that evaluation and the returning
+  branch preserve the tracked identities and have no omitted calls, cleanup or
+  lock effects. This is an explicit model attestation, never inferred from the
+  spelling of `return`. Existing annotations keep their conservative default.
+  C3 snapshots each returning branch at its guard and analyzes the continuation
+  separately. At function exit, each lock stays KNOWN_HELD or KNOWN_NOT_HELD only
+  if every exit agrees; missing facts or disagreement give UNKNOWN for that lock.
+  Agreement on UNKNOWN stays UNKNOWN. A disagreement does not erase another
+  lock's unanimous facts or taint later caller events. Opaque/unsupported return
+  effects retain sticky uncertainty. A callee's continuation cannot stand for
+  all its exits, and later acquisitions cannot change an earlier return snapshot.
 * `EXIT`: the diagnostic has no local fallthrough. Later local events are skipped.
   Return cleanup, a possible abort and the caller's continuation are not resolved;
   an explicit gap propagates UNKNOWN to the caller. Conditional exits require a
@@ -122,8 +131,12 @@ lock is still apparently held on return, its exit state becomes UNKNOWN and
 entry, released and then reacquired: comparing only entry/exit states would miss
 that case. Assertions do not certify lifetime or handoff.
 
-An explicit release still propagates KNOWN_NOT_HELD. A caller-held lock untouched
-by the callee remains held. Scope uncertainty affects only the acquired identities;
+Scope checking applies independently to each immediate-return snapshot and the
+fallthrough exit, using only acquisitions encountered before that exit. Thus an
+acquisition before a return cannot leak as HELD even when the continuation later
+releases it. An explicit release still propagates KNOWN_NOT_HELD when all exits
+agree. A caller-held lock untouched by every callee exit remains held.
+Scope uncertainty affects only the acquired identities;
 it does not suppress a later explicit unlock of another lock. Root exit ownership
 is treated the same way. Earlier protected accesses inside a trusted linear
 primitive sequence remain model assessments; they do not certify a held exit.
@@ -146,8 +159,10 @@ summaries. These are not memoized universal effects.
 
 `analyze(..., max_work=10000)` sets one deterministic budget shared by **all**
 roots and callees. A unit charges function entry, ordered-event processing or
-metadata inspection/index lookup. Each invocation indexes call locations, their
-multiplicity, edge kinds and write fields once. Coverage checks use these indexes;
+metadata inspection/index lookup, scope-exit checks and per-lock exit joins.
+Join inputs and lock comparisons are charged, so a budget cut during a join
+exports UNKNOWN rather than a partial guarantee. Each invocation indexes call
+locations, their multiplicity, edge kinds and write fields once. Coverage checks use these indexes;
 each ordered call classifies its matching edges with bounded set lookups instead
 of rescanning all edges. Duplicate metadata is folded to the same source site.
 The charged metadata work is linear in events/callee entries/distinct sites;
@@ -260,7 +275,10 @@ The model writes DSQ nr (1408), then represents the false branch of the outer
 IMMED condition (1410) as the function's implicit return at 1419. The true
 branch of the WARN condition (1413-1414) explicitly returns at 1415. The
 continuation decrements `rq.scx.nr_immed` (1417). Neither continuing branch
-changes the tracked lock; all diagnostic/return-path uncertainty joins at exit.
+changes the tracked lock. Both returning branches have explicit immediate-return
+attestations: the implicit false-IMMED exit and the WARN-triggered return have no
+cleanup, acquisition or release in this helper. Their snapshots and the normal
+exit unanimously preserve the supplied entry lock.
 There are no omitted lock-changing calls, acquisitions or lexical cleanup in
 this helper. This justifies the helper-level model attestations; it does not
 attest to any unmodeled caller or any other invocation/object.
@@ -270,7 +288,7 @@ Observed output (after the assumption banner):
 ```text
 line 1408: scx_dispatch_q.nr, local_dsq.cpu0.owning_rq.lock: known_held -> protected
 line 1417: rq.scx.nr_immed, local_dsq.cpu0.owning_rq.lock: known_held -> protected
-function exit: unknown (early-return paths/cleanup joined)
+function exit: known_held (all reviewed exits joined)
 ```
 
 Changing the entry lock to UNKNOWN or removing completeness keeps both accesses

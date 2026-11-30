@@ -55,12 +55,12 @@ def source_example(*, entry_state=LockState.KNOWN_HELD, complete_events=True):
         ControlSemantics.for_event(
             function, 1, events[1], ControlEffect.EARLY_RETURN,
             SourceReference("kernel/sched/ext.c", function, 1410, 1419),
-            branch_when=GuardBranch.CONDITION_FALSE,
+            branch_when=GuardBranch.CONDITION_FALSE, immediate_return=True,
         ),
         ControlSemantics.for_event(
             function, 2, events[2], ControlEffect.EARLY_RETURN,
             SourceReference("kernel/sched/ext.c", function, 1413, 1415),
-            branch_when=GuardBranch.CONDITION_TRUE,
+            branch_when=GuardBranch.CONDITION_TRUE, immediate_return=True,
         ),
     )
     policy = ProtectionPolicy(tuple(ProtectionRule(function, field, rq)
@@ -88,7 +88,8 @@ def main(argv=None):
             print(f"line {access.site.line}: {access.field}, {access.required_lock.name}: "
                   f"{access.observed.value} -> {access.assessment.value}")
         if args.source_example:
-            print("function exit: unknown (early-return paths/cleanup joined)")
+            rq = result.accesses[0].required_lock
+            print(f"function exit: {result.exits[0].locks.state(rq).value} (all reviewed exits joined)")
     return 0
 
 

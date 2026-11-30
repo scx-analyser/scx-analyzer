@@ -94,8 +94,10 @@ class ControlSemantics:
     """Reviewed control/lock effects of exactly one event, outside the schema.
 
     FALLTHROUGH preserves tracked locks on both diagnostic outcomes.
-    EARLY_RETURN preserves locks on the continuation; its returning branch
-    has unknown cleanup/effects. EXIT proves no local fallthrough, without
+    EARLY_RETURN preserves locks on the continuation. Only immediate_return
+    attests that evaluation and the returning branch preserve tracked locks,
+    without hidden cleanup/call effects; otherwise that exit stays unknown.
+    EXIT proves no local fallthrough, without
     claiming that the caller resumes or that exit cleanup preserves locks.
     References and attestations are supplied by the model author, not inferred.
     """
@@ -105,12 +107,14 @@ class ControlSemantics:
     effect: ControlEffect
     reference: SourceReference
     branch_when: GuardBranch | None = None
+    immediate_return: bool = False
 
     @classmethod
-    def for_event(cls, function, event_index, event, effect, reference, *, branch_when=None):
+    def for_event(cls, function, event_index, event, effect, reference, *, branch_when=None,
+                  immediate_return=False):
         if not isinstance(event, Mapping):
             raise TypeError("control event must be a mapping")
-        return cls(function, event_index, tuple(event.items()), effect, reference, branch_when)
+        return cls(function, event_index, tuple(event.items()), effect, reference, branch_when, immediate_return)
 
     def __post_init__(self) -> None:
         require_name(self.function, "control function")
@@ -128,6 +132,10 @@ class ControlSemantics:
             raise ValueError("control semantics apply only to guard/warn/error events")
         if not isinstance(self.effect, ControlEffect):
             raise TypeError("control effect must be a ControlEffect")
+        if type(self.immediate_return) is not bool:
+            raise TypeError("immediate_return must be a boolean attestation")
+        if self.immediate_return and self.effect != ControlEffect.EARLY_RETURN:
+            raise ValueError("immediate_return applies only to early-return guards")
         if self.branch_when is not None and not isinstance(self.branch_when, GuardBranch):
             raise TypeError("branch_when must be a GuardBranch")
         if self.effect == ControlEffect.EARLY_RETURN:
@@ -287,7 +295,7 @@ class _Flow:
 class _Effects:
     acquired: set[LockIdentity] = field(default_factory=set)
     released: set[LockIdentity] = field(default_factory=set)
-    early_return: bool = False
+    returns: list[_Flow] = field(default_factory=list)
 
 
 class _WorkBudgetExceeded(Exception):
@@ -389,17 +397,34 @@ class _Analyzer:
         try:
             self.step(self.site(path), "function_visits")
             flow = self._visit(path, flow, effects)
+            flow = self.scope_exit(path, flow, effects.acquired)
+            if effects.returns:
+                flow = self.join_exits(path, (*effects.returns, flow))
         except _WorkBudgetExceeded as exc:
             flow = self.uncertain(flow, "work_budget", exc.site,
                                   f"Global work budget {self.max_work} exhausted; remaining effects/accesses are unknown.")
             self.pending_accesses(path, flow, exc.site.event_index, first_access)
+        assertions = tuple(p for p in self.preconditions[first_precondition:] if p.site.path == path)
+        self.summaries.append(FunctionSummary(
+            self.site(path), entry, flow.locks,
+            tuple(sorted(effects.acquired)), tuple(sorted(effects.released)),
+            tuple(p for p in assertions if p.expected == LockState.KNOWN_HELD),
+            tuple(p for p in assertions if p.expected == LockState.KNOWN_NOT_HELD), flow.conditions,
+        ))
+        return flow
+
+    def scope_exit(self, path, flow, acquired):
         # A source 'lock' may have come from guard()/scoped_guard(), whose
         # cleanup release is absent from this schema. Acquiring a lock inside
         # the function is not a verified handoff to its caller. Tracking the
         # acquisitions (rather than entry/exit differences) also catches an
         # entry-held lock which the callee releases and reacquires.
-        escaping = sorted((lock for lock in effects.acquired
-                           if flow.locks.state(lock) == LockState.KNOWN_HELD), key=lambda lock: lock.name)
+        if not acquired:
+            return flow
+        site = self.site(path)
+        states = {item.lock: item.state for item in self.checked(flow.locks.entries, site)}
+        escaping = [lock for lock in self.checked(sorted(acquired), site)
+                    if states.get(lock, LockState.UNKNOWN) == LockState.KNOWN_HELD]
         if escaping:
             condition = AnalysisCondition(
                 "unverified_lock_escape", self.site(path),
@@ -414,19 +439,38 @@ class _Analyzer:
             # Known identities confine this uncertainty to the acquired locks.
             # It must not suppress a later explicit unlock of another lock.
             flow = _Flow(locks, (*flow.conditions, condition), flow.tainted)
-        if effects.early_return:
-            # The local continuation does not describe every returning path.
-            # Cleanup and effects on a taken return branch are not in the CFG.
-            flow = self.uncertain(flow, "early_return_join", self.site(path),
-                                  "Reviewed early-return paths join at function exit with unknown cleanup/effects.")
-        assertions = tuple(p for p in self.preconditions[first_precondition:] if p.site.path == path)
-        self.summaries.append(FunctionSummary(
-            self.site(path), entry, flow.locks,
-            tuple(sorted(effects.acquired)), tuple(sorted(effects.released)),
-            tuple(p for p in assertions if p.expected == LockState.KNOWN_HELD),
-            tuple(p for p in assertions if p.expected == LockState.KNOWN_NOT_HELD), flow.conditions,
-        ))
         return flow
+
+    def join_exits(self, path, exits):
+        """Keep a lock fact only if every feasible exit agrees, including absence."""
+        site, states, locks, conditions = self.site(path), [], set(), {}
+        for flow in exits:
+            self.step(site, "metadata")
+            state = {item.lock: item.state for item in self.checked(flow.locks.entries, site)}
+            states.append(state)
+            locks.update(state)
+            for condition in self.checked(flow.conditions, site):
+                conditions[condition] = None
+        joined, disagreeing = {}, []
+        for lock in sorted(locks):
+            values = set()
+            for state in states:
+                self.step(site, "metadata")
+                values.add(state.get(lock, LockState.UNKNOWN))
+            joined[lock] = next(iter(values)) if len(values) == 1 else LockState.UNKNOWN
+            if len(values) != 1:
+                disagreeing.append(lock.name)
+        if disagreeing:
+            condition = AnalysisCondition(
+                "early_return_join", site,
+                "Feasible function exits disagree on these specific locks: " + ", ".join(disagreeing)
+                + ". Other unanimous lock facts are preserved.",
+            )
+            self.conditions.append(condition)
+            conditions[condition] = None
+        # Disagreement is a per-lock join, not unresolved control flow. Opaque
+        # effects/cleanup, recursion and budget cuts retain their sticky taint.
+        return _Flow(Lockset.from_mapping(joined), tuple(conditions), any(flow.tainted for flow in exits))
 
     def pending_accesses(self, path, flow, first_event, first_access):
         """Report known local access candidates after a cut, without visiting callees.
@@ -524,7 +568,14 @@ class _Analyzer:
                     flow = self.uncertain(flow, "unknown_control_flow", site,
                                           f"{kind} lacks reviewed control/lock effects; action text alone supplies no CFG.")
                 elif semantics.effect == ControlEffect.EARLY_RETURN:
-                    effects.early_return = True
+                    # Freeze the returning path now; later continuation events
+                    # must not lend it locks or overwrite its exit effects.
+                    if semantics.immediate_return:
+                        returning = self.scope_exit(path, flow, effects.acquired)
+                    else:
+                        returning = self.uncertain(flow, "unknown_return_effects", site,
+                                                   "Return cleanup/effects are not verified as lock-preserving.")
+                    effects.returns.append(returning)
                 elif semantics.effect == ControlEffect.EXIT:
                     return self.uncertain(flow, "control_exit", site,
                                           "Reviewed exit has no local fallthrough; cleanup and caller continuation are unknown.")
