@@ -67,6 +67,14 @@ class DotTests(unittest.TestCase):
         clang = next(line.split(": ", 1)[1] for line in manifest.splitlines() if line.startswith("clang: "))
         self.assertIn(clang, graph["generator"])
 
+    def test_dot_rejects_bad_depth_and_escapes_labels(self):
+        for args in (("scx_bpf_kick_cpu", "--depth", "-1"), ("--depth", "2")):
+            result = scxa("dot", *args, "--callgraph", str(FIXTURE))
+            self.assertEqual(2, result.returncode, args)
+            self.assertIn("--depth", result.stderr)
+        from extractor.scxa_extract.dot import label
+        self.assertEqual('a\\\\b \\"c\\"', label('a\\b "c"', {}, False))
+
     def test_extract_without_ir_explains_how_to_build_it(self):
         result = scxa("extract", "--build-dir", tempfile.mkdtemp(), "--no-build")
         self.assertEqual(2, result.returncode)
