@@ -3126,14 +3126,14 @@
     {
      "kind": "write",
      "field": "task_struct.scx.dsq_list.node",
-     "op": "set",
+     "op": "list_add",
      "expr": "p",
      "line": 2262
     },
     {
      "kind": "write",
      "field": "task_struct.scx.dsq_list.node",
-     "op": "set",
+     "op": "list_add",
      "expr": "p",
      "line": 2264
     },

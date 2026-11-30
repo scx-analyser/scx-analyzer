@@ -194,7 +194,7 @@ class HelperTests(unittest.TestCase):
         src = Source(kernel_tree({"f.c": lines}))
         cases = [(1, "task_struct.scx.flags", "p", "or"), (2, "rq.scx.flags", "this_rq()", "andnot"),
                  (3, "scx_dispatch_q.nr", "dsq", "dec"), (4, "rq.scx.nr_running", "cpu_rq(cpu)", "inc"),
-                 (5, "scx_dispatch_q.list", "dsq", None), (5, "task_struct.scx.dsq_list.node", "p", None),
+                 (5, "scx_dispatch_q.list", "dsq", "list_add"), (5, "task_struct.scx.dsq_list.node", "p", "list_add"),
                  (6, "rq.scx.sched", "rq", "rcu_assign"), (7, "scx_dispatch_q.nr", "sch->global_dsqs[node]", None),
                  (8, "task_struct.scx.ops_state", "p", None)]
         for line, field, expr, op in cases:
@@ -304,6 +304,9 @@ class RealIREventTests(unittest.TestCase):
     def test_writes_carry_their_object_and_op(self):
         events = self.events("task_unlink_from_dsq")
         self.assertIn({"kind": "write", "field": "task_struct.scx.dsq_flags", "op": "andnot", "expr": "p", "line": 1654}, events)
+        moved = [(e["op"], e["line"]) for e in self.events("move_local_task_to_local_dsq")
+                 if e.get("field") == "task_struct.scx.dsq_list.node"]
+        self.assertEqual([("list_add", 2262), ("list_add", 2264)], moved)     # merged list_add stores
         self.assertIn({"kind": "write", "field": "rq.scx.nr_immed", "op": "dec", "expr": "rq", "line": 1417},
                       self.events("dsq_dec_nr"))
 
