@@ -38,7 +38,9 @@ suffixes such as `.constprop.0` are mapped back to the source name.
 
 **Library code and macros.** Inlined code from generic headers (`include/`, `arch/`: `list_add`, `atomic_*`,
 `cpumask_set_cpu`, ...) and the lock/assert wrappers of `kernel/sched/sched.h` (`rq_lock*`,
-`lockdep_assert_rq_held`, `class_*lock*` guards) are folded into their caller at the call-site line. Their
+`lockdep_assert_rq_held`, `class_*lock*` guards), together with the sched.h helpers they inline, are folded into
+their caller at the call-site line. The SCHED_CORE retry inside `raw_spin_rq_lock_nested()` (unlock and relock
+when the rq's lock pointer changed) counts as one acquisition. Their
 memory accesses and lock operations become events of the scheduler function that used them, which is the level
 at which the invariants are stated. Macros such as `scx_error()`, `WARN_ON_ONCE()`, `lockdep_assert_held()` and
 `guard(...)` have no frame of their own and are recognised by what they expand to: a call to `scx_exit()` with an
@@ -78,7 +80,7 @@ resolved to implementations: BPF ops are not in the kernel image, and a `sched_c
 class.
 
 **Depth and boundaries (B4).** Only functions defined in the sched_ext files, `sched.h` and
-`include/linux/sched/ext.h` are expanded by default. Anything else (for example `raw_spin_rq_lock_nested` in
+`include/linux/sched/ext.h` are expanded by default. Anything else (for example `set_task_cpu` in
 `core.c`) is a `boundary` node with its file and line but no body, and functions only declared in the IR are
 `external`. `--expand GLOB` widens the scope (`--expand kernel/sched/core.c`) and `--depth N` caps the call
 depth (default 12, never reached with the default scope). Calls to code that cannot touch scheduler state
@@ -91,17 +93,17 @@ All runs read the same IR (157k + 88k lines of `.ll`) and use about 160 MB of me
 
 | Scope | Time | Nodes (kfunc / internal / boundary / external) | Edges | Events | Max depth |
 |---|---|---|---|---|---|
-| default | 6.2 s | 208 (59 / 106 / 11 / 32) | 376 | 842 | 5 |
-| `--expand kernel/sched/core.c` | 6.9 s | 228 (59 / 129 / 7 / 33) | 416 | 929 | 7 |
-| everything in the IR | 6.2 s | 242 (59 / 148 / 0 / 35) | 444 | 984 | 10 |
+| default | 6.5 s | 199 (59 / 98 / 10 / 32) | 367 | 825 | 5 |
+| `--expand kernel/sched/core.c` | 7.3 s | 219 (59 / 120 / 7 / 33) | 406 | 907 | 7 |
+| everything in the IR | 6.5 s | 233 (59 / 139 / 0 / 35) | 434 | 962 | 10 |
 
 Most of the time is parsing; graph construction is linear in the IR size, so analysing more of the kernel
-mainly costs building more `.ll` files. With the default scope the graph contains 188 guards, 25 lock and
-33 unlock events, 24 lockdep assertions, 44 `scx_error` and 35 WARN sites, 98 writes and 19 atomic operations
+mainly costs building more `.ll` files. With the default scope the graph contains 187 guards, 22 lock and
+30 unlock events, 24 lockdep assertions, 44 `scx_error` and 35 WARN sites, 97 writes and 19 atomic operations
 on 47 distinct scheduler-state fields, and 5 indirect calls (all `SCX_CALL_OP` into BPF or `cpufreq` hooks).
 
 **Validation.** The hand-written fixture (`contracts/fixtures/callgraph.example.json`) was written from the v7.1
-source independently of the extractor. It covers 27 of the 208 nodes (the paths of `scx_bpf_dsq_insert`,
+source independently of the extractor. It covers 27 of the 199 nodes (the paths of `scx_bpf_dsq_insert`,
 `scx_bpf_dsq_move_to_local` and `scx_bpf_kick_cpu`). Of its 106 facts (28 call edges, 18 written fields and 60
 non-call events), the extractor reproduces 101 with the same line. This measures agreement on that sample, not
 recall over the whole graph. All five misses are the `scx_dispatch_q.list` write in `task_unlink_from_dsq` and
