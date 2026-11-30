@@ -39,8 +39,10 @@ Output in `extractor/build/` (git-ignored):
 
 The IR is built at the kernel's normal `-O2`, so small static helpers (for example `mark_direct_dispatch`) are
 inlined. Their call sites survive as `inlinedAt` debug locations, which the extractor uses to rebuild the calls.
-`extractor/kernel.config` mirrors Epic D's `validation/vm/config` (sched_ext, BTF, lockdep) plus
-`CONFIG_SCHED_CORE`, so the call graph and the test VM describe the same options.
+`extractor/kernel.config` has the same sched_ext/BTF/lockdep fragment as Epic D's `validation/vm/config`,
+plus `CONFIG_SCHED_CORE`. The base configs differ (`defconfig` here, virtme-ng's minimal config in D), so options
+outside the fragment, such as the preemption model, can differ between the analysed kernel and the test VM.
+With `--allow-kernel-mismatch` the manifest says `kernel_mismatch: true` instead of a `kernel_tag`.
 
 ## Extracting the call graph (B3)
 
@@ -74,10 +76,18 @@ python3 -m extractor --roots catalog/kfuncs.csv --kernel ~/linux
 | `--expand GLOB` | `kernel/sched/ext*.c`, `kernel/sched/ext*.h`, `kernel/sched/sched.h`, `include/linux/sched/ext.h` | functions defined elsewhere (e.g. `kernel/sched/core.c`, generic headers) are `boundary` nodes: file and line recorded, callees not followed. Repeat to add files, e.g. `--expand kernel/sched/core.c` |
 | `--stop REGEX` | lockdep bookkeeping (`lock_acquire`, `lockdep_*` except asserts), RCU read-side bookkeeping, tracepoints (`__SCT__*`, `trace_*`), printk, sanitizers, `__might_sleep` | calls to these are left out entirely (no node, no edge): they do not touch the tracked scheduler state. `--no-default-stop` keeps them |
 
+A `boundary` node (like an `external` one) has no `reads`, `writes` or `events`: consumers must read a call to it
+as *effect unknown*, not *no effect*. For example, `move_remote_task_to_local_dsq` writes `task_struct.cpu` through
+`set_task_cpu()` in `core.c`, which is a boundary unless `--expand kernel/sched/core.c` is given.
+
 Roots are always expanded. With the defaults, v7.1 gives 267 nodes (59 kfuncs, 96 internal, 83 boundary,
 29 external, maximum depth 5); `--expand kernel/sched/core.c` gives 291.
 
 The kernel tree is inferred from the IR's debug info (pass `--kernel` if it moved); it is needed for `end_line`.
+`kernel_version`/`kernel_commit` come from `ir-manifest.txt`: the built tag (so the graph says `v7.1` even while
+`KERNEL_VERSION` is TBD), `unpinned` for a tree built with `--allow-kernel-mismatch`, and an error if the built
+commit differs from `KERNEL_COMMIT`. If two different functions share a name, the `kernel/sched/ext*.c` one keeps
+the plain name and the others are keyed `name@file:line`.
 
 ### Field reads and writes (B5)
 
