@@ -1,9 +1,9 @@
 {
-  "kernel_version": "TBD (see KERNEL_VERSION)",
+  "kernel_version": "v7.1",
   "kernel_commit": "8cd9520d35a6c38db6567e97dd93b1f11f185dc6",
   "generator": "hand-written",
   "illustrative": true,
-  "roots": ["scx_bpf_dsq_insert", "scx_bpf_dsq_move_to_local", "scx_bpf_kick_cpu"],
+  "roots": ["scx_bpf_dsq_insert", "scx_bpf_dsq_insert___v2", "scx_bpf_dsq_move_to_local", "scx_bpf_dsq_move_to_local___v2", "scx_bpf_kick_cpu"],
   "nodes": {
     "scx_bpf_dsq_insert": {
       "kind": "kfunc", "file": "kernel/sched/ext.c", "line": 8220, "end_line": 8225, "depth": 0,
@@ -13,7 +13,7 @@
       "callees": [{"target": "scx_bpf_dsq_insert___v2", "kind": "direct", "line": 8224}]
     },
     "scx_bpf_dsq_insert___v2": {
-      "kind": "kfunc", "file": "kernel/sched/ext.c", "line": 8193, "end_line": 8215, "depth": 1,
+      "kind": "kfunc", "file": "kernel/sched/ext.c", "line": 8193, "end_line": 8215, "depth": 0,
       "reads": ["task_struct.scx.slice"],
       "writes": ["task_struct.scx.slice"],
       "events": [
@@ -32,7 +32,7 @@
       ]
     },
     "scx_dsq_insert_preamble": {
-      "kind": "internal", "file": "kernel/sched/ext.c", "line": 8099, "end_line": 8124, "depth": 2,
+      "kind": "internal", "file": "kernel/sched/ext.c", "line": 8099, "end_line": 8124, "depth": 1,
       "events": [
         {"kind": "assert_held", "lock": "irqs_disabled", "expr": "lockdep_assert_irqs_disabled()", "line": 8102},
         {"kind": "guard", "cond": "unlikely(!p)", "action": "error", "msg": "called with NULL task", "line": 8104},
@@ -48,14 +48,14 @@
       ]
     },
     "scx_vet_enq_flags": {
-      "kind": "internal", "file": "kernel/sched/ext.c", "line": 8082, "end_line": 8097, "depth": 3,
+      "kind": "internal", "file": "kernel/sched/ext.c", "line": 8082, "end_line": 8097, "depth": 1,
       "events": [
         {"kind": "guard", "cond": "unlikely(!is_local)", "action": "error", "msg": "SCX_ENQ_IMMED on a non-local DSQ 0x%llx", "line": 8088}
       ],
       "callees": []
     },
     "scx_dsq_insert_commit": {
-      "kind": "internal", "file": "kernel/sched/ext.c", "line": 8126, "end_line": 8149, "depth": 2,
+      "kind": "internal", "file": "kernel/sched/ext.c", "line": 8126, "end_line": 8149, "depth": 1,
       "reads": ["task_struct.scx.ops_state"],
       "events": [
         {"kind": "call", "target": "mark_direct_dispatch", "cond": "ddsp_task", "line": 8134},
@@ -66,11 +66,13 @@
       "callees": [{"target": "mark_direct_dispatch", "kind": "direct", "line": 8134}]
     },
     "mark_direct_dispatch": {
-      "kind": "internal", "file": "kernel/sched/ext.c", "line": 1766, "end_line": 1795, "depth": 3,
+      "kind": "internal", "file": "kernel/sched/ext.c", "line": 1766, "end_line": 1795, "depth": 2,
       "reads": ["task_struct.scx.ddsp_dsq_id", "task_struct.scx.ddsp_enq_flags"],
       "writes": ["task_struct.scx.ddsp_dsq_id", "task_struct.scx.ddsp_enq_flags"],
       "events": [
-        {"kind": "guard", "cond": "unlikely(p != ddsp_task)", "action": "error", "msg": "trying to direct-dispatch a task other than the one being enqueued", "line": 1779},
+        {"kind": "guard", "cond": "unlikely(p != ddsp_task)", "action": "error", "line": 1779},
+        {"kind": "error", "msg": "%s[%d] already direct-dispatched", "cond": "IS_ERR(ddsp_task)", "line": 1781},
+        {"kind": "error", "msg": "scheduling for %s[%d] but trying to direct-dispatch %s[%d]", "cond": "!IS_ERR(ddsp_task)", "line": 1784},
         {"kind": "warn", "msg": "p->scx.ddsp_dsq_id != SCX_DSQ_INVALID", "line": 1790},
         {"kind": "warn", "msg": "p->scx.ddsp_enq_flags", "line": 1791},
         {"kind": "write", "field": "task_struct.scx.ddsp_dsq_id", "op": "set", "expr": "p", "line": 1793},
@@ -86,7 +88,7 @@
       "callees": [{"target": "scx_bpf_dsq_move_to_local___v2", "kind": "direct", "line": 8557}]
     },
     "scx_bpf_dsq_move_to_local___v2": {
-      "kind": "kfunc", "file": "kernel/sched/ext.c", "line": 8512, "end_line": 8550, "depth": 1,
+      "kind": "kfunc", "file": "kernel/sched/ext.c", "line": 8512, "end_line": 8550, "depth": 0,
       "events": [
         {"kind": "call", "target": "scx_prog_sched", "line": 8521},
         {"kind": "guard", "cond": "unlikely(!sch)", "action": "return", "line": 8522},
@@ -106,10 +108,11 @@
       ]
     },
     "consume_dispatch_q": {
-      "kind": "internal", "file": "kernel/sched/ext.c", "line": 2512, "end_line": 2557, "depth": 2,
+      "kind": "internal", "file": "kernel/sched/ext.c", "line": 2512, "end_line": 2557, "depth": 1,
       "events": [
         {"kind": "guard", "cond": "list_empty(&dsq->list)", "action": "return", "line": 2522},
         {"kind": "lock", "lock": "dsq", "expr": "&dsq->lock", "line": 2525},
+        {"kind": "call", "target": "nldsq_next_task", "line": 2527},
         {"kind": "guard", "cond": "unlikely(READ_ONCE(sch->aborting)) && dsq->id != SCX_DSQ_BYPASS", "action": "continue", "line": 2538},
         {"kind": "call", "target": "task_unlink_from_dsq", "cond": "rq == task_rq", "line": 2542},
         {"kind": "call", "target": "move_local_task_to_local_dsq", "cond": "rq == task_rq", "line": 2543},
@@ -120,6 +123,7 @@
         {"kind": "unlock", "lock": "dsq", "expr": "&dsq->lock", "line": 2555}
       ],
       "callees": [
+        {"target": "nldsq_next_task", "kind": "direct", "line": 2527},
         {"target": "task_unlink_from_dsq", "kind": "direct", "line": 2542},
         {"target": "move_local_task_to_local_dsq", "kind": "direct", "line": 2543},
         {"target": "task_can_run_on_remote_rq", "kind": "direct", "line": 2548},
@@ -127,7 +131,7 @@
       ]
     },
     "task_unlink_from_dsq": {
-      "kind": "internal", "file": "kernel/sched/ext.c", "line": 1646, "end_line": 1666, "depth": 3,
+      "kind": "internal", "file": "kernel/sched/ext.c", "line": 1646, "end_line": 1666, "depth": 2,
       "reads": ["task_struct.scx.dsq_flags", "scx_dispatch_q.id", "scx_dispatch_q.first_task"],
       "writes": ["task_struct.scx.dsq_priq", "task_struct.scx.dsq_flags", "task_struct.scx.dsq_list.node", "scx_dispatch_q.priq", "scx_dispatch_q.list", "scx_dispatch_q.first_task"],
       "events": [
@@ -147,8 +151,8 @@
       ]
     },
     "dsq_dec_nr": {
-      "kind": "internal", "file": "kernel/sched/ext.c", "line": 1405, "end_line": 1419, "depth": 4,
-      "reads": ["scx_dispatch_q.nr", "scx_dispatch_q.id", "rq.scx.nr_immed"],
+      "kind": "internal", "file": "kernel/sched/ext.c", "line": 1405, "end_line": 1419, "depth": 3,
+      "reads": ["scx_dispatch_q.nr", "scx_dispatch_q.id", "rq.scx.nr_immed", "task_struct.scx.flags"],
       "writes": ["scx_dispatch_q.nr", "rq.scx.nr_immed"],
       "events": [
         {"kind": "write", "field": "scx_dispatch_q.nr", "op": "write_once", "expr": "dsq", "line": 1408},
@@ -159,15 +163,17 @@
       "callees": []
     },
     "move_local_task_to_local_dsq": {
-      "kind": "internal", "file": "kernel/sched/ext.c", "line": 2248, "end_line": 2270, "depth": 3,
+      "kind": "internal", "file": "kernel/sched/ext.c", "line": 2248, "end_line": 2270, "depth": 2,
       "reads": ["task_struct.scx.holding_cpu"],
       "writes": ["task_struct.scx.dsq_list.node", "scx_dispatch_q.list", "task_struct.scx.dsq"],
       "events": [
         {"kind": "assert_held", "lock": "dsq", "expr": "&src_dsq->lock", "line": 2256},
         {"kind": "assert_held", "lock": "rq", "expr": "dst_rq", "line": 2257},
         {"kind": "warn", "msg": "p->scx.holding_cpu >= 0", "line": 2259},
-        {"kind": "write", "field": "task_struct.scx.dsq_list.node", "op": "list_add", "expr": "p", "line": 2262},
-        {"kind": "write", "field": "scx_dispatch_q.list", "op": "list_add", "expr": "dst_dsq", "line": 2262},
+        {"kind": "write", "field": "task_struct.scx.dsq_list.node", "op": "list_add", "expr": "p", "cond": "enq_flags & (SCX_ENQ_HEAD | SCX_ENQ_PREEMPT)", "line": 2262},
+        {"kind": "write", "field": "scx_dispatch_q.list", "op": "list_add", "expr": "dst_dsq", "cond": "enq_flags & (SCX_ENQ_HEAD | SCX_ENQ_PREEMPT)", "line": 2262},
+        {"kind": "write", "field": "task_struct.scx.dsq_list.node", "op": "list_add", "expr": "p", "cond": "!(enq_flags & (SCX_ENQ_HEAD | SCX_ENQ_PREEMPT))", "line": 2264},
+        {"kind": "write", "field": "scx_dispatch_q.list", "op": "list_add", "expr": "dst_dsq", "cond": "!(enq_flags & (SCX_ENQ_HEAD | SCX_ENQ_PREEMPT))", "line": 2264},
         {"kind": "call", "target": "dsq_inc_nr", "line": 2266},
         {"kind": "write", "field": "task_struct.scx.dsq", "op": "set", "expr": "p", "line": 2267},
         {"kind": "call", "target": "local_dsq_post_enq", "line": 2269}
@@ -198,7 +204,10 @@
         {"kind": "guard", "cond": "scx_bypassing(sch, cpu_of(this_rq))", "action": "return", "line": 8898},
         {"kind": "error", "msg": "PREEMPT/WAIT cannot be used with SCX_KICK_IDLE", "cond": "flags & SCX_KICK_IDLE && unlikely(flags & (SCX_KICK_PREEMPT | SCX_KICK_WAIT))", "line": 8910},
         {"kind": "lock", "lock": "rq", "expr": "target_rq", "op": "trylock", "cond": "flags & SCX_KICK_IDLE", "line": 8912},
-        {"kind": "unlock", "lock": "rq", "expr": "target_rq", "cond": "flags & SCX_KICK_IDLE && raw_spin_rq_trylock(target_rq)", "line": 8917},
+        {"kind": "call", "target": "can_skip_idle_kick", "cond": "flags & SCX_KICK_IDLE && raw_spin_rq_trylock(target_rq)", "line": 8913},
+        {"kind": "unlock", "lock": "rq", "expr": "target_rq", "cond": "flags & SCX_KICK_IDLE && raw_spin_rq_trylock(target_rq) && can_skip_idle_kick(target_rq)", "line": 8914},
+        {"kind": "guard", "cond": "can_skip_idle_kick(target_rq)", "action": "continue", "line": 8913},
+        {"kind": "unlock", "lock": "rq", "expr": "target_rq", "cond": "flags & SCX_KICK_IDLE && raw_spin_rq_trylock(target_rq) && !can_skip_idle_kick(target_rq)", "line": 8917},
         {"kind": "atomic", "field": "rq.scx.cpus_to_kick_if_idle", "op": "set_bit", "expr": "this_rq", "cond": "flags & SCX_KICK_IDLE", "line": 8919},
         {"kind": "atomic", "field": "rq.scx.cpus_to_kick", "op": "set_bit", "expr": "this_rq", "cond": "!(flags & SCX_KICK_IDLE)", "line": 8921},
         {"kind": "atomic", "field": "rq.scx.cpus_to_preempt", "op": "set_bit", "expr": "this_rq", "cond": "!(flags & SCX_KICK_IDLE) && (flags & SCX_KICK_PREEMPT)", "line": 8924},
@@ -208,6 +217,7 @@
       "callees": [
         {"target": "ops_cpu_valid", "kind": "direct", "line": 8886},
         {"target": "scx_bypassing", "kind": "direct", "line": 8898},
+        {"target": "can_skip_idle_kick", "kind": "direct", "line": 8913},
         {"target": "irq_work_queue", "kind": "direct", "line": 8929}
       ]
     },
@@ -219,15 +229,16 @@
       "callees": []
     },
     "scx_prog_sched": {"kind": "boundary", "file": "kernel/sched/ext_internal.h", "line": 1433, "end_line": 1459, "depth": 1, "callees": []},
-    "scx_task_on_sched": {"kind": "boundary", "file": "kernel/sched/ext_internal.h", "line": 1419, "end_line": 1423, "depth": 3, "callees": []},
+    "scx_task_on_sched": {"kind": "boundary", "file": "kernel/sched/ext_internal.h", "line": 1419, "end_line": 1423, "depth": 2, "callees": []},
     "scx_bypassing": {"kind": "boundary", "file": "kernel/sched/ext_internal.h", "line": 1380, "end_line": 1384, "depth": 2, "callees": []},
-    "flush_dispatch_buf": {"kind": "boundary", "file": "kernel/sched/ext.c", "line": 2749, "end_line": 2763, "depth": 2, "callees": []},
-    "find_user_dsq": {"kind": "boundary", "file": "kernel/sched/ext.c", "line": 335, "end_line": 338, "depth": 2, "callees": []},
-    "task_can_run_on_remote_rq": {"kind": "boundary", "file": "kernel/sched/ext.c", "line": 2328, "end_line": 2375, "depth": 3, "callees": []},
-    "consume_remote_task": {"kind": "boundary", "file": "kernel/sched/ext.c", "line": 2426, "end_line": 2440, "depth": 3, "callees": []},
-    "nldsq_next_task": {"kind": "boundary", "file": "kernel/sched/ext.c", "line": 582, "end_line": 610, "depth": 4, "callees": []},
-    "dsq_inc_nr": {"kind": "boundary", "file": "kernel/sched/ext.c", "line": 1367, "end_line": 1403, "depth": 4, "callees": []},
-    "local_dsq_post_enq": {"kind": "boundary", "file": "kernel/sched/ext.c", "line": 1458, "end_line": 1516, "depth": 4, "callees": []},
+    "flush_dispatch_buf": {"kind": "boundary", "file": "kernel/sched/ext.c", "line": 2749, "end_line": 2763, "depth": 1, "callees": []},
+    "find_user_dsq": {"kind": "boundary", "file": "kernel/sched/ext.c", "line": 335, "end_line": 338, "depth": 1, "callees": []},
+    "task_can_run_on_remote_rq": {"kind": "boundary", "file": "kernel/sched/ext.c", "line": 2328, "end_line": 2375, "depth": 2, "callees": []},
+    "consume_remote_task": {"kind": "boundary", "file": "kernel/sched/ext.c", "line": 2426, "end_line": 2440, "depth": 2, "callees": []},
+    "nldsq_next_task": {"kind": "boundary", "file": "kernel/sched/ext.c", "line": 582, "end_line": 610, "depth": 2, "callees": []},
+    "dsq_inc_nr": {"kind": "boundary", "file": "kernel/sched/ext.c", "line": 1367, "end_line": 1403, "depth": 3, "callees": []},
+    "local_dsq_post_enq": {"kind": "boundary", "file": "kernel/sched/ext.c", "line": 1458, "end_line": 1516, "depth": 3, "callees": []},
+    "can_skip_idle_kick": {"kind": "boundary", "file": "kernel/sched/ext.c", "line": 7830, "end_line": 7845, "depth": 2, "callees": []},
     "irq_work_queue": {"kind": "external", "file": "kernel/irq_work.c", "line": 116, "end_line": 128, "depth": 2, "callees": []}
   }
 }
