@@ -151,8 +151,8 @@ Calls through a function pointer are always kept as `kind: indirect` edges (and 
 slot the pointer is loaded from, read from DWARF: `ops.<op>` for `struct sched_ext_ops` (the `SCX_CALL_OP*`
 calls into the BPF scheduler, e.g. `ops.enqueue` at ext.c:1948, `ops.dispatch` at 2840/2844),
 `sched_class.<method>` for scheduling-class methods (visible with `--expand kernel/sched/core.c`), otherwise
-`<struct>.<member>`. A pointer whose origin cannot be traced is `<indirect>`. Targets are not resolved to
-implementations: the BPF ops are not in the kernel image, and a `sched_class` method can belong to any class.
+`<struct>.<member>` (`<anon>.<member>` for a member of an unnamed struct or union). A pointer whose origin
+cannot be traced is `<indirect>`. Targets are not resolved to implementations: the BPF ops are not in the kernel image, and a `sched_class` method can belong to any class.
 
 Notes:
 - Inlined helpers: use debug-info `inlinedAt` or build analysis IR with `-fno-inline`.

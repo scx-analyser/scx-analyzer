@@ -26,6 +26,9 @@ TRACKED = {
 }
 
 # Do not descend into these (typedef or struct names): the field is the container.
+# The analysis IR is x86-64 only (extractor/README.md): function pointers are 8 bytes.
+POINTER_SIZE = 8
+
 STOP_TYPES = {
     "list_head", "hlist_head", "hlist_node", "llist_node", "llist_head", "rb_node", "rb_root",
     "rb_root_cached", "cpumask", "cpumask_t", "cpumask_var_t", "atomic_t", "atomic64_t", "atomic_long_t",
@@ -232,25 +235,6 @@ class Dwarf:
     def name_of(self, ref: int | None) -> str | None:
         node = self.composite(ref)
         return node[1].get("name") if node else None
-
-    def path_owners(self, root: int, offset: int, size: int) -> tuple[list[str], list[str | None]]:
-        """Like path(), plus the name of the composite that declares each member."""
-        names, owners = [], []
-        current = root
-        for _ in range(16):
-            stripped, _ = self.strip(current)
-            node = self.composite(stripped)
-            if not node:
-                break
-            best = next((m for m in self.members(stripped) if m.contains(offset, size)), None)
-            if best is None or best.bitfield:
-                break
-            if best.name:
-                names.append(best.name)
-                owners.append(node[1].get("name"))
-            offset -= best.offset
-            current = best.type_ref
-        return names, owners
 
     def path(self, root: int, offset: int, size: int) -> tuple[list[str], int | None]:
         """Member names leading to the bytes [offset, offset+size) of composite `root`,
@@ -534,7 +518,8 @@ class FieldResolver:
     def slot(self, value: str) -> str | None:
         """Name of the function-pointer slot an indirect call loads its target from:
         ops.<op> for struct sched_ext_ops (SCX_CALL_OP*), sched_class.<method>, else
-        <struct>.<member> of the struct that holds the pointer."""
+        <struct>.<member> of the struct that holds the pointer (<anon>.<member> when that
+        struct has no name)."""
         inst = self._fn.defs.get(value) if self._fn else None
         if inst is None:
             return None
@@ -544,13 +529,13 @@ class FieldResolver:
         place = self.place(m.group(2))
         if place is None:
             return None
-        names, owners = self.dwarf.path_owners(place.root, place.offset, 8)
+        names, owners, _, _ = self.dwarf.resolve(place.root, place.offset, POINTER_SIZE)
         if not names:
             return None
         owner = owners[-1]
         if owner == "sched_ext_ops":
             return "ops." + names[-1]
-        return f"{owner}.{names[-1]}" if owner else names[-1]
+        return f"{owner or '<anon>'}.{names[-1]}"
 
     def access(self, inst: Instruction) -> tuple[str, str, bool] | None:
         """(read|write|rmw, fieldref, volatile) for a load/store or a memory-operand
