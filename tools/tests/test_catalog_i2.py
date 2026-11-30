@@ -1,4 +1,4 @@
-"""Regression checks on catalog/invariants/I2.yaml (#55 review fixes, #67 site split).
+"""Regression checks on catalog/invariants/I2.yaml (#55 review fixes, #67 site split, #74 review).
 
 Run: python -m unittest discover -s tools/tests
 Set I2_YAML to check another copy of the catalog file.
@@ -57,6 +57,14 @@ class I2RelinkPrecondition(unittest.TestCase):
                 ob = obligation("I2.dsq_membership.single_dsq", ob_id)
                 self.assertEqual(site_functions(ob), {"dispatch_enqueue"})
                 self.assertTrue(any("!p->scx.dsq" in e for e in exprs(ob)))
+
+    def test_deferred_locals_link_is_its_own_obligation(self):
+        ob = obligation("I2.dsq_membership.single_dsq", "link_once_deferred_node")
+        self.assertEqual({(s["function"], s["line"]) for s in ob["sites"]}, {("direct_dispatch", 1859)})
+        pred = ob["requires"]["predicates"]
+        self.assertEqual([p["evaluated_at"]["line"] for p in pred], [1858])
+        self.assertEqual(exprs(ob), ["!p->scx.dsq && list_empty(&p->scx.dsq_list.node)"])
+        self.assertNotIn(1858, [e["line"] for e in obligation("I2.dsq_membership.single_dsq", "link_once_node")["evidence"]])
 
     def test_relink_local_has_no_null_dsq_precondition(self):
         for ob_id in ("relink_local_node", "relink_local_dsq"):
@@ -151,6 +159,8 @@ SPLIT_SITES = {
         ("task_struct", "scx.dsq_list.node", "dispatch_enqueue", 1582),
         ("task_struct", "scx.dsq_list.node", "dispatch_enqueue", 1593),
         ("task_struct", "scx.dsq_list.node", "dispatch_enqueue", 1603)},
+    ("I2.dsq_membership.single_dsq", "link_once_deferred_node"): {
+        ("task_struct", "scx.dsq_list.node", "direct_dispatch", 1859)},
     ("I2.dsq_membership.single_dsq", "link_once_dsq"): {
         ("task_struct", "scx.dsq", "dispatch_enqueue", 1614)},
     ("I2.dsq_membership.single_dsq", "relink_local_node"): {
@@ -188,7 +198,7 @@ LINE_FIELD = {
     ("move_local_task_to_local_dsq", 2267): "scx.dsq",
 }
 
-CORE_ONLY = "Reachable only from core scheduler paths, not from a kfunc root"
+CORE_ONLY = "Not reachable from a kfunc root by direct calls"
 CORE_ONLY_OBLIGATIONS = {
     ("I2.ops_state.transitions", "dequeue_claim"),
     ("I2.ops_state.transitions", "waiter_acquire_dequeue"),
@@ -251,11 +261,54 @@ class I2CoreOnlySites(unittest.TestCase):
                 self.assertNotIn("paths", ob)
                 self.assertLessEqual(site_functions(ob), CORE_ONLY_FUNCTIONS)
 
+    def test_no_obligation_claims_core_only_reachability(self):
+        for rid, ob in all_obligations():
+            with self.subTest(obligation=f"{rid}/{ob['id']}"):
+                self.assertNotIn("Reachable only from core", ob.get("note", ""))
+
+    def test_ops_dequeue_notes_name_the_indirect_kfunc_path(self):
+        # #74 review: 2083 is reached from scx_bpf_dsq_move_to_local through the
+        # sched_class->dequeue_task hook; only 2109 is ruled out (ops_state NONE).
+        for ob_id in ("dequeue_claim", "waiter_acquire_dequeue"):
+            with self.subTest(obligation=ob_id):
+                note = obligation("I2.ops_state.transitions", ob_id)["note"]
+                for needle in ("scx_bpf_dsq_move_to_local", "deactivate_task 2291", "ops_dequeue 2166"):
+                    self.assertIn(needle, note)
+        self.assertIn("ops_state is NONE and 2109 is not taken",
+                      obligation("I2.ops_state.transitions", "dequeue_claim")["note"])
+        self.assertIn("reads NONE", obligation("I2.ops_state.transitions", "waiter_acquire_dequeue")["note"])
+
     def test_core_only_functions_only_in_marked_obligations(self):
         for rid, ob in all_obligations():
             if site_functions(ob) & CORE_ONLY_FUNCTIONS:
                 with self.subTest(obligation=f"{rid}/{ob['id']}"):
                     self.assertIn((rid, ob["id"]), CORE_ONLY_OBLIGATIONS)
+
+
+INSERT_KFUNCS = {"scx_bpf_dsq_insert", "scx_bpf_dsq_insert___v2",
+                 "scx_bpf_dsq_insert_vtime", "__scx_bpf_dsq_insert_vtime"}
+
+
+class I2DirectDispatchRequest(unittest.TestCase):
+    def test_insert_kfuncs_apply_to_ops_state(self):
+        rule = rules()["I2.ops_state.transitions"]
+        self.assertLessEqual(INSERT_KFUNCS, set(rule["applies_to"]))
+        self.assertIn("scx_error", rule["enforcement"]["mechanisms"])
+
+    def test_request_store_guarded_on_the_kfunc_path(self):
+        ob = obligation("I2.ops_state.transitions", "direct_dispatch_request")
+        self.assertEqual(pairs(ob), {("task_struct", f, "mark_direct_dispatch", 1793)
+                                     for f in ("scx.ddsp_dsq_id", "scx.ddsp_enq_flags")})
+        preds = {p["expr"]: p for p in ob["requires"]["predicates"]}
+        self.assertEqual(set(preds), {"scx_task_on_sched(sch, p)", "p == ddsp_task"})
+        self.assertEqual(preds["p == ddsp_task"]["evaluated_at"]["line"], 1779)
+        self.assertEqual(preds["scx_task_on_sched(sch, p)"]["evaluated_at"]["line"], 8115)
+        self.assertTrue(all(p["on_failure"] == "return" for p in preds.values()))
+        self.assertEqual(ob["basis"], "checked")
+        roots = {path["root"] for path in ob["paths"]}
+        self.assertLessEqual(roots, INSERT_KFUNCS)
+        for path in ob["paths"]:
+            self.assertEqual([s["function"] for s in path["steps"]][-2:], ["scx_dsq_insert_commit", "mark_direct_dispatch"])
 
 
 class I2WarnOnlyEnforcement(unittest.TestCase):
