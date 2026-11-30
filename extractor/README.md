@@ -107,8 +107,12 @@ the plain name and the others are keyed `name@file:line`.
 
 - A pointer is resolved to *(root struct, byte offset)* from struct GEPs (offsets from the IR type layout), byte
   GEPs on a known base, pointer-typed debug values (arguments, locals) and loads of pointer fields
-  (`p->scx.dsq`). `container_of()` is followed both as a negative byte offset and as clang's folded form (a GEP of
-  `struct scx_rq` on a DSQ pointer). Pointer `phi`/`select`s resolve only when every input resolves to the same place
+  (`p->scx.dsq`). `container_of()` is followed both as a byte offset outside the embedded struct and as clang's folded form (a GEP
+  of `struct scx_rq` on a DSQ pointer), but only from a tracked struct: being the only tracked container of an
+  untracked type (a `timer_list`, a `list_head`) does not make it the real one. Candidates that are the same memory
+  (`rq.scx.local_dsq` and `scx_rq.local_dsq`) count once, named from the outermost. A debug value described as
+  `%x - N` (`DW_OP_constu N, DW_OP_minus`, how `list_for_each_entry()` cursors and folded `container_of()`s are
+  described) is typed at offset N; other non-empty expressions are not used. Pointer `phi`/`select`s resolve only when every input resolves to the same place
   (e.g. `idle_cpumask()`: the global mask or a node's). Globals resolve through their DWARF type, including loads
   and array indexing on pointer globals (`scx_idle_node_masks[node]`), and a tracked struct
   embedded in an untracked one is named on its own (`scx_sched_pcpu.dsp_ctx` -> `scx_dsp_ctx.*`). Debug types come
@@ -120,7 +124,7 @@ the plain name and the others are keyed `name@file:line`.
   lock-prefixed RMW) is both.
 - Inlined generic library code (`include/`, `arch/`: `list_add`, `atomic_long_set`, `cpumask_set_cpu`, ...) is
   attributed to the calling function at the call-site line, so its stores are the caller's writes. This also
-  removes those helpers as separate nodes (228 nodes on v7.1, 46 distinct written fields).
+  removes those helpers as separate nodes (228 nodes on v7.1, 44 distinct written fields).
 
 Limits: accesses through pointers whose type cannot be recovered (e.g. a list neighbour loaded from `node.next`,
 or a `phi` with any unresolved input, such as the `rb_add_cached()` descent loop) are not attributed, and functions that are only `external` have no sets.

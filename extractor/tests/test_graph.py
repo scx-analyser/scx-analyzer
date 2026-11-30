@@ -231,6 +231,21 @@ class FieldFollowUpTests(unittest.TestCase):
         self.assertIn("task_struct.pid", self.nodes(both)["kfunc_a"]["writes"])
 
 
+class DebugOffsetTests(unittest.TestCase):
+    def test_dbg_offsets(self):
+        from extractor.scxa_extract.fields import dbg_offset
+        self.assertEqual(0, dbg_offset(""))
+        self.assertEqual(0, dbg_offset(None))
+        self.assertEqual(1040, dbg_offset("DW_OP_constu, 1040, DW_OP_minus, DW_OP_stack_value"))
+        self.assertIsNone(dbg_offset("DW_OP_plus_uconst, 8"))             # not understood: not typed
+        self.assertIsNone(dbg_offset("DW_OP_LLVM_fragment, 0, 32"))
+
+    def test_asm_memory_operand_with_parameter_attributes(self):
+        from extractor.scxa_extract.fields import _ASM_MEM
+        m = _ASM_MEM.search('call void asm sideeffect "lock btsq $1,$0", "=*m"(ptr nonnull elementtype(i64) %p, i64 3)')
+        self.assertEqual(("i64", "%p"), m.groups())
+
+
 class LimitTests(unittest.TestCase):
     """B4: depth limit, stop-list and boundary files."""
 
@@ -369,6 +384,34 @@ class RealIRTests(unittest.TestCase):
         self.assertIn(("mark_direct_dispatch", 8134), callees("scx_dsq_insert_commit"))   # inlined in the IR
         self.assertIn(("scx_kick_cpu", 8952), callees("scx_bpf_kick_cpu"))
         self.assertIn(("consume_dispatch_q", 8538), callees("scx_bpf_dsq_move_to_local___v2"))
+
+    def test_container_of_needs_a_tracked_inner_struct_and_debug_offsets(self):
+        nodes = self.graph["nodes"]
+        # container_of(timer, struct scx_sched, bypass_lb_timer): timer_list is not tracked,
+        # so it must not land in task_struct (the only tracked struct with a timer_list)
+        for name in ("bypass_dsp_enabled", "bypass_dsq"):
+            self.assertFalse([f for f in nodes[name].get("reads", []) if f.startswith("task_struct.")], name)
+        # list_for_each_entry_safe(p, ...): p is described as `%node - offset` (DW_OP_minus)
+        self.assertLessEqual({"task_struct.scx.flags", "task_struct.scx.dsq_list.node"},
+                             set(nodes["reenq_local"]["writes"]))
+        self.assertIn("task_struct.migration_pending", nodes["reenq_local"]["reads"])
+        self.assertNotIn("task_struct.wake_entry.llist", nodes["reenq_local"]["writes"])
+
+    def test_container_of_counts_nested_tracked_containers_once(self):
+        from extractor.scxa_extract.fields import FieldResolver
+        module = parse_module(BUILD / "kernel/sched/build_policy.ll")
+        r = FieldResolver(module)
+        dsq, rq, scx_rq = (r.dwarf.by_name[n] for n in ("scx_dispatch_q", "rq", "scx_rq"))
+        # rq.scx.local_dsq is also scx_rq.local_dsq: one memory location, named from rq
+        at = next(off for ref, off in r._embeddings(rq) if ref == dsq)
+        inner = next(off for ref, off in r._embeddings(scx_rq) if ref == dsq)
+        offset = r.dwarf.size(dsq) + 8                 # past the DSQ, still inside scx_rq (LLVM 19's fold)
+        place = r.container_of(dsq, offset)
+        self.assertIsNotNone(place)
+        self.assertEqual((rq, at + offset), (place.root, place.offset))
+        self.assertLess(inner + offset, r.dwarf.size(scx_rq))
+        timer = r.dwarf.by_name["timer_list"]
+        self.assertIsNone(r.container_of(timer, -8))  # untracked inner struct
 
     def test_known_v7_1_field_accesses(self):
         def has(name, kind, field):
