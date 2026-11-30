@@ -337,6 +337,33 @@ class FieldResolver:
                 if target is not None:
                     self._typed.setdefault(value, target)
 
+    def pointee_type(self, value: str, depth: int = 0) -> int | None:
+        """DWARF type that a pointer value points to, from typed globals and the loads
+        and array GEPs on them (e.g. @scx_idle_node_masks is struct scx_idle_cpus **:
+        loading it and indexing gives a struct scx_idle_cpus *)."""
+        if depth > 8:
+            return None
+        if value.startswith("@"):
+            gve = self.m.node(self.m.global_dbg.get(value))
+            var = self.m.node(ref_id(gve[1].get("var"))) if gve and gve[0] == "DIGlobalVariableExpression" else None
+            return ref_id(var[1].get("type")) if var and var[0] == "DIGlobalVariable" else None
+        inst = self._fn.defs.get(value) if self._fn else None
+        if inst is None:
+            return None
+        body = _strip_attachments(inst.text.split(" = ", 1)[1])
+        m = re.match(r"load (?:atomic )?(?:volatile )?ptr, ptr (%[\w.$]+|@[\w.$]+)", body)
+        if m:
+            outer = self.pointee_type(m.group(1), depth + 1)      # the loaded slot holds a pointer
+            stripped, _ = self.dwarf.strip(outer)
+            node = self.m.node(stripped)
+            if node and node[0] == "DIDerivedType" and node[1].get("tag") == "DW_TAG_pointer_type":
+                return ref_id(node[1].get("baseType"))
+            return None
+        g = _GEP.search(body)
+        if g and g.group(1).strip() == "ptr" and len(g.group(3).split(",")[1:]) == 1:
+            return self.pointee_type(g.group(2), depth + 1)       # p[i] of a pointer array
+        return None
+
     def place(self, value: str, depth: int = 0) -> Place | None:
         if value.startswith("@"):
             return self.global_place(value)
@@ -348,6 +375,10 @@ class FieldResolver:
         result = self._place(value, depth)
         if result is None and value in self._typed:
             result = Place(self._typed[value], 0)
+        if result is None:
+            target, _ = self.dwarf.strip(self.pointee_type(value))
+            if self.dwarf.record(target):
+                result = Place(target, 0)
         self._memo[value] = result
         return result
 
@@ -363,13 +394,15 @@ class FieldResolver:
             return None
         body = _strip_attachments(inst.text.split(" = ", 1)[1])
         if body.startswith(("phi ptr", "select ")):
-            # A pointer chosen among several: usable when every incoming pointer that
-            # resolves gives the same place (e.g. idle_cpumask(): the global mask or a
-            # node's mask, which has no debug type of its own).
-            incoming = (re.findall(r"\[ (%[\w.$]+|@[\w.$]+), %[\w.$-]+ \]", body) if body.startswith("phi")
-                        else re.findall(r"ptr (%[\w.$]+|@[\w.$]+)", body))
-            places = {self.place(v, depth + 1) for v in incoming} - {None}
-            return places.pop() if len(places) == 1 else None
+            # A pointer chosen among several: usable only when every incoming pointer
+            # resolves, to the same place (e.g. idle_cpumask(): the global mask or a
+            # node's mask). An unresolved input could point anywhere.
+            incoming = (re.findall(r"\[ (%[\w.$]+|@[\w.$]+|null), %[\w.$-]+ \]", body) if body.startswith("phi")
+                        else re.findall(r"ptr (%[\w.$]+|@[\w.$]+|null)", body))
+            places = [self.place(v, depth + 1) for v in incoming if v != "null"]
+            if not places or None in places or len(set(places)) != 1:
+                return None
+            return places[0]
         if "getelementptr" in body:
             m = _GEP.search(body)
             if not m:
