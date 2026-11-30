@@ -59,7 +59,7 @@ def cmd_dot(argv: list[str]) -> int:
                 graph = extract.run(defaults)
             else:
                 # No clang build here: the committed reference extraction gives the same graph.
-                print(f"scxa dot: no IR in {defaults.build_dir}, using {REFERENCE.relative_to(REPO)}", file=sys.stderr)
+                print(f"scxa dot: no IR in {defaults.build_dir}, using {REFERENCE.relative_to(REPO).as_posix()}", file=sys.stderr)
                 source = REFERENCE
         if source is not None:
             graph = json.loads(source.read_text(encoding="utf-8"))
