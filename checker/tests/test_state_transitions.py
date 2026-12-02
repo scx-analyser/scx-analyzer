@@ -613,6 +613,97 @@ class FlowAndProtocolTests(unittest.TestCase):
 
 
 class ContractsAndPolicyTests(unittest.TestCase):
+    @staticmethod
+    def updated_dequeue_catalog():
+        # Reviewed #74 head 6dbc47a: project its two updated obligations onto
+        # the real catalog so CI works before and after that PR merges.
+        catalog = load_data(ROOT / "catalog/invariants/I2.yaml")
+        rule = next(r for f in catalog["invariants"] for r in f["rules"]
+                    if r["id"] == "I2.ops_state.transitions")
+        notes = {
+            "dequeue_claim": (
+                "Not reachable from a kfunc root by direct calls: ops_dequeue() is called only from "
+                "dequeue_task_scx() (2166) and set_next_task_scx() (2974), which are ext_sched_class hooks "
+                "(.dequeue_task 4548, .set_next_task 4557). Through the indirect hook a kfunc does reach "
+                "ops_dequeue(): scx_bpf_dsq_move_to_local -> consume_dispatch_q -> consume_remote_task 2433 "
+                "-> move_remote_task_to_local_dsq -> deactivate_task 2291 -> dequeue_task (core.c 2197, "
+                "p->sched_class->dequeue_task) -> dequeue_task_scx -> ops_dequeue 2166. p was on a DSQ "
+                "there, so ops_state is NONE and 2109 is not taken (2083 is read, see waiter_acquire_dequeue). "
+                "No path is listed: paths are direct-call chains, and this claim races with finish_dispatch "
+                "(claim_qseq) outside any kfunc."),
+            "waiter_acquire_dequeue": (
+                "Not reachable from a kfunc root by direct calls: see dequeue_claim. 2083 is reached from a "
+                "kfunc through the indirect sched_class->dequeue_task hook (scx_bpf_dsq_move_to_local -> ... "
+                "-> deactivate_task 2291 -> dequeue_task_scx -> ops_dequeue 2166), where it reads NONE and "
+                "the switch breaks. Only the acquire ordering is required; the read initializes opss and "
+                "every state is then handled by the switch. Expected-accept case: the initial ops_dequeue read."),
+        }
+        dequeue = next(o for o in rule["obligations"] if o["id"] == "dequeue_claim")
+        dequeue["note"] = notes["dequeue_claim"]
+        # #74 split this read from wait_ops_state's acquire, with no predicate
+        # requiring a successful read value or dispatch-buffer QSEQ match.
+        rule["obligations"] = [o for o in rule["obligations"]
+                               if o["id"] not in ("waiter_acquire", "waiter_acquire_dequeue")]
+        rule["obligations"].append({
+            "id": "waiter_acquire_dequeue",
+            "access": {"struct": "task_struct", "fields": ["scx.ops_state"], "op": "atomic",
+                       "ordering": "acquire", "instance": "p"},
+            "sites": [{"function": "ops_dequeue", "file": "kernel/sched/ext.c", "line": 2083}],
+            "basis": "documented",
+            "evidence": [{"kind": "kernel_comment", "file": "kernel/sched/ext.c", "line": 2082,
+                          "symbol": "ops_dequeue", "note": "acquire ensures that we see the preceding updates on QUEUED"}],
+            "note": notes["waiter_acquire_dequeue"],
+        })
+        validate("catalog", catalog)
+        return catalog, notes
+
+    def test_updated_dequeue_notes_pass_through_without_reachability_inference(self):
+        catalog, notes = self.updated_dequeue_catalog()
+        for oid, line in (("dequeue_claim", 2109), ("waiter_acquire_dequeue", 2083)):
+            bindings = catalog_bindings(catalog, root="scx_bpf_dsq_move_to_local", function="ops_dequeue",
+                file="kernel/sched/ext.c", line=line, field="task_struct.scx.ops_state", kind="atomic", instance="p")
+            binding = next(b for b in bindings if b["obligation_id"] == oid)
+            self.assertEqual(notes[oid], binding["note"])
+            self.assertFalse(binding["catalog_semantics_assessed"])
+            self.assertNotIn("core_only", binding)
+            self.assertNotIn("reachable", binding)
+            self.assertNotIn("paths", binding)
+
+    def test_absent_note_does_not_invent_scope_or_reachability(self):
+        catalog, _ = self.updated_dequeue_catalog()
+        for family in catalog["invariants"]:
+            for rule in family["rules"]:
+                for obligation in rule["obligations"]:
+                    obligation.pop("note", None)
+        bindings = catalog_bindings(catalog, root="scx_bpf_dsq_move_to_local", function="ops_dequeue",
+            file="kernel/sched/ext.c", line=2109, field="task_struct.scx.ops_state", kind="atomic", instance="p")
+        self.assertTrue(bindings)
+        self.assertTrue(all(b.get("note") is None and "core_only" not in b for b in bindings))
+
+    def test_indirect_dequeue_route_is_unknown_despite_descriptive_note(self):
+        catalog, notes = self.updated_dequeue_catalog()
+        b = Builder(root="scx_bpf_dsq_move_to_local", file="kernel/sched/ext.c",
+                    entry=task(OpsWord(OpsState.QUEUED, 7)))
+        # Synthetic abbreviated route, NOT a claimed extracted kernel path.
+        b.add(Action.CALL, event={"kind": "call", "target": "ops_dequeue"})
+        b.graph["nodes"][b.root]["callees"][0]["kind"] = "indirect"
+        path = (b.root, "ops_dequeue")
+        b.add(Action.ACQUIRE, function="ops_dequeue", path=path, line=2083,
+              primitive=Primitive.ACQUIRE, word=OpsWord(OpsState.QUEUED, 7))
+        b.add(Action.OPS, function="ops_dequeue", path=path, line=2109,
+              primitive=Primitive.CMPXCHG, expected=OpsWord(OpsState.QUEUED, 7),
+              word=OpsWord(OpsState.NONE, 0), outcome=Fact.TRUE, custody=Fact.TRUE)
+        graph, policy, model = b.build(policy=v71_policy(dsqs=SPECS))
+        result = analyze(graph, policy, model, catalog=catalog)
+        self.assertIn("unresolved_direct_call", result.paths[0].gaps)
+        for access, oid in zip(result.paths[0].accesses[1:], ("waiter_acquire_dequeue", "dequeue_claim")):
+            self.assertEqual(Assessment.UNKNOWN, access.assessment)
+            binding = next(c for c in access.catalog_bindings if c["obligation_id"] == oid)
+            self.assertEqual(notes[oid], binding["note"])
+            self.assertNotIn("core_only", binding)
+        self.assertTrue(all(f["verdict"] == "unknown" and f["enforcement"] == ["unknown"]
+                            for f in result.to_findings()))
+
     def test_draft_unsupported_policy_and_missing_config_are_unknown(self):
         b = Builder(entry=task(OpsWord(OpsState.QUEUEING, 3)))
         b.add(Action.OPS, primitive=Primitive.RELEASE, word=OpsWord(OpsState.QUEUED, 3))

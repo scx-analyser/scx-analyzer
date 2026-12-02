@@ -1,6 +1,7 @@
 """C5 policy and value types. No catalog expectations become installed checks."""
 from dataclasses import dataclass
 from enum import IntEnum, StrEnum
+import json
 import re
 
 from .context import SOURCE_COMMIT, SOURCE_VERSION
@@ -292,6 +293,7 @@ def catalog_bindings(catalog, *, root, function, file, line, field, kind, instan
     """ID-independent exact matching works with merged I2 and #74 split IDs.
 
     Results are descriptive bindings, not compiled conjunctions or proof.
+    Notes are preserved verbatim; prose never establishes scope/reachability.
     """
     validate("catalog", catalog)
     if (catalog["kernel_version"], catalog.get("kernel_commit")) != (SOURCE_VERSION, SOURCE_COMMIT):
@@ -313,7 +315,7 @@ def catalog_bindings(catalog, *, root, function, file, line, field, kind, instan
                     bindings.append({"rule_id": rule["id"], "obligation_id": obligation["id"],
                                      "status": rule["status"], "basis": obligation["basis"],
                                      "requires": obligation.get("requires", {}), "when": obligation.get("when"),
+                                     "note": obligation.get("note"),
                                      "catalog_semantics_assessed": False})
     # Detach mutable catalog data from analysis output.
-    import json
     return tuple(json.loads(json.dumps(b)) for b in sorted(bindings, key=lambda b: (b["rule_id"], b["obligation_id"])))

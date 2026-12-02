@@ -145,13 +145,19 @@ fixture:
 
 `catalog_bindings()` matches I2 rules by applicable root plus exact struct/field,
 access kind, instance and function/file/site range. It preserves rule/obligation
-IDs, status, basis, `when` and conjunctive `requires` without compiling them into
-mandatory protection rules. `catalog_semantics_assessed` is always false.
+IDs, status, basis, `when`, obligation `note` and conjunctive `requires` without
+compiling them into mandatory protection rules. `catalog_semantics_assessed` is always false.
 The physical policy table independently checks the exact written field at a
 source site. It supports both merged I2 IDs and #74's per-field splits; descriptive
 broad ranges alone cannot validate a wrong field at that source line. Draft
 serialization hypotheses are never installed as requirements. Textual reachability
-notes are not parsed as proof that an obligation is irrelevant.
+notes pass through verbatim; they are not parsed as `core_only`, as proof of
+reachability, or as proof that an obligation is irrelevant. In #74, `dequeue_claim`
+and `waiter_acquire_dequeue` describe an indirect scheduler-hook route despite
+having no direct-call path. That prose neither removes their descriptive bindings
+nor establishes an analyzed path. Indirect reachability and its feasible effects
+remain UNKNOWN unless separately modeled and evidenced; this engine does not
+resolve indirect calls. Missing notes add no scope or reachability facts.
 
 ## Examples, validation and missing integration
 
