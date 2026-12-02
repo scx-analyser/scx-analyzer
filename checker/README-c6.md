@@ -117,6 +117,59 @@ aggregate those separately without losing missing records, conjuncts, uncertaint
 or detection-only distinctions. Rule-level callback facts are not automatically
 compiled into access-site requirements.
 
+### C7 comparison with A7: scope before labels
+
+The [A2 follow-up #73](https://github.com/scx-analyser/scx-analyzer/pull/73)
+distinguishes **rule-level response** from **prevention of a specific access**.
+At rule level, `scx_error` counts as runtime because it ejects the scheduler,
+even when the current write proceeds. At site level, a non-stopping report is
+`warn_only` evidence, not `runtime_check`. C6 requires `Basis.PREVENTS_ACCESS`
+for an established `scx_error` observation. A report with `Basis.CONTINUES`
+cannot establish prevention and stays UNKNOWN unless other independent evidence
+resolves the applicable mechanism alternatives. This is intentional; a rule's
+catalog `expected: runtime` does not supply that missing evidence.
+
+For example, I3.dsq_id.vtime_ordering's FIFO/PRIQ mixing reports at pinned
+ext.c:1562-1565 and 1588-1590 do not return before insertion continues. The
+[A7 table #72](https://github.com/scx-analyser/scx-analyzer/pull/72) retains
+rule-level runtime/mechanism information, with notes about continued insertion
+and deferred core execution. Its current vtime rows also cover the separate
+builtin-DSQ guard. Neither that broader row nor its `scx_error` label proves
+prevention at a particular mixing-check access. C6 may classify a site as runtime
+only if applicable preventive evidence is established there; it must not copy
+the rule-level label or infer `none` from a continued report alone.
+
+C7 should:
+
+1. Join by `(kfunc, invariant, rule_id)` using `result.subject.root`, `.family`
+   and `.rule_id` (or `evidence[0].c6.subject` in a Finding). Then align exact
+   obligation/conjunct, access site, object, feasible paths and source/configuration
+   provenance. A matching row key alone does not align these scopes. A7 family
+   rows and rule rows are broader than one C6 access; deferred core paths also
+   need their own evidence. Never compare an access classification directly to
+   the broader `expected` label as a pass/fail test.
+2. Keep the rule expectation, site prevention result and diagnostic observations
+   in separate columns. Report insufficient or incomparable scope as UNKNOWN /
+   an explicit scope difference. Require complete applicable accesses, paths and
+   conjuncts before any rule aggregation; do not drop missing records or treat
+   an A7 `holds` row as proof for C6.
+3. After aligning scope and meaning, compare **mechanism sets**, retaining
+   `warn` and `lockdep` separately as detection-only observations. Neither counts
+   as production prevention, including lockdep assertions on debug builds. For
+   preventive comparison remove those two from catalog/A7 mechanisms; e.g.
+   `lock|lockdep|scx_error` normalizes to `{lock, scx_error}`. This filtering alone
+   does not resolve rule-level versus site-level `scx_error` semantics.
+4. Ignore array/token order: A7 serializes in schema enum order while C6 uses
+   lexicographic `sorted()` order. Positive `Result.mechanisms` contains
+   established STATIC/RUNTIME contributors, not diagnostic mechanisms; `none`
+   and `unknown` are explicit result sentinels otherwise. Preserve those
+   sentinels: an empty set after filtering WARN/lockdep does not establish
+   exhaustive absence, `none`, or equality with UNKNOWN.
+
+This is C7 integration guidance, not an implementation of aggregation or a
+change to the classifier/API. C6's WARN/lockdep and continued-scx_error behavior
+is already covered by its existing tests.
+
 For example, merged `I1.rq_scx.rq_lock/cpuperf_target` at ext.c:9458 binds both
 the exact rq lock and the captured `locked_rq` predicate. Neither C3's lock
 assessment nor C2's callback permission alone establishes both.
