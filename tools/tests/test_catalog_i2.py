@@ -274,9 +274,14 @@ class I2CoreOnlySites(unittest.TestCase):
                 note = obligation("I2.ops_state.transitions", ob_id)["note"]
                 for needle in ("scx_bpf_dsq_move_to_local", "deactivate_task 2291", "ops_dequeue 2166"):
                     self.assertIn(needle, note)
-        self.assertIn("ops_state is NONE and 2109 is not taken",
-                      obligation("I2.ops_state.transitions", "dequeue_claim")["note"])
-        self.assertIn("reads NONE", obligation("I2.ops_state.transitions", "waiter_acquire_dequeue")["note"])
+        # #74 review (6dbc47a): DSQ membership alone does not imply NONE; a non-local
+        # insert drops dsq->lock (1635) before the NONE store (1643).
+        for ob_id in ("dequeue_claim", "waiter_acquire_dequeue"):
+            with self.subTest(obligation=ob_id):
+                note = obligation("I2.ops_state.transitions", ob_id)["note"]
+                for needle in ("1635", "1643", "DISPATCHING", "2127"):
+                    self.assertIn(needle, note)
+                self.assertNotIn("p was on a DSQ there, so ops_state is NONE", note)
 
     def test_core_only_functions_only_in_marked_obligations(self):
         for rid, ob in all_obligations():
@@ -289,6 +294,10 @@ INSERT_KFUNCS = {"scx_bpf_dsq_insert", "scx_bpf_dsq_insert___v2",
                  "scx_bpf_dsq_insert_vtime", "__scx_bpf_dsq_insert_vtime"}
 
 
+REQUEST_STORES = [("direct_dispatch_request_dsq_id", "scx.ddsp_dsq_id", 1793),
+                  ("direct_dispatch_request_enq_flags", "scx.ddsp_enq_flags", 1794)]
+
+
 class I2DirectDispatchRequest(unittest.TestCase):
     def test_insert_kfuncs_apply_to_ops_state(self):
         rule = rules()["I2.ops_state.transitions"]
@@ -296,19 +305,31 @@ class I2DirectDispatchRequest(unittest.TestCase):
         self.assertIn("scx_error", rule["enforcement"]["mechanisms"])
 
     def test_request_store_guarded_on_the_kfunc_path(self):
-        ob = obligation("I2.ops_state.transitions", "direct_dispatch_request")
-        self.assertEqual(pairs(ob), {("task_struct", f, "mark_direct_dispatch", 1793)
-                                     for f in ("scx.ddsp_dsq_id", "scx.ddsp_enq_flags")})
-        preds = {p["expr"]: p for p in ob["requires"]["predicates"]}
-        self.assertEqual(set(preds), {"scx_task_on_sched(sch, p)", "p == ddsp_task"})
-        self.assertEqual(preds["p == ddsp_task"]["evaluated_at"]["line"], 1779)
-        self.assertEqual(preds["scx_task_on_sched(sch, p)"]["evaluated_at"]["line"], 8115)
-        self.assertTrue(all(p["on_failure"] == "return" for p in preds.values()))
-        self.assertEqual(ob["basis"], "checked")
-        roots = {path["root"] for path in ob["paths"]}
-        self.assertLessEqual(roots, INSERT_KFUNCS)
-        for path in ob["paths"]:
-            self.assertEqual([s["function"] for s in path["steps"]][-2:], ["scx_dsq_insert_commit", "mark_direct_dispatch"])
+        for ob_id, field, line in REQUEST_STORES:
+            with self.subTest(obligation=ob_id):
+                ob = obligation("I2.ops_state.transitions", ob_id)
+                self.assertEqual(pairs(ob), {("task_struct", field, "mark_direct_dispatch", line)})
+                preds = {p["expr"]: p for p in ob["requires"]["predicates"]}
+                self.assertEqual(set(preds), {"scx_task_on_sched(sch, p)", "p == ddsp_task"})
+                self.assertEqual(preds["p == ddsp_task"]["evaluated_at"]["line"], 1779)
+                self.assertEqual(preds["scx_task_on_sched(sch, p)"]["evaluated_at"]["line"], 8115)
+                self.assertTrue(all(p["on_failure"] == "return" for p in preds.values()))
+                self.assertEqual(ob["basis"], "checked")
+                roots = {path["root"] for path in ob["paths"]}
+                self.assertLessEqual(roots, INSERT_KFUNCS)
+                for path in ob["paths"]:
+                    self.assertEqual([s["function"] for s in path["steps"]][-2:], ["scx_dsq_insert_commit", "mark_direct_dispatch"])
+
+    def test_request_stores_are_one_field_per_line(self):
+        # #74 review (6dbc47a): 1793 writes only ddsp_dsq_id, 1794 only ddsp_enq_flags.
+        bound = set()
+        for ob_id, _, _ in REQUEST_STORES:
+            bound |= pairs(obligation("I2.ops_state.transitions", ob_id))
+        self.assertNotIn(("task_struct", "scx.ddsp_enq_flags", "mark_direct_dispatch", 1793), bound)
+        self.assertNotIn(("task_struct", "scx.ddsp_dsq_id", "mark_direct_dispatch", 1794), bound)
+        for ob_id, _, line in REQUEST_STORES:
+            for path in obligation("I2.ops_state.transitions", ob_id)["paths"]:
+                self.assertEqual(path["steps"][-1]["line"], line)
 
 
 class I2WarnOnlyEnforcement(unittest.TestCase):
