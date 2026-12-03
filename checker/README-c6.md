@@ -10,11 +10,12 @@ Catalog **expectation**, analysis **observation**, and the resulting
 `enforcement.expected` never chooses the answer. A catalog containing
 `source_verified`, `runtime` or `none` supplies no observed enforcement proof.
 
-The classifier logic is implemented and ready for final review as the C6 M2
-component. Production analyzer integration remains follow-up work: the current
-adapters supply unverified candidates, and no trusted production evidence
-producer is connected. Acceptance of this PR does not establish end-to-end
-enforcement verification or kernel safety. Normal review and CI gates apply.
+The implemented access-scoped classifier is ready for review as a C6 M2
+foundation. Catalog-backed calling-context subjects and production analyzer
+integration remain incomplete: current adapters supply unverified candidates,
+and no trusted production evidence producer is connected. Acceptance of this
+foundation does not complete #37, end-to-end enforcement verification or kernel
+safety. Normal review and CI gates apply.
 
 ## API and trust boundary
 
@@ -117,6 +118,16 @@ object aliases add UNKNOWN blockers. Draft/illustrative catalogs, hypotheses,
 merely observed requirements and unresolved `when` applicability retain blockers.
 No matching obligation is an error. Supporting `role: entry_state` rules cannot
 become field-protection policies. Catalog labels are not authenticated evidence.
+
+**Catalog calling-context coverage is not implemented.** `bind_catalog()` creates
+lock, predicate and atomic requirements only. The current I1 static/static+runtime
+rules are entry-state rules without access obligations, so this helper rejects
+them. C7/D cannot yet obtain catalog-backed C6 records for those calling-context
+or verifier-rejection pairs. A dedicated root/callback/program-type subject and
+binding adapter are needed, with registration and source/configuration evidence;
+entry facts must stay separate from field-protection obligations. That adapter
+and the trusted ANALYSIS producer remain open #37 work. Synthetic CONTEXT tests
+demonstrate combination logic only and do not fill this integration gap.
 
 Scope excludes other rules, other accesses and the whole family. C7 must
 aggregate those separately without losing missing records, conjuncts, uncertainty
