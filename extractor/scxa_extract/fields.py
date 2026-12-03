@@ -25,6 +25,9 @@ TRACKED = {
     "scx_idle_cpus": "scx_idle_cpus",      # idle cpumasks (global and per node)
 }
 
+# The analysis IR is x86-64 only (extractor/README.md): function pointers are 8 bytes.
+POINTER_SIZE = 8
+
 # Do not descend into these (typedef or struct names): the field is the container.
 STOP_TYPES = {
     "list_head", "hlist_head", "hlist_node", "llist_node", "llist_head", "rb_node", "rb_root",
@@ -533,6 +536,42 @@ class FieldResolver:
             prefix, rest = TRACKED[owners[i]], names[i:]
         ref = prefix + "." + ".".join(rest)
         return ref if _FIELD_OK.match(ref) else None
+
+    def slot(self, value: str) -> str | None:
+        """Name of the function-pointer slot an indirect call loads its target from:
+        ops.<op> for struct sched_ext_ops (SCX_CALL_OP*), sched_class.<method>, else
+        <struct>.<member> of the struct that holds the pointer (<anon>.<member> when that
+        struct has no name)."""
+        inst = self._fn.defs.get(value) if self._fn else None
+        if inst is None:
+            return None
+        m = _LOAD.match(_strip_attachments(inst.text.split(" = ", 1)[1]))
+        if not m or m.group(1).strip() != "ptr":
+            return None
+        place = self.place(m.group(2))
+        if place is None:
+            return None
+        names, owners, end, exact = self.dwarf.resolve(place.root, place.offset, POINTER_SIZE)
+        if not exact:
+            return None                 # a load that is not one whole member: name no slot
+        # resolve() stops at a member the load covers whole; when that member is a struct
+        # whose first member is the pointer (struct { void (*cb)(void); } u;), name the pointer.
+        for _ in range(4):
+            stripped, _ = self.dwarf.strip(end)
+            node = self.dwarf.record(stripped)
+            inner = next((m for m in self.dwarf.members(stripped) if m.offset == 0 and m.contains(0, POINTER_SIZE)),
+                         None) if node else None
+            if inner is None:
+                break
+            if inner.name:
+                names, owners = [*names, inner.name], [*owners, node[1].get("name")]
+            end = inner.type_ref
+        if not names:
+            return None
+        owner = owners[-1]
+        if owner == "sched_ext_ops":
+            return "ops." + names[-1]
+        return f"{owner or '<anon>'}.{names[-1]}"
 
     def access(self, inst: Instruction) -> tuple[str, str, bool] | None:
         """(read|write|rmw, fieldref, volatile) for a load/store or a memory-operand
