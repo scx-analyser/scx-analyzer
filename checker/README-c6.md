@@ -10,6 +10,12 @@ Catalog **expectation**, analysis **observation**, and the resulting
 `enforcement.expected` never chooses the answer. A catalog containing
 `source_verified`, `runtime` or `none` supplies no observed enforcement proof.
 
+The classifier logic is implemented and ready for final review as the C6 M2
+component. Production analyzer integration remains follow-up work: the current
+adapters supply unverified candidates, and no trusted production evidence
+producer is connected. Acceptance of this PR does not establish end-to-end
+enforcement verification or kernel safety. Normal review and CI gates apply.
+
 ## API and trust boundary
 
 ```python
