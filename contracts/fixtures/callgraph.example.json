@@ -34,7 +34,7 @@
     "scx_dsq_insert_preamble": {
       "kind": "internal", "file": "kernel/sched/ext.c", "line": 8099, "end_line": 8124, "depth": 1,
       "events": [
-        {"kind": "assert_held", "lock": "irqs_disabled", "expr": "lockdep_assert_irqs_disabled()", "line": 8102},
+        {"kind": "assert_held", "lock": "irqs_disabled", "line": 8102},
         {"kind": "guard", "cond": "unlikely(!p)", "action": "error", "msg": "called with NULL task", "line": 8104},
         {"kind": "guard", "cond": "unlikely(*enq_flags & __SCX_ENQ_INTERNAL_MASK)", "action": "error", "msg": "invalid enq_flags 0x%llx", "line": 8109},
         {"kind": "call", "target": "scx_task_on_sched", "line": 8115},
@@ -120,6 +120,7 @@
         {"kind": "guard", "cond": "rq == task_rq", "action": "return", "line": 2541},
         {"kind": "call", "target": "task_can_run_on_remote_rq", "line": 2548},
         {"kind": "call", "target": "consume_remote_task", "cond": "task_can_run_on_remote_rq(sch, p, rq, false)", "line": 2549},
+        {"kind": "guard", "cond": "likely(consume_remote_task(rq, p, enq_flags, dsq, task_rq))", "action": "return", "line": 2549},
         {"kind": "unlock", "lock": "dsq", "expr": "&dsq->lock", "line": 2555}
       ],
       "callees": [
@@ -132,12 +133,12 @@
     },
     "task_unlink_from_dsq": {
       "kind": "internal", "file": "kernel/sched/ext.c", "line": 1646, "end_line": 1666, "depth": 2,
-      "reads": ["task_struct.scx.dsq_flags", "scx_dispatch_q.id", "scx_dispatch_q.first_task"],
+      "reads": ["task_struct.scx.dsq_list.node", "task_struct.scx.dsq_flags", "scx_dispatch_q.id", "scx_dispatch_q.first_task"],
       "writes": ["task_struct.scx.dsq_priq", "task_struct.scx.dsq_flags", "task_struct.scx.dsq_list.node", "scx_dispatch_q.priq", "scx_dispatch_q.list", "scx_dispatch_q.first_task"],
       "events": [
         {"kind": "warn", "msg": "list_empty(&p->scx.dsq_list.node)", "line": 1649},
         {"kind": "write", "field": "scx_dispatch_q.priq", "op": "rb_erase", "expr": "dsq", "cond": "p->scx.dsq_flags & SCX_TASK_DSQ_ON_PRIQ", "line": 1652},
-        {"kind": "write", "field": "task_struct.scx.dsq_priq", "op": "rb_erase", "expr": "p", "cond": "p->scx.dsq_flags & SCX_TASK_DSQ_ON_PRIQ", "line": 1653},
+        {"kind": "write", "field": "task_struct.scx.dsq_priq", "op": "set", "expr": "p", "cond": "p->scx.dsq_flags & SCX_TASK_DSQ_ON_PRIQ", "line": 1653},
         {"kind": "write", "field": "task_struct.scx.dsq_flags", "op": "andnot", "expr": "p", "cond": "p->scx.dsq_flags & SCX_TASK_DSQ_ON_PRIQ", "line": 1654},
         {"kind": "write", "field": "task_struct.scx.dsq_list.node", "op": "list_del", "expr": "p", "line": 1657},
         {"kind": "write", "field": "scx_dispatch_q.list", "op": "list_del", "expr": "dsq", "line": 1657},
@@ -158,6 +159,7 @@
         {"kind": "write", "field": "scx_dispatch_q.nr", "op": "write_once", "expr": "dsq", "line": 1408},
         {"kind": "warn", "msg": "dsq->id != SCX_DSQ_LOCAL", "cond": "p->scx.flags & SCX_TASK_IMMED", "line": 1413},
         {"kind": "guard", "cond": "WARN_ON_ONCE(dsq->id != SCX_DSQ_LOCAL) || WARN_ON_ONCE(rq->scx.nr_immed <= 0)", "action": "return", "line": 1413},
+        {"kind": "warn", "msg": "rq->scx.nr_immed <= 0", "cond": "p->scx.flags & SCX_TASK_IMMED && dsq->id == SCX_DSQ_LOCAL", "line": 1414},
         {"kind": "write", "field": "rq.scx.nr_immed", "op": "dec", "expr": "container_of(dsq, struct rq, scx.local_dsq)", "cond": "p->scx.flags & SCX_TASK_IMMED", "line": 1417}
       ],
       "callees": []
@@ -206,7 +208,7 @@
         {"kind": "lock", "lock": "rq", "expr": "target_rq", "op": "trylock", "cond": "flags & SCX_KICK_IDLE", "line": 8912},
         {"kind": "call", "target": "can_skip_idle_kick", "cond": "flags & SCX_KICK_IDLE && raw_spin_rq_trylock(target_rq)", "line": 8913},
         {"kind": "unlock", "lock": "rq", "expr": "target_rq", "cond": "flags & SCX_KICK_IDLE && raw_spin_rq_trylock(target_rq) && can_skip_idle_kick(target_rq)", "line": 8914},
-        {"kind": "guard", "cond": "can_skip_idle_kick(target_rq)", "action": "continue", "line": 8913},
+        {"kind": "guard", "cond": "can_skip_idle_kick(target_rq)", "action": "return", "line": 8913},
         {"kind": "unlock", "lock": "rq", "expr": "target_rq", "cond": "flags & SCX_KICK_IDLE && raw_spin_rq_trylock(target_rq) && !can_skip_idle_kick(target_rq)", "line": 8917},
         {"kind": "atomic", "field": "rq.scx.cpus_to_kick_if_idle", "op": "set_bit", "expr": "this_rq", "cond": "flags & SCX_KICK_IDLE", "line": 8919},
         {"kind": "atomic", "field": "rq.scx.cpus_to_kick", "op": "set_bit", "expr": "this_rq", "cond": "!(flags & SCX_KICK_IDLE)", "line": 8921},
