@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0 */
 /*
- * scxa: invariant=I2 expect=ok kfunc=scx_bpf_dsq_move rule=I2.holding_cpu.handoff
+ * scxa: invariant=I2 expect=ok kfunc=scx_bpf_dsq_move_to_local rule=I2.holding_cpu.handoff
  *
  * Every CPU's ops.dispatch moves the head of a shared DSQ to the next CPU's local DSQ
  * (scx_bpf_dsq_move, remote migration) and then consumes from the same DSQ
