@@ -138,9 +138,12 @@ of the three callers checks `task_can_run_on_remote_rq()` itself:
 ```
 
 * A path predicate's `expr` and `captures` are in the scope of its `evaluated_at` function,
-  which must be a step or site function of **that** path, at or before the path's line in
-  that function (2471 < 2495, 2548 < 2549). Captures must be taken in a function of the
-  path (entry frame, step or site).
+  which must be a step of **that** path (the obligation's other sites do not count; the last
+  step is the access), ending at or before that step's line (2471 < 2495, 2548 < 2549).
+  Lines are compared only within one frame. A function that occurs more than once on the
+  path is rejected as ambiguous. Captures must be taken before the evaluation: in an entry
+  frame at or before its line, in an earlier step at or before that step's line, or in the
+  evaluating step at or before `evaluated_at`.
 * Path predicates add to the obligation-level `requires`; they never replace it. An
   obligation may omit `requires` only if every path has its own (or it is an ordered
   atomic). `basis` / `evidence` rules are unchanged: they cover the obligation as a whole.
@@ -197,8 +200,8 @@ with `mechanisms` as in the table above; real catalogs match `/KERNEL_VERSION` a
 `/KERNEL_COMMIT` if they carry the pinned tag); in real catalogs every `applies_to` name and
 `paths[].root` is a kfunc in `kfuncs.csv`; role constraints; obligation ids unique per rule,
 accesses listed in `objects`, `ordering` only on atomics, `basis` backed by evidence, no
-`hypothesis` in a `source_verified` rule; path-scoped predicates evaluated in a step or site
-function of their path, before the path's line there, with captures on the path; and the
+`hypothesis` in a `source_verified` rule; path-scoped predicates evaluated in one step of their own
+path, before that step's line, with captures taken earlier on the path; and the
 mechanism enum equals the findings schema's.
 Errors are reported as `FAIL <file>: $.json.path: message`. Negative tests:
 `python -m unittest discover -s tools/tests` (run in CI).

@@ -460,7 +460,7 @@
       }
     },
     "path_predicate": {
-      "description": "A predicate scoped to one call path. Same shape as an obligation predicate, but evaluated_at is required: expr (and captures) are in the scope of evaluated_at.function, which must be one of the path's step functions or a site function, at or before the step / site line in that function (tools/validate_contracts.py).",
+      "description": "A predicate scoped to one call path. Same shape as an obligation predicate, but evaluated_at is required: expr (and captures) are in the scope of evaluated_at.function, which must be one step of this path (not another site of the obligation; the last step is the access), at or before that step's line. A function that occurs more than once on the path is rejected as ambiguous; captures must be taken earlier on the path (tools/validate_contracts.py).",
       "allOf": [{"$ref": "#/$defs/predicate"}, {"required": ["evaluated_at"]}]
     },
     "obligation": {

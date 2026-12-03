@@ -413,11 +413,11 @@ class CatalogValidatorTests(unittest.TestCase):
     def test_path_predicate_off_path_function_rejected(self):
         path = self.scoped_path(evaluated_at={"function": "dispatch_to_local_dsq",
                                               "file": "kernel/sched/ext.c", "line": 2601})
-        self.assert_fails(self.doc_with_paths(path), "is not a step or site function of this path")
+        self.assert_fails(self.doc_with_paths(path), "is not a step function of this path")
 
     def test_path_predicate_entry_function_rejected(self):
         path = self.scoped_path(evaluated_at={"function": "balance_one", "file": "kernel/sched/ext.c", "line": 2880})
-        self.assert_fails(self.doc_with_paths(path), "is not a step or site function of this path")
+        self.assert_fails(self.doc_with_paths(path), "is not a step function of this path")
 
     def test_path_predicate_wrong_file_rejected(self):
         path = self.scoped_path(evaluated_at={"function": "consume_dispatch_q", "file": "kernel/sched/core.c",
@@ -427,7 +427,7 @@ class CatalogValidatorTests(unittest.TestCase):
     def test_path_predicate_after_the_step_rejected(self):
         path = self.scoped_path(evaluated_at={"function": "consume_dispatch_q", "file": "kernel/sched/ext.c",
                                               "line": 2548})
-        self.assert_fails(self.doc_with_paths(path), "does not hold before the site")
+        self.assert_fails(self.doc_with_paths(path), "does not hold before the access")
         path["requires"]["predicates"][0]["evaluated_at"]["line"] = 2543
         self.assert_ok(self.doc_with_paths(path))
 
@@ -455,6 +455,57 @@ class CatalogValidatorTests(unittest.TestCase):
                      "function": "consume_dispatch_q", "file": "kernel/sched/ext.c", "line": 2540}}]}}
         self.assert_fails(self.doc_with_paths(self.scoped_path(), other),
                           "paths[1].requires.predicates[0].evaluated_at: 'consume_dispatch_q' is not a step")
+
+    # Other sites of the obligation must not widen a path's bounds (review of 2b2f709).
+    SITES = [{"function": "move_local_task_to_local_dsq", "file": "kernel/sched/ext.c", "line": 2262,
+              "end_line": 2267},
+             {"function": "finish_dispatch", "file": "kernel/sched/ext.c", "line": 2744}]
+
+    def test_path_predicate_after_the_access_rejected_despite_a_later_site(self):
+        # The path's access is at 2266; another site range reaching 2267 does not allow 2267.
+        path = self.scoped_path(evaluated_at={"function": "move_local_task_to_local_dsq",
+                                              "file": "kernel/sched/ext.c", "line": 2267})
+        self.assert_fails(self.doc_with_paths(path, sites=self.SITES), "does not hold before the access")
+
+    def test_path_predicate_in_another_sites_function_rejected(self):
+        # finish_dispatch is a site of the obligation but not on this path.
+        path = self.scoped_path(evaluated_at={"function": "finish_dispatch",
+                                              "file": "kernel/sched/ext.c", "line": 2700})
+        self.assert_fails(self.doc_with_paths(path, sites=self.SITES),
+                          "'finish_dispatch' is not a step function of this path")
+
+    def test_path_predicate_end_line_after_the_step_rejected(self):
+        path = self.scoped_path(evaluated_at={"function": "consume_dispatch_q", "file": "kernel/sched/ext.c",
+                                              "line": 2540, "end_line": 2544})
+        self.assert_fails(self.doc_with_paths(path), "does not hold before the access")
+
+    def test_path_predicate_in_a_repeated_function_is_ambiguous(self):
+        path = self.scoped_path()
+        path["steps"].insert(1, {"function": "consume_dispatch_q", "file": "kernel/sched/ext.c", "line": 2550,
+                                 "held": []})
+        self.assert_fails(self.doc_with_paths(path), "occurs 2 times on this path (steps [0, 1])")
+
+    def test_path_capture_order(self):
+        cap = {"var": "cpu", "expr": "cpu_of(rq)", "function": "consume_dispatch_q",
+               "file": "kernel/sched/ext.c", "line": 2530}
+        self.assert_ok(self.doc_with_paths(self.scoped_path(captures=[cap])))
+        late = dict(cap, line=2541)
+        self.assert_fails(self.doc_with_paths(self.scoped_path(captures=[late])), "is after evaluated_at")
+        later_step = dict(cap, function="move_local_task_to_local_dsq", line=2250)
+        self.assert_fails(self.doc_with_paths(self.scoped_path(captures=[later_step])),
+                          "is a later step than evaluated_at")
+        other_file = dict(cap, file="kernel/sched/core.c")
+        self.assert_fails(self.doc_with_paths(self.scoped_path(captures=[other_file])),
+                          "is not in kernel/sched/core.c on this path")
+        after_entry = dict(cap, function="balance_one", line=2895)
+        self.assert_fails(self.doc_with_paths(self.scoped_path(captures=[after_entry])),
+                          "is after the entry frame's line 2890")
+        site_eval = self.scoped_path(evaluated_at={"function": "move_local_task_to_local_dsq",
+                                                   "file": "kernel/sched/ext.c", "line": 2260},
+                                     captures=[dict(cap, line=2545)])
+        self.assert_fails(self.doc_with_paths(site_eval), "is after the path's step at kernel/sched/ext.c:2543")
+        site_eval["requires"]["predicates"][0]["captures"] = [dict(cap, line=2543)]
+        self.assert_ok(self.doc_with_paths(site_eval))
 
     def test_cross_contract_reports_missing_findings_enum(self):
         saved = vc.SCHEMAS["findings"]

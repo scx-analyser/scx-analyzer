@@ -22,9 +22,10 @@ Besides JSON-Schema validation, catalog files get checks a schema cannot express
   objects, ordering only on atomic accesses, requires present unless an ordered
   atomic, basis backed by matching evidence, no hypothesis in a source_verified rule,
   each path's root among the rule's applies_to and its last step a site function;
-- path-scoped predicates (paths[].requires.predicates): evaluated_at in a step or site
-  function of that path, at or before the path's line there; captures in a function of
-  the path; an obligation may omit requires only if every path has its own.
+- path-scoped predicates (paths[].requires.predicates): evaluated_at in one step of that
+  path (not another site), at or before that step's line; repeated functions rejected as
+  ambiguous; captures taken earlier on the path; an obligation may omit requires only if
+  every path has its own.
 The catalog's enforcement-mechanism enum must equal the findings schema's.
 """
 import csv
@@ -174,36 +175,74 @@ def iter_lines(rule: dict):
 
 
 def path_predicate_errors(ob: dict, path: dict, ploc: str) -> list[str]:
-    """Path-scoped predicates are evaluated on that path, before the site.
+    """Path-scoped predicates are evaluated on that path, before its access.
 
-    evaluated_at must be in one of the path's step functions or a site function, at or
-    before the step / site line there; captures must be taken in a function of the path
-    (entry frame, step or site).
+    Only the path's own steps count; the obligation's other sites do not. The last step is
+    the access. evaluated_at must name one step occurrence (function and file) and end at
+    or before that step's line (the call to the next step, or the access). Lines are only
+    compared within one frame, never across frames. A function that occurs more than once
+    on the path is ambiguous and rejected.
+
+    A capture must be taken before the evaluation: in an entry frame at or before its
+    line, in an earlier step at or before that step's line, or in the evaluating step at
+    or before evaluated_at.
     """
     errs = []
-    # (function, file) -> last line on the path in that function
-    reach = {}
-    for st in path["steps"]:
-        key = (st["function"], st["file"])
-        reach[key] = max(reach.get(key, 0), st["line"])
-    for site in ob["sites"]:
-        key = (site["function"], site["file"])
-        reach[key] = max(reach.get(key, 0), site.get("end_line", site["line"]))
-    funcs = {f for f, _ in reach} | {e["function"] for e in path.get("entry", [])}
+    steps = path["steps"]
+
+    def occurrences(func, file):
+        return [i for i, st in enumerate(steps) if st["function"] == func and st["file"] == file]
+
     for q, pred in enumerate(path.get("requires", {}).get("predicates", [])):
         qloc = f"{ploc}.requires.predicates[{q}]"
         at = pred["evaluated_at"]
-        key = (at["function"], at["file"])
-        if at["function"] not in {f for f, _ in reach}:
-            errs.append(f"{qloc}.evaluated_at: {at['function']!r} is not a step or site function of this path")
-        elif key not in reach:
+        occ = occurrences(at["function"], at["file"])
+        frame = None
+        if not any(st["function"] == at["function"] for st in steps):
+            errs.append(f"{qloc}.evaluated_at: {at['function']!r} is not a step function of this path")
+        elif not occ:
             errs.append(f"{qloc}.evaluated_at: {at['function']!r} is not in {at['file']} on this path")
-        elif at["line"] > reach[key]:
-            errs.append(f"{qloc}.evaluated_at: {at['file']}:{at['line']} is after the path's last line "
-                        f"in {at['function']!r} ({reach[key]}), so it does not hold before the site")
+        elif len(occ) > 1:
+            errs.append(f"{qloc}.evaluated_at: {at['function']!r} occurs {len(occ)} times on this path "
+                        f"(steps {occ}); the occurrence is ambiguous")
+        else:
+            frame = occ[0]
+            bound = steps[frame]["line"]
+            end = at.get("end_line", at["line"])
+            if end > bound:
+                errs.append(f"{qloc}.evaluated_at: {at['file']}:{end} is after the path's step at "
+                            f"{at['file']}:{bound} in {at['function']!r}, so it does not hold before the access")
         for c, cap in enumerate(pred.get("captures", [])):
-            if cap["function"] not in funcs:
-                errs.append(f"{qloc}.captures[{c}]: {cap['function']!r} is not a function of this path")
+            cloc = f"{qloc}.captures[{c}]"
+            entries = [e for e in path.get("entry", [])
+                       if e["function"] == cap["function"] and e["file"] == cap["file"]]
+            cocc = occurrences(cap["function"], cap["file"])
+            if not entries and not cocc:
+                if any(x["function"] == cap["function"] for x in steps + path.get("entry", [])):
+                    errs.append(f"{cloc}: {cap['function']!r} is not in {cap['file']} on this path")
+                else:
+                    errs.append(f"{cloc}: {cap['function']!r} is not a function of this path")
+            elif entries:
+                if cocc or len(entries) > 1:
+                    errs.append(f"{cloc}: {cap['function']!r} occurs more than once on this path; "
+                                "the occurrence is ambiguous")
+                elif cap["line"] > entries[0]["line"]:
+                    errs.append(f"{cloc}: {cap['file']}:{cap['line']} is after the entry frame's line "
+                                f"{entries[0]['line']}")
+            elif len(cocc) > 1:
+                errs.append(f"{cloc}: {cap['function']!r} occurs {len(cocc)} times on this path "
+                            f"(steps {cocc}); the occurrence is ambiguous")
+            elif frame is not None:
+                j = cocc[0]
+                if j > frame:
+                    errs.append(f"{cloc}: {cap['function']!r} is a later step than evaluated_at "
+                                f"({at['function']!r}), so the capture is not taken before the evaluation")
+                elif j < frame and cap["line"] > steps[j]["line"]:
+                    errs.append(f"{cloc}: {cap['file']}:{cap['line']} is after the path's step at "
+                                f"{cap['file']}:{steps[j]['line']} in {cap['function']!r}")
+                elif j == frame and cap["line"] > at["line"]:
+                    errs.append(f"{cloc}: {cap['file']}:{cap['line']} is after evaluated_at "
+                                f"({at['file']}:{at['line']})")
     return errs
 
 
