@@ -69,7 +69,7 @@
         "cond": {"type": "string", "description": "guard: the condition of this if alone, as written; the conditions of enclosing ifs are not repeated (a nested guard is placed by its line). Other kinds: the full condition under which the event happens, the enclosing branch conditions joined with && (e.g. inside an if/else branch)."},
         "action": {"enum": ["return", "error", "fallback", "continue"], "description": "guard only: what the branch taken when cond is true does. return = leaves the function, including a goto to a label that only cleans up and returns (e.g. `goto out;` before `out: local_irq_restore(...); }`); error = scx_error()/WARN, then leaves the function; fallback = replaces a value and continues (e.g. use the global DSQ); continue = skips the rest of a block or loop iteration and continues in the function (break, continue, or a goto to a label followed by more work, e.g. `goto retry;`). Calls made inside a returning branch are listed just before the guard with the same cond."},
         "target": {"type": "string", "description": "Callee for kind=call (a key of nodes, or the ops/method slot of an indirect call)"},
-        "msg": {"type": "string", "description": "error/warn: the message or WARN condition"}
+        "msg": {"type": "string", "description": "error/warn: the message or WARN condition. guard with action error: the scx_error() message of its branch"}
       }
     }
   }
