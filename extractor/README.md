@@ -101,6 +101,35 @@ The kernel tree is inferred from the IR's debug info (pass `--kernel` if it move
 are in; without one the graph says `unpinned` with no `kernel_commit`. If two different functions share a name, the `kernel/sched/ext*.c` one keeps
 the plain name and the others are keyed `name@file:line`.
 
+### Field reads and writes (B5)
+
+`reads`/`writes` list the fields of the tracked structs (`task_struct`, `sched_ext_entity` as `task_struct.scx`,
+`rq`, `scx_rq` as `rq.scx`, `scx_dispatch_q`, `scx_dsp_ctx`, `scx_idle_cpus`) that a function loads or stores:
+
+- A pointer is resolved to *(root struct, byte offset)* from struct GEPs (offsets from the IR type layout), byte
+  GEPs on a known base, pointer-typed debug values (arguments, locals) and loads of pointer fields
+  (`p->scx.dsq`). `container_of()` is followed both as a byte offset outside the embedded struct and as clang's folded form (a GEP
+  of `struct scx_rq` on a DSQ pointer), but only from a tracked struct: being the only tracked container of an
+  untracked type (a `timer_list`, a `list_head`) does not make it the real one. Candidates that are the same memory
+  (`rq.scx.local_dsq` and `scx_rq.local_dsq`) count once, named from the outermost. A debug value described as
+  `%x - N` (`DW_OP_constu N, DW_OP_minus`, how `list_for_each_entry()` cursors and folded `container_of()`s are
+  described) is typed at offset N; other non-empty expressions are not used. Pointer `phi`/`select`s resolve only when every input resolves to the same place
+  (e.g. `idle_cpumask()`: the global mask or a node's). Globals resolve through their DWARF type, including loads
+  and array indexing on pointer globals (`scx_idle_node_masks[node]`), and a tracked struct
+  embedded in an untracked one is named on its own (`scx_sched_pcpu.dsp_ctx` -> `scx_dsp_ctx.*`). Debug types come
+  from `llvm.dbg.value` calls (LLVM 18) or `#dbg_value` records (LLVM 19+).
+- The field is read from DWARF: the members that contain the accessed bytes, down to generic containers
+  (`list_head`, `rb_node`, `atomic*_t`, `raw_spinlock_t`, `cpumask`, ...), and into trailing flexible arrays
+  (`scx_dsp_ctx.buf[]`). Bitfield storage and accesses spanning several members name no field.
+- Loads are reads, stores (incl. `WRITE_ONCE`) are writes, and x86 memory-operand inline asm (`set_bit`,
+  lock-prefixed RMW) is both.
+- Inlined generic library code (`include/`, `arch/`: `list_add`, `atomic_long_set`, `cpumask_set_cpu`, ...) is
+  attributed to the calling function at the call-site line, so its stores are the caller's writes. This also
+  removes those helpers as separate nodes (228 nodes on v7.1, 44 distinct written fields).
+
+Limits: accesses through pointers whose type cannot be recovered (e.g. a list neighbour loaded from `node.next`,
+or a `phi` with any unresolved input, such as the `rb_add_cached()` descent loop) are not attributed, and functions that are only `external` have no sets.
+
 Notes:
 - Inlined helpers: use debug-info `inlinedAt` or build analysis IR with `-fno-inline`.
 - Indirect calls (`SCX_CALL_OP*`, `sched_class` methods) must appear as `kind: indirect`, never dropped.
