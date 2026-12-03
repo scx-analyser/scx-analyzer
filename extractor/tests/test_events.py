@@ -225,6 +225,23 @@ class HelperTests(unittest.TestCase):
         for line, field, expr, op in cases:
             self.assertEqual((expr, op), (access_expr(src, "f.c", line, field), write_op(src, "f.c", line, field)), line)
 
+    def test_only_locked_asm_bit_ops_are_atomic(self):
+        from extractor.scxa_extract.fields import _ASM_LOCKED, _ASM_RMW
+        locked = 'call void asm sideeffect ".pushsection .smp_locks\\0A671:\\0A\\09lock  btsq  $1,$0", "=*m"(ptr elementtype(i64) %m, i64 %b)'
+        plain = 'call void asm sideeffect " btrq  $1,$0", "=*m"(ptr elementtype(i64) %m, i64 %b)'
+        xchg = 'call i64 asm sideeffect "xchgq $0,$1", "=r,=*m"(ptr elementtype(i64) %m)'
+        for body, atomic in ((locked, True), (plain, False), (xchg, True)):
+            self.assertTrue(_ASM_RMW.search(body), body)
+            self.assertEqual(atomic, bool(_ASM_LOCKED.search(body)), body)
+
+    def test_cpumask_helpers_name_their_object(self):
+        src = Source(kernel_tree({"f.c": {1: "\t__cpumask_clear_cpu(cpu, idle_smts);",
+                                          2: "\tcpumask_andnot(idle_smts, idle_smts, smt);",
+                                          3: "\tcpumask_set_cpu(cpu, this_scx->cpus_to_kick);"}}))
+        self.assertEqual("idle_smts", access_expr(src, "f.c", 1, "scx_idle_cpus.smt"))
+        self.assertEqual("idle_smts", access_expr(src, "f.c", 2, "scx_idle_cpus.smt"))
+        self.assertEqual("this_scx", access_expr(src, "f.c", 3, "rq.scx.cpus_to_kick"))
+
     def test_write_lines_use_the_path_below_the_root(self):
         root = kernel_tree({"f.c": {1: "void f(void) {", 2: "\trq->scx.flags |= X;", 3: "\tsch->flags = 0;",
                                     4: "\tp->scx.flags = 0;", 5: "\tdsq->nr = 0;", 6: "}"}})
@@ -364,6 +381,14 @@ class RealIREventTests(unittest.TestCase):
         self.assertEqual("likely(consume_remote_task(rq, p, enq_flags, dsq, task_rq))", events[at[("guard", 2549)]]["cond"])
         # only the fall-through path reaches the final unlock
         self.assertNotIn("cond", events[at[("unlock", 2555)]])
+
+    def test_non_atomic_cpumask_clear_is_a_plain_write(self):
+        events = [e for e in self.events("scx_idle_test_and_clear_cpu") if e["kind"] in ("write", "atomic")]
+        # __cpumask_clear_cpu() is a btr without lock; cpumask_test_and_clear_cpu() is lock btr
+        self.assertIn({"kind": "write", "field": "scx_idle_cpus.smt", "op": "clear_bit", "expr": "idle_smts", "line": 105}, events)
+        self.assertIn({"kind": "atomic", "field": "scx_idle_cpus.cpu", "op": "test_and_clear_bit", "expr": "idle_cpus",
+                       "line": 109}, events)
+        self.assertNotIn(("atomic", 105), [(e["kind"], e["line"]) for e in events])
 
     def test_warn_trap_and_sanity_warns(self):
         warns = [e for e in self.events("direct_dispatch") if e["kind"] == "warn"]

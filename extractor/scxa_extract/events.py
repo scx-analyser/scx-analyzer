@@ -460,11 +460,18 @@ class EventExtractor:
         atomic = next((n for n in reversed(collapsed) if ATOMIC_FRAME.fullmatch(n) and not n.startswith("__")), None)
         if atomic is not None or kind == "rmw":
             return {"kind": "atomic", "field": field, "op": atomic_op(atomic or "rmw")}
-        if kind != "write":
+        if kind not in ("write", "plain_rmw"):
             return None
         lst = next((n for n in reversed(collapsed) if LIST_FRAME.fullmatch(n)), None)
         bitop = next((n for n in reversed(collapsed) if n.startswith("__") and "_bit" in n), None)
-        op = list_op(lst) if lst else ("set_bit" if bitop else ("write_once" if volatile else "set"))
+        if kind == "plain_rmw" and bitop is None:
+            bitop = next((n for n in reversed(collapsed) if "_bit" in n or "_cpu" in n), "set_bit")
+        if lst:
+            op = list_op(lst)
+        elif bitop:     # non-atomic bit op (__set_bit, __clear_bit, __cpumask_clear_cpu, ...)
+            op = "clear_bit" if "clear" in bitop else "change_bit" if "change" in bitop else "set_bit"
+        else:
+            op = "write_once" if volatile else "set"
         return {"kind": "write", "field": field, "op": op}
 
     def rb_writes(self, inst: Instruction, target: str) -> list[tuple[str, dict]]:
@@ -536,7 +543,7 @@ def _base_before(text: str, end: int) -> str | None:
 
 
 _HELPER_CALL = re.compile(r"\b(?:list_\w+|hlist_\w+|rb_\w+|\w*atomic\w*|WRITE_ONCE|rcu_assign_pointer|"
-                          r"(?:__)?(?:test_and_)?(?:set|clear)_bit|cpumask_\w+_cpu)\s*\(")
+                          r"(?:__)?(?:test_and_)?(?:set|clear)_bit|(?:__)?cpumask_\w+)\s*\(")
 
 
 def access_expr(source: Source, file: str, line: int, field: str) -> str | None:
@@ -554,7 +561,9 @@ def access_expr(source: Source, file: str, line: int, field: str) -> str | None:
         end = _balanced(text, m.end() - 1)
         args = _top_level_args(text[m.end():end - 1]) if end > 0 else []
         if args:
-            arg = args[-1] if m.group(0).startswith("cpumask_") else args[0]
+            name = m.group(0).rstrip("( \t").lstrip("_")
+            # cpumask_set_cpu(cpu, mask): the mask is last; cpumask_andnot(dst, a, b): dst is first
+            arg = args[-1] if name.startswith("cpumask_") and name.endswith("_cpu") else args[0]
             return arg.lstrip("&").strip() or None
     return None
 

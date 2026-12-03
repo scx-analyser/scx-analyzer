@@ -301,6 +301,8 @@ _GEP = re.compile(r"getelementptr (?:inbounds |nuw |nusw |inrange\(\S+\) )*(.+?)
 _LOAD = re.compile(r"load (?:atomic )?(?:volatile )?(.+?), ptr (%[\w.$]+)")
 _STORE = re.compile(r"store (?:atomic )?(volatile )?(.+?) (\S+), ptr (%[\w.$]+)")
 _ASM_RMW = re.compile(r'asm (?:sideeffect )?"[^"]*\b(?:lock|bts[bwlq]?|btr[bwlq]?|btc[bwlq]?|xchg[bwlq]?|cmpxchg\w*|xadd[bwlq]?|inc[bwlq]|dec[bwlq]|or[bwlq]|and[bwlq])\b')
+# The prefix often follows an escaped tab (`\09lock`), so no word boundary before it.
+_ASM_LOCKED = re.compile(r'asm (?:sideeffect )?"[^"]*(?<![A-Za-z_])(?:lock|xchg[bwlq]?)\b')
 _ASM_MEM = re.compile(r"ptr (?:[a-z]\w*(?:\([^)]*\))? )*?elementtype\(([^)]*)\) (%[\w.$]+)")
 # llvm.dbg.value/declare intrinsic calls (LLVM <= 18) and #dbg_value/#dbg_declare records (LLVM 19+)
 _DBG_VALUE = re.compile(r"(?:llvm\.dbg\.(?:value|declare)\(metadata ptr (%[\w.$]+), metadata !(\d+)"
@@ -591,5 +593,9 @@ class FieldResolver:
             m = _ASM_MEM.search(body)
             if m:
                 ref = self.field(m.group(2), self.layout.size_align(m.group(1))[0])
-                return ("rmw", ref, True) if ref else None
+                if not ref:
+                    return None
+                # Only a lock prefix (or xchg, implicitly locked) makes the RMW atomic:
+                # __set_bit()/__clear_bit() are a plain bts/btr on x86-64.
+                return ("rmw" if _ASM_LOCKED.search(body) else "plain_rmw", ref, True)
         return None
