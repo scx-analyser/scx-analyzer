@@ -1,6 +1,6 @@
 # M1: integration readiness preflight
 
-As inspected on 2026-11-30, C1/C2/C3/C4, A1/A2/I1/I2 and B1 (#62) are merged.
+As inspected on 2026-12-03, C1/C2/C3/C4, A1/A2/I1/I2 and B1 (#62) are merged.
 Real Epic B extraction is published in open B8 [PR #69](https://github.com/scx-analyser/scx-analyzer/pull/69).
 M1 accepts that graph under B1's contract and reports available inputs and
 missing semantic evidence. **It does not perform end-to-end verification.**
@@ -9,9 +9,17 @@ missing semantic evidence. **It does not perform end-to-end verification.**
 produce six UNKNOWN readiness records and exit **3 (blocked)**. Matching source
 headers or a sidecar cannot change that. C1 and shared schemas are unchanged.
 
+The **preflight foundation is ready for review and merge** within this scope:
+real-input compatibility, strict structural bindings and explicit UNKNOWN
+coverage. Accepting this foundation does not complete semantic verification or
+full M2 integration. The blocked report describes missing analysis evidence,
+independently of PR review readiness. Normal review and CI gates still apply.
+
 ## Published extraction inspected
 
-Inspected producer: `bff5441e77515e28460f482f8b683a7cbc3e3671`.
+Latest B8 #69 head inspected: `289e1781ec8249f2e5b8563be1939b3f80bc1989`.
+Its graph is byte-identical to the previously inspected producer
+`bff5441e77515e28460f482f8b683a7cbc3e3671`; both digests below are unchanged.
 `extractor/out/v7.1.callgraph.json` has 59 roots and 199 nodes, and validates
 against the merged callgraph schema. Its raw-file SHA-256 is
 `2f0a0bfa07f576be71128e620108394d129d43e537edde7034a91c153ba1f10c`;
@@ -121,7 +129,10 @@ plugin findings do not prove safety.
 
 ## Remaining handoff requirements
 
-- **Epic B / Haytam:** finish B2/B5/B6 reviews and the B merge chain. Supply
+- **Epic B / Haytam:** B2 #63 is approved by `housss77` at `3f011ee`, but not
+  merged. B5 #66 and B6 #67 still have requested changes; B8 #69 remains
+  published but unmerged on its stacked base. Resolve those reviews and finish
+  the B merge chain for semantic integration. Supply
   accurately classified located ordered effects, explicit opaque/indirect
   boundaries, branch outcomes/joins/exits/cleanup, argument/object relationships,
   extraction limits and build/configuration provenance. Array or line order
@@ -148,7 +159,9 @@ The first genuine verdict needs one reviewed applicable obligation and a
 correctly extracted, identity-bound access path with sufficient branch/effect/
 provenance evidence, then explicit analyzer dispatch and faithful aggregation.
 The current 9458 I1 match is a binding candidate, not that proof. Full end-to-end
-integration remains blocked and PR #61 stays draft.
+semantic integration remains blocked. These are follow-up requirements for
+genuine analyzer verdicts and full M2 integration, separate from acceptance of
+PR #61's preflight foundation. No kernel-safety claim follows from merging it.
 
 ## Commands and regression data
 
@@ -174,8 +187,9 @@ Wrong/missing commits exit 2 without a report.
 
 `tests/data/m1-b8-projection.json` is a **labelled regression projection**, not
 an original/full extractor artifact: five nodes copied verbatim from the
-published revision, three roots, omitted destinations still referenced. Its
-wrapper records original raw/canonical digests. It adds no events, source
+original producer `bff5441e77515e28460f482f8b683a7cbc3e3671`, three roots, omitted
+destinations still referenced. Its wrapper retains that historical revision and
+the unchanged raw/canonical digests. It adds no events, source
 annotations or completeness claims. The full unmodified artifact is separately
 tested in a disposable integration copy. Other tests use visibly invented
 `synthetic.c` data; even adversarial `source_verified` labels stay untrusted.
