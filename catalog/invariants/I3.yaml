@@ -579,7 +579,7 @@ invariants:
               predicates:
                 - expr: "(dsq_id & SCX_DSQ_LOCAL_ON) != SCX_DSQ_LOCAL_ON || ops_cpu_valid(sch, cpu, \"in SCX_DSQ_LOCAL_ON dispatch verdict\")"
                   captures:
-                    - {var: dsq_id, expr: "dsq_id", function: find_dsq_for_dispatch, file: kernel/sched/ext.c, line: 1744, note: "the BPF-supplied id being resolved"}
+                    - {var: dsq_id, expr: "dsq_id", function: find_dsq_for_dispatch, file: kernel/sched/ext.c, line: 1741, note: "the BPF-supplied id being resolved, captured on entry (1741) so the capture is on every path; LOCAL returns at 1742"}
                     - {var: cpu, expr: "dsq_id & SCX_DSQ_LOCAL_CPU_MASK", function: find_dsq_for_dispatch, file: kernel/sched/ext.c, line: 1745}
                   evaluated_at: {function: find_dsq_for_dispatch, file: kernel/sched/ext.c, line: 1747}
                   checked_by: [find_dsq_for_dispatch, ops_cpu_valid]
@@ -605,7 +605,7 @@ invariants:
               predicates:
                 - expr: "(dsq_id & SCX_DSQ_LOCAL_ON) != SCX_DSQ_LOCAL_ON || ops_cpu_valid(sch, cpu, \"in SCX_DSQ_LOCAL_ON dispatch verdict\")"
                   captures:
-                    - {var: dsq_id, expr: "dsq_id", function: find_dsq_for_dispatch, file: kernel/sched/ext.c, line: 1744, note: "the BPF-supplied id being resolved"}
+                    - {var: dsq_id, expr: "dsq_id", function: find_dsq_for_dispatch, file: kernel/sched/ext.c, line: 1741, note: "the BPF-supplied id being resolved, captured on entry (1741) so the capture is on every path; LOCAL returns at 1742"}
                     - {var: cpu, expr: "dsq_id & SCX_DSQ_LOCAL_CPU_MASK", function: find_dsq_for_dispatch, file: kernel/sched/ext.c, line: 1745}
                   evaluated_at: {function: find_dsq_for_dispatch, file: kernel/sched/ext.c, line: 1747}
                   checked_by: [find_dsq_for_dispatch, ops_cpu_valid]
@@ -631,7 +631,7 @@ invariants:
               predicates:
                 - expr: "(dsq_id & SCX_DSQ_LOCAL_ON) != SCX_DSQ_LOCAL_ON || ops_cpu_valid(sch, cpu, \"in SCX_DSQ_LOCAL_ON dispatch verdict\")"
                   captures:
-                    - {var: dsq_id, expr: "dsq_id", function: find_dsq_for_dispatch, file: kernel/sched/ext.c, line: 1744, note: "the BPF-supplied id being resolved"}
+                    - {var: dsq_id, expr: "dsq_id", function: find_dsq_for_dispatch, file: kernel/sched/ext.c, line: 1741, note: "the BPF-supplied id being resolved, captured on entry (1741) so the capture is on every path; LOCAL returns at 1742"}
                     - {var: cpu, expr: "dsq_id & SCX_DSQ_LOCAL_CPU_MASK", function: find_dsq_for_dispatch, file: kernel/sched/ext.c, line: 1745}
                   evaluated_at: {function: find_dsq_for_dispatch, file: kernel/sched/ext.c, line: 1747}
                   checked_by: [find_dsq_for_dispatch, ops_cpu_valid]
