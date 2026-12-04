@@ -332,6 +332,16 @@ class I2DirectDispatchRequest(unittest.TestCase):
                 self.assertEqual(path["steps"][-1]["line"], line)
 
 
+class I2OpsStateTable(unittest.TestCase):
+    def test_select_cpu_direct_dispatch_none_to_none(self):
+        # #78 review: select_cpu direct dispatch stores NONE over NONE at dispatch_enqueue 1643.
+        table = rules()["I2.ops_state.transitions"]["requires"]["transitions"]
+        edge = [t for t in table if (t["from"], t["to"]) == ("SCX_OPSS_NONE", "SCX_OPSS_NONE")]
+        self.assertEqual(len(edge), 1)
+        self.assertEqual(edge[0]["sites"], ["dispatch_enqueue"])
+        self.assertEqual(edge[0]["op"], "set_release")
+
+
 class I2WarnOnlyEnforcement(unittest.TestCase):
     def test_task_state_is_not_runtime(self):
         enf = rules()["I2.task_state.transitions"]["enforcement"]
