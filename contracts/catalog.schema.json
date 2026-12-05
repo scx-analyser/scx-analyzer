@@ -439,7 +439,7 @@
       "type": "object",
       "required": ["root", "steps"],
       "additionalProperties": false,
-      "description": "One concrete call path from a root kfunc down to the obligation's site; the last step is in the site function.",
+      "description": "One concrete call path from a root kfunc down to the obligation's site; the last step lies within one of the obligation's declared sites (function, file and line range; tools/validate_contracts.py).",
       "properties": {
         "root": {"$ref": "#/$defs/ident"},
         "entry": {

@@ -21,7 +21,8 @@ Besides JSON-Schema validation, catalog files get checks a schema cannot express
 - obligations: unique ids per rule, access names a struct/fields listed in the rule's
   objects, ordering only on atomic accesses, requires present unless an ordered
   atomic, basis backed by matching evidence, no hypothesis in a source_verified rule,
-  each path's root among the rule's applies_to and its last step a site function;
+  each path's root among the rule's applies_to and its last step within a declared site
+  (function, file, and line in the site's range);
 - path-scoped predicates (paths[].requires.predicates): evaluated_at in one step of that
   path (not another site), at or before that step's line; repeated functions rejected as
   ambiguous; captures taken earlier on the path; an obligation may omit requires only if
@@ -279,8 +280,13 @@ def obligation_errors(rule: dict, loc: str) -> list[str]:
         for p, path in enumerate(ob.get("paths", [])):
             if "*" not in applies and path["root"] not in applies:
                 errs.append(f"{oloc}.paths[{p}].root: {path['root']!r} is not in the rule's applies_to")
-            if path["steps"][-1]["function"] not in {s["function"] for s in ob["sites"]}:
-                errs.append(f"{oloc}.paths[{p}]: last step {path['steps'][-1]['function']!r} is not a site function")
+            last = path["steps"][-1]
+            if last["function"] not in {s["function"] for s in ob["sites"]}:
+                errs.append(f"{oloc}.paths[{p}]: last step {last['function']!r} is not a site function")
+            elif not any(s["function"] == last["function"] and s["file"] == last["file"]
+                         and s["line"] <= last["line"] <= s.get("end_line", s["line"]) for s in ob["sites"]):
+                errs.append(f"{oloc}.paths[{p}]: last step {last['function']!r} at {last['file']}:{last['line']} "
+                            "is not within a declared site of the obligation (function, file and line range)")
             errs += path_predicate_errors(ob, path, f"{oloc}.paths[{p}]")
     return errs
 

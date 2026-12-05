@@ -95,7 +95,7 @@ obligations:
   return, so the access still runs in the current call). It can back `documented`, never
   `checked`.
 * `paths[].steps[].held` lists the tracked locks held at that line (instances in that
-  function's scope); the last step is in a site function.
+  function's scope); the last step lies within a declared site (function, file, line range).
 
 #### Path-scoped predicates (`paths[].requires`)
 

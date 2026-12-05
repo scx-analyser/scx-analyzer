@@ -456,6 +456,29 @@ class CatalogValidatorTests(unittest.TestCase):
         self.assert_fails(self.doc_with_paths(self.scoped_path(), other),
                           "paths[1].requires.predicates[0].evaluated_at: 'consume_dispatch_q' is not a step")
 
+    # The last step is the access: it must lie within a declared site (review of cd50d8c).
+    def test_path_endpoint_moved_past_the_declared_site_rejected(self):
+        path = self.scoped_path(evaluated_at={"function": "move_local_task_to_local_dsq",
+                                              "file": "kernel/sched/ext.c", "line": 2267})
+        path["steps"][-1]["line"] = 2267  # the only site is ext.c:2266
+        self.assert_fails(self.doc_with_paths(path), "is not within a declared site of the obligation")
+
+    def test_path_endpoint_in_another_file_rejected(self):
+        path = self.scoped_path(evaluated_at={"function": "move_local_task_to_local_dsq",
+                                              "file": "kernel/sched/core.c", "line": 2265})
+        path["steps"][-1]["file"] = "kernel/sched/core.c"
+        self.assert_fails(self.doc_with_paths(path), "is not within a declared site of the obligation")
+
+    def test_path_endpoint_within_a_site_range_accepted(self):
+        sites = [{"function": "move_local_task_to_local_dsq", "file": "kernel/sched/ext.c", "line": 2262,
+                  "end_line": 2267}]
+        path = self.scoped_path()
+        for line in (2262, 2266, 2267):
+            path["steps"][-1]["line"] = line
+            self.assert_ok(self.doc_with_paths(path, sites=sites))
+        path["steps"][-1]["line"] = 2268
+        self.assert_fails(self.doc_with_paths(path, sites=sites), "is not within a declared site")
+
     # Other sites of the obligation must not widen a path's bounds (review of 2b2f709).
     SITES = [{"function": "move_local_task_to_local_dsq", "file": "kernel/sched/ext.c", "line": 2262,
               "end_line": 2267},
