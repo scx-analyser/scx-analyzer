@@ -95,3 +95,26 @@ Unit tests for the classifier: `python3 -m unittest discover -s validation/harne
 
 Test naming: `tests/{pass,fail}/<invariant>_<short_name>.bpf.c`, e.g. `fail/I3_local_on_invalid_cpu.bpf.c`.
 Tests in `pass/` expect `ok`. The upstream `tools/testing/selftests/sched_ext` suite is a good template.
+
+## Results and scoring (D6, D7)
+
+[`scoring/results.py`](scoring/results.py) runs the checker over every kfunc root of
+`extractor/out/v7.1.callgraph.json` (merging `catalog/invariants/I*.yaml` into the one catalog file the runner
+takes), then compares three sources per `(kfunc, invariant)`: the findings, the A7 ground truth
+(`catalog/ground_truth.csv`, `family` rows) and the harness outcomes. It writes `docs/report/04-results.md`:
+
+```sh
+python3 validation/scoring/results.py --run   # needs validation/results/outcomes.jsonl from a harness run (CI artifact harness-results)
+```
+
+- **Coverage**: applicable pairs where the tool's verdict is not `unknown`. Several findings for one pair merge
+  conservatively: `violated` > `unknown` > `holds` > `not_applicable`, mechanisms unioned.
+- **Verdict agreement** and a truth x tool confusion matrix over all pairs.
+- **Mechanism precision / recall**, over the `enforcement` sets of pairs where both say `holds` (`none` and `unknown`
+  are not mechanisms).
+- **Tests**: a fail test's outcome maps to mechanisms as above (`runtime_error` -> `scx_error`, ...); the report says
+  whether the ground truth and the tool list that mechanism for the test's `(kfunc, invariant)`.
+- **Mismatches for C7**: every pair where the tool disagrees with the ground truth, and every fail test whose
+  mechanism the tool does not report.
+
+Unit tests: `python3 -m unittest discover -s validation/scoring`.

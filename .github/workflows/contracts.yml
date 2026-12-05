@@ -15,3 +15,4 @@ jobs:
       - run: python3 tools/validate_contracts.py
       - run: python3 -m unittest discover -s tools/tests -v
       - run: python3 -m unittest discover -s catalog/scripts -p 'test_*.py'
+      - run: python3 -m unittest discover -s validation/scoring -v
