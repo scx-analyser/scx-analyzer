@@ -119,6 +119,18 @@ merely observed requirements and unresolved `when` applicability retain blockers
 No matching obligation is an error. Supporting `role: entry_state` rules cannot
 become field-protection policies. Catalog labels are not authenticated evidence.
 
+If an exact graph event's source expression differs from the bound catalog
+instance, C6 records `access_object_alias_unresolved` and returns UNKNOWN. It
+neither proves equivalence nor treats spelling alone as an identity contradiction.
+For I1 `immed_count`, the catalog instance is
+`container_of(dsq, struct rq, scx.local_dsq)`, while the writes at
+`dsq_inc_nr:1394` and `dsq_dec_nr:1417` use the local name `rq` (assigned at pinned
+ext.c:1389/1411). No alias-proof input is implemented. Complete coverage flags or
+ANALYSIS assurance cannot discharge this gap. Wrong fields, kinds, source sites,
+typed observation bindings, provenance and graph fingerprints remain hard errors.
+The regression projections are labelled manual; full published-graph compatibility
+is tested separately without asserting CFG, aliases or source completeness.
+
 **Catalog calling-context coverage is not implemented.** `bind_catalog()` creates
 lock, predicate and atomic requirements only. The current I1 static/static+runtime
 rules are entry-state rules without access obligations, so this helper rejects

@@ -349,15 +349,54 @@ class ScopeAndTrustTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "duplicate"):
             classify(subject, (item, replace(item, fact=Fact.ESTABLISHED)), callgraph=graph, coverage=coverage)
 
-    def test_graph_event_and_object_must_match(self):
+    def test_graph_event_site_contradictions_remain_errors(self):
         graph, subject, coverage = inputs()
-        for key, value in (("field", "rq.wrong"), ("expr", "synthetic:other_rq"), ("line", 11)):
+        for key, value in (("field", "rq.wrong"), ("kind", "atomic"), ("line", 11), ("file", "wrong.c")):
             mutated = copy.deepcopy(graph)
-            mutated["nodes"]["test_root"]["events"][0][key] = value
+            if key == "file":
+                mutated["nodes"]["test_root"]["file"] = value
+            else:
+                mutated["nodes"]["test_root"]["events"][0][key] = value
             changed = replace(subject, provenance=replace(subject.provenance, graph_digest=graph_digest(mutated)))
             cov = replace(coverage, provenance=changed.provenance, subject_digest=subject_digest(changed))
             with self.subTest(key=key), self.assertRaises(ValueError):
                 classify(changed, callgraph=mutated, coverage=cov)
+
+    def test_unresolved_alias_blocks_every_definite_classification_despite_complete_evidence(self):
+        # ANALYSIS is a synthetic producer double, not independently proved aliasing.
+        cases = (((), 1, RequirementKind.LOCK, Classification.NONE),
+                 ((Mechanism.LOCK,), 1, RequirementKind.LOCK, Classification.RUNTIME),
+                 ((Mechanism.VERIFIER,), 1, RequirementKind.CONTEXT, Classification.STATIC),
+                 ((Mechanism.LOCK, Mechanism.VERIFIER), 2, RequirementKind.LOCK, Classification.BOTH))
+        for positives, count, kind, expected in cases:
+            with self.subTest(expected=expected):
+                graph, subject, coverage = inputs(analysis=True, requirements=count, kind=kind)
+                baseline = classify(subject, observations(subject, coverage, positives),
+                                    callgraph=graph, coverage=coverage)
+                self.assertEqual(expected, baseline.classification)
+                graph["nodes"]["test_root"]["events"][0]["expr"] = "synthetic:unresolved_rq"
+                with self.assertRaisesRegex(ValueError, "fingerprint"):
+                    classify(subject, callgraph=graph, coverage=coverage)
+                subject = replace(subject, provenance=replace(subject.provenance, graph_digest=graph_digest(graph)))
+                coverage = replace(coverage, provenance=subject.provenance, subject_digest=subject_digest(subject))
+                original = copy.deepcopy((graph, subject, coverage))
+                result = classify(subject, observations(subject, coverage, positives),
+                                  callgraph=graph, coverage=coverage)
+                self.assertEqual(Classification.UNKNOWN, result.classification)
+                self.assertIn("access_object_alias_unresolved", result.reasons)
+                self.assertEqual((Mechanism.UNKNOWN,), result.mechanisms)
+                self.assertEqual("unknown", result.to_finding()["static_or_runtime"])
+                self.assertEqual("unknown", result.to_finding()["verdict"])
+                self.assertEqual(original, (graph, subject, coverage))
+
+    def test_wrong_access_function_still_raises(self):
+        graph, subject, coverage = inputs(analysis=True)
+        graph["nodes"]["other_helper"] = {**copy.deepcopy(graph["nodes"]["test_root"]), "kind": "internal"}
+        subject = replace(subject, site=replace(subject.site, function="other_helper"),
+                          provenance=replace(subject.provenance, graph_digest=graph_digest(graph)))
+        coverage = replace(coverage, provenance=subject.provenance, subject_digest=subject_digest(subject))
+        with self.assertRaisesRegex(ValueError, "path does not connect"):
+            classify(subject, callgraph=graph, coverage=coverage)
 
     def test_missing_object_missing_events_and_opaque_calls_are_unknown(self):
         for change in ("object", "events", "opaque", "unsequenced", "unordered"):
@@ -461,6 +500,36 @@ class CatalogAndInteropTests(unittest.TestCase):
         self.assertEqual({"lock": "rq", "instance": "rq", "state": "held"}, json.loads(lock.expression))
         predicate = next(r for r in subject.requirements if "/predicates/" in r.id)
         self.assertEqual("!locked_rq || rq == locked_rq", json.loads(predicate.expression)["expr"])
+
+    def check_immed_count_alias(self, function, line, operation):
+        # Manual isolated event projection, NOT an extracted or complete call path.
+        root, file = "scx_bpf_dsq_move_to_local", "kernel/sched/ext.c"
+        graph = {"kernel_version": SOURCE_VERSION, "kernel_commit": SOURCE_COMMIT,
+                 "illustrative": True, "generator": "C6 MANUAL immed_count event projection; no CFG/call proof",
+                 "roots": [root], "nodes": {
+                     root: {"kind": "kfunc", "file": file, "events": [], "callees": []},
+                     function: {"kind": "internal", "file": file, "callees": [], "events": [
+                         {"kind": "write", "field": "rq.scx.nr_immed", "expr": "rq", "op": operation, "line": line}]}}}
+        instance = "container_of(dsq, struct rq, scx.local_dsq)"
+        site = AccessSite(function, file, line, 0, "rq.scx.nr_immed", instance)
+        subject = bind_catalog(self.catalog, root, "I1.local_dsq.rq_lock", site,
+                               Provenance(SOURCE_VERSION, SOURCE_COMMIT, graph_digest(graph)))
+        self.assertEqual({"immed_count"}, {r.obligation_id for r in subject.requirements})
+        self.assertTrue(all(json.loads(r.expression)["instance"] == instance for r in subject.requirements))
+        result = classify(subject, callgraph=graph)
+        self.assertEqual(Classification.UNKNOWN, result.classification)
+        self.assertIn("access_object_alias_unresolved", result.reasons)
+        self.assertEqual(instance, result.subject.site.object)
+        self.assertEqual("rq", graph["nodes"][function]["events"][0]["expr"])
+        finding = result.to_finding()
+        self.assertEqual("unknown", finding["verdict"])
+        self.assertEqual(["unknown"], finding["enforcement"])
+
+    def test_immed_count_increment_alias_is_unknown(self):
+        self.check_immed_count_alias("dsq_inc_nr", 1394, "inc")
+
+    def test_immed_count_decrement_alias_is_unknown(self):
+        self.check_immed_count_alias("dsq_dec_nr", 1417, "dec")
 
     def test_matching_obligations_remain_conjunctive(self):
         catalog = copy.deepcopy(self.catalog)

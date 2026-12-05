@@ -421,7 +421,9 @@ def _graph_gaps(graph: dict, subject: Subject, paths: tuple[ExecutionPath, ...])
     if event.get("expr") is None:
         gaps.add("access_object_binding_missing")
     elif event["expr"] != site.object:
-        raise ValueError("access object mismatch; aliases are not inferred")
+        # Extracted source spellings are not canonical object identities.
+        # A missing alias proof prevents every definite classification.
+        gaps.add("access_object_alias_unresolved")
     if any(r.kind == RequirementKind.ATOMIC for r in subject.requirements) and site.kind != "atomic":
         gaps.add("atomic_requirement_on_nonatomic_access")
     if site.kind == "atomic" and event.get("op") not in {
