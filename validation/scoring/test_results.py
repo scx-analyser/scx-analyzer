@@ -1,0 +1,61 @@
+import unittest
+
+from results import merge, merge_class, score
+
+F = lambda kf, inv, v, mech, sor="runtime": {"kfunc": kf, "invariant": inv, "verdict": v,
+                                            "enforcement": mech, "static_or_runtime": sor}
+G = lambda v, sor, mech: {"verdict": v, "static_or_runtime": sor, "mechanisms": set(mech), "notes": ""}
+
+
+class Score(unittest.TestCase):
+    def test_merge_is_conservative(self):
+        m = merge([F("k", "I1", "holds", ["lock"]), F("k", "I1", "unknown", ["unknown"], "unknown")])
+        self.assertEqual(m["k", "I1"]["verdict"], "unknown")
+        self.assertEqual(m["k", "I1"]["mechanisms"], {"lock"})
+        self.assertEqual(m["k", "I1"]["static_or_runtime"], "unknown")
+
+    def test_merge_class_like_ground_truth(self):
+        self.assertEqual(merge_class({"static", "runtime"}), "static+runtime")
+        self.assertEqual(merge_class({"none", "runtime"}), "runtime")
+        self.assertEqual(merge_class({"none"}), "none")
+
+    def test_epic_c_findings_score_with_verdict_unknown(self):
+        # C5/C6 classify enforcement but always report verdict unknown
+        truth = {("k", "I1"): G("holds", "runtime", {"lock", "scx_error"}),
+                 ("k", "I2"): G("not_applicable", "n/a", ())}
+        tool = merge([F("k", "I1", "unknown", ["lock", "guard"])])
+        tests = [{"test": "fail/I1_x.bpf.c", "kfunc": "k", "invariant": "I1", "expect": "runtime_error",
+                  "outcome": "runtime_error", "pass": True}]
+        s = score(tool, truth, tests)
+        self.assertEqual(s["covered"], (1, 1))
+        self.assertEqual(s["mech"], (1, 1, 1))  # lock / guard / scx_error
+        self.assertEqual(s["sor"], (1, 1))
+        self.assertEqual(s["agree"], (0, 0))
+        self.assertEqual(s["confusion"]["holds", "unknown"], 1)
+        self.assertEqual((s["tests"][0]["gt"], s["tests"][0]["tool"]), ("yes", "no"))
+        self.assertEqual([m[3] for m in s["mismatches"]], ["enforcement"])
+
+    def test_warn_and_lockdep_are_not_enforcement(self):
+        truth = {("k", "I1"): G("holds", "static+runtime",
+                                {"kfunc_set", "verifier", "scx_error", "guard", "warn", "lockdep"})}
+        base = ["kfunc_set", "verifier", "scx_error", "guard"]
+        plain = score(merge([F("k", "I1", "holds", base, "static+runtime")]), truth, [])
+        extra = score(merge([F("k", "I1", "holds", base + ["warn", "lockdep"], "static+runtime")]), truth, [])
+        self.assertEqual(plain["mech"], (4, 0, 0))
+        self.assertEqual(plain["mech"], extra["mech"])
+        self.assertEqual(plain["mismatches"], [])
+        self.assertEqual((plain["detect"], extra["detect"]), ((0, 1), (1, 1)))
+
+    def test_warn_outcome_matches_lockdep_site(self):
+        truth = {("k", "I1"): G("holds", "runtime", {"lock", "lockdep"})}
+        tests = [{"test": "fail/I1_y.bpf.c", "kfunc": "k", "invariant": "I1", "expect": "warn",
+                  "outcome": "warn", "pass": True}]
+        self.assertEqual(score({}, truth, tests)["tests"][0]["gt"], "yes")
+
+    def test_unmatched_findings_are_reported(self):
+        s = score(merge([F("typo", "I1", "holds", ["lock"])]), {("k", "I1"): G("holds", "runtime", {"lock"})}, [])
+        self.assertEqual(s["unmatched"], [("typo", "I1")])
+
+
+if __name__ == "__main__":
+    unittest.main()
