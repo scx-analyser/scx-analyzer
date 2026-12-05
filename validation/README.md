@@ -58,7 +58,9 @@ A test is a single `.bpf.c` file; no user-space code. It declares what it target
 
 `invariant` and `expect` are required. `kfunc` is the kfunc under test and `rule` the catalog rule id, so results
 join with findings on `(kfunc, invariant)`. `reason` must be a substring of the classified reason, so a rejection or
-error for an unrelated cause does not count as a match.
+error for an unrelated cause does not count as a match. `rule` names the check that fires, even when it runs later in
+the core rather than on the kfunc's own call path (e.g. a `scx_bpf_dsq_insert` target checked in `finish_dispatch()`).
+The catalog leaves such kfuncs out of the rule's `applies_to`, so only the `(kfunc, invariant)` join applies to those tests.
 
 Run after `run-selftests.sh` has built the kernel and selftests:
 
@@ -81,8 +83,8 @@ for `$SECS` seconds (default 5) and reads dmesg. Each VM run is killed after `$T
 | `warn` | any other `WARNING:` / `BUG:` (includes failed `lockdep_assert_held()`, which is a plain WARN) |
 | `ok` | `/sys/kernel/sched_ext/state` still `enabled` after the load, clean dmesg |
 
-These map onto the `enforcement` values of `contracts/findings.schema.json`: `verifier_reject` -> `verifier`,
-`runtime_error` -> `scx_error`, `lockdep` -> `lockdep`, `warn` -> `warn`. When a test cannot be judged, the outcome is
+These map onto the `enforcement` values of `contracts/findings.schema.json`: `verifier_reject` -> `verifier` or
+`kfunc_set` (a kfunc outside the callback's allowed set is also rejected at load), `runtime_error` -> `scx_error`, `lockdep` -> `lockdep`, `warn` -> `warn`. When a test cannot be judged, the outcome is
 `build_error` (clang failed), `timeout` (no result in time: hang or deadlock) or `harness_error` (load failed without
 a verifier log, e.g. a BTF mismatch; lockdep already off from a boot-time splat; VM failure). A test never expects these.
 
