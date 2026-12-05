@@ -319,6 +319,94 @@ class OpsTests(unittest.TestCase):
         self.assertNotEqual(Claim.OWNED, r.paths[0].tasks[0].claim)
 
 
+class V71DispatchReleaseTests(unittest.TestCase):
+    """Hand-modeled helper stores, not extracted select_cpu execution traces."""
+
+    @staticmethod
+    def release(entry=None, **kwargs):
+        b = Builder(root="dispatch_enqueue", file="kernel/sched/ext.c", entry=entry, **kwargs)
+        b.add(Action.OPS, line=1643, primitive=Primitive.RELEASE, word=OpsWord(OpsState.NONE, 0))
+        return b
+
+    def test_select_cpu_direct_dispatch_none_to_none_is_valid(self):
+        # ext.c:1918-1919 bypasses QUEUEING at 1942; 1968 -> 1868 -> 1643.
+        result = self.release().run(policy=v71_policy(dsqs=SPECS))
+        self.assertEqual([Assessment.VALID], statuses(result))
+        self.assertEqual(OpsWord(OpsState.NONE, 0), result.paths[0].tasks[0].ops)
+        self.assertNotEqual(Claim.OWNED, result.paths[0].tasks[0].claim)
+
+    def test_queueing_to_none_release_remains_valid(self):
+        b = self.release(task(OpsWord(OpsState.QUEUEING, 7)))
+        self.assertEqual([Assessment.VALID], statuses(b.run(policy=v71_policy(dsqs=SPECS))))
+
+    def test_dispatching_to_none_release_remains_valid_after_modeled_claim(self):
+        # A synthetic driver derives ownership rather than asserting it on entry.
+        # Only its helper-release edges come from v7.1; this is no kernel trace.
+        b = Builder(entry=task(OpsWord(OpsState.QUEUED, 7)))
+        dispatch_prefix(b)
+        b.add(Action.LIST_LINK, dsq=D)
+        b.add(Action.COUNT, dsq=D, delta=1)
+        b.add(Action.POINTER, dsq=D, pointer=Pointer.to(D))
+        b.add(Action.CALL, event={"kind": "call", "target": "dispatch_enqueue"})
+        b.add(Action.OPS, function="dispatch_enqueue", path=(b.root, "dispatch_enqueue"),
+              line=1643, primitive=Primitive.RELEASE, word=OpsWord(OpsState.NONE, 0))
+        graph, policy, model = b.build()
+        policy = replace(policy, transitions=tuple(t for t in policy.transitions
+            if t.function != "dispatch_enqueue") + tuple(t for t in v71_policy().transitions
+            if t.function == "dispatch_enqueue"))
+        actual = statuses(analyze(graph, policy, model))
+        self.assertEqual(Assessment.VALID, actual[-1])
+        self.assertTrue(all(s == Assessment.VALID for s in actual))
+
+    def test_new_edge_does_not_allow_other_states_sites_primitives_or_nonzero_qseq(self):
+        cases = (
+            (OpsState.QUEUED, "dispatch_enqueue", 1643, Primitive.RELEASE, 0),
+            (OpsState.NONE, "direct_dispatch", 1849, Primitive.RELEASE, 0),
+            (OpsState.NONE, "direct_dispatch", 1854, Primitive.RELEASE, 0),
+            (OpsState.NONE, "dispatch_to_local_dsq", 2622, Primitive.RELEASE, 0),
+            (OpsState.NONE, "do_enqueue_task", 1964, Primitive.RELEASE, 0),
+            (OpsState.NONE, "dispatch_enqueue", 1643, Primitive.SET, 0),
+            (OpsState.NONE, "dispatch_enqueue", 1643, Primitive.RELEASE, 9),
+        )
+        for before, function, line, primitive, qseq in cases:
+            with self.subTest(before=before, function=function, line=line, primitive=primitive, qseq=qseq):
+                b = Builder(root=function, file="kernel/sched/ext.c", entry=task(OpsWord(before, 0)))
+                b.add(Action.OPS, line=line, primitive=primitive, word=OpsWord(OpsState.NONE, qseq))
+                self.assertEqual([Assessment.INVALID], statuses(b.run(policy=v71_policy(dsqs=SPECS))))
+
+    def test_missing_entry_lock_or_path_evidence_remains_unknown(self):
+        for b, options in ((self.release(task(None)), {}),
+                           (self.release(locks=Lockset()), {}),
+                           (self.release(), {"evidence": PathEvidence()})):
+            with self.subTest(entry=b.entry, locks=b.locks, options=options):
+                self.assertEqual([Assessment.UNKNOWN], statuses(
+                    b.run(policy=v71_policy(dsqs=SPECS), **options)))
+
+    def test_none_release_requires_its_specific_task_rq(self):
+        locks = Lockset.from_mapping({L: LockState.KNOWN_NOT_HELD, L2: LockState.KNOWN_HELD})
+        self.assertEqual([Assessment.INVALID], statuses(
+            self.release(locks=locks).run(policy=v71_policy(dsqs=SPECS))))
+
+    def test_release_exports_remain_unknown_for_valid_invalid_and_unknown_models(self):
+        for b in (self.release(), self.release(task(OpsWord(OpsState.QUEUED, 7))),
+                  self.release(task(None)), self.release(locks=Lockset())):
+            findings = b.run(policy=v71_policy(dsqs=SPECS)).to_findings()
+            self.assertTrue(findings)
+            for finding in findings:
+                self.assertEqual("unknown", finding["verdict"])
+                self.assertEqual("unknown", finding["static_or_runtime"])
+                self.assertEqual(["unknown"], finding["enforcement"])
+
+    def test_deferred_local_linkage_sites_remain_unknown(self):
+        # These nodes belong to rq.scx.ddsp_deferred_locals, not a DSQ.
+        for function, line, action in (("direct_dispatch", 1859, Action.LIST_LINK),
+                                       ("dispatch_dequeue", 1681, Action.LIST_UNLINK)):
+            with self.subTest(function=function):
+                b = Builder(root=function, file="kernel/sched/ext.c")
+                b.add(action, line=line, dsq=LOCAL)
+                self.assertEqual([Assessment.UNKNOWN], statuses(b.run(policy=v71_policy(dsqs=SPECS))))
+
+
 class MembershipTests(unittest.TestCase):
     def test_fresh_enqueue_tracks_list_count_and_pointer_separately(self):
         b = Builder()

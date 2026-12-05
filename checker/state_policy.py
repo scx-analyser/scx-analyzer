@@ -253,6 +253,7 @@ def v71_policy(*, dsqs=()):
         Transition(n, q, s, "do_enqueue_task", 1942, 1942, new, True),
         Transition(q, b, r, "do_enqueue_task", 1964, 1964, preserve, True),
         Transition(q, n, r, "direct_dispatch", 1849, 1849, clear, True),
+        Transition(n, n, r, "dispatch_enqueue", 1643, 1643, clear, needs_task_rq=True),
         Transition(q, n, r, "dispatch_enqueue", 1643, 1643, clear, True),
         Transition(b, d, c, "finish_dispatch", 2724, 2725, dispatch),
         Transition(b, n, c, "ops_dequeue", 2109, 2110, clear, True, True),
