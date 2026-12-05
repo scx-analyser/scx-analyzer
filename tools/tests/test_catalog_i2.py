@@ -338,7 +338,13 @@ class I2OpsStateTable(unittest.TestCase):
         table = rules()["I2.ops_state.transitions"]["requires"]["transitions"]
         edge = [t for t in table if (t["from"], t["to"]) == ("SCX_OPSS_NONE", "SCX_OPSS_NONE")]
         self.assertEqual(len(edge), 1)
-        self.assertEqual(edge[0]["sites"], ["dispatch_enqueue"])
+        # #74 review (30d388c): the deferred direct dispatch also stores NONE over NONE
+        # (process_ddsp_deferred_locals 3990 -> dispatch_to_local_dsq 2622).
+        self.assertEqual(set(edge[0]["sites"]), {"dispatch_enqueue", "dispatch_to_local_dsq"})
+        self.assertEqual(edge[0]["lock"], "rq")
+        notes = rules()["I2.ops_state.transitions"]["notes"]
+        for needle in ("1918", "1942", "1859", "3978-3990", "2622"):
+            self.assertIn(needle, notes)
         self.assertEqual(edge[0]["op"], "set_release")
 
 
