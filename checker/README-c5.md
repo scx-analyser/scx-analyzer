@@ -46,7 +46,7 @@ The provisional v7.1 policy distinguishes these normal source operations:
 | --- | --- | --- | --- |
 | NONE -> QUEUEING | set | do_enqueue_task:1942 | exact task rq; new sequence; old full word zero |
 | QUEUEING -> QUEUED | set_release | do_enqueue_task:1964 | same QSEQ; exact task rq |
-| NONE -> NONE | set_release | dispatch_enqueue:1643 | select_cpu direct dispatch; clear QSEQ; exact task rq |
+| NONE -> NONE | set_release | dispatch_enqueue:1643; dispatch_to_local_dsq:2622 | direct/deferred-local dispatch; clear QSEQ; exact task rq |
 | QUEUEING -> NONE | set_release | direct_dispatch:1849; dispatch_enqueue:1643 | clear QSEQ; exact task rq |
 | QUEUED -> DISPATCHING | cmpxchg | finish_dispatch:2724-2725 | explicit success; expected full word; buffered QSEQ match; clears QSEQ |
 | QUEUED -> NONE | cmpxchg | ops_dequeue:2109-2110 | custody and exact task rq; clear QSEQ; **no dispatch-buffer requirement** |
@@ -57,8 +57,27 @@ records `SCX_DSQ_LOCAL`, and `do_enqueue_task:1918-1919` jumps to `direct:1968`
 before the QUEUEING store at 1942. `direct_dispatch:1868` passes
 `SCX_ENQ_CLEAR_OPSS`, so `dispatch_enqueue:1643` releases NONE over NONE. The
 source comment at 1639 mentions QUEUEING/DISPATCHING but does not enumerate this
-legal route. The new edge is restricted to that exact release site, with QSEQ
-cleared and the specific task rq held; it does not permit arbitrary self-stores.
+legal route.
+
+Deferred direct dispatch to another CPU's local DSQ also leaves the state NONE:
+`direct_dispatch:1842-1843` accepts NONE, or 1849 clears QUEUEING after
+`ops.enqueue()`. It queues `p` on its task rq's `ddsp_deferred_locals` at 1859.
+`process_ddsp_deferred_locals:3985-3990` removes that entry and calls
+`dispatch_to_local_dsq` with that rq locked. The same-rq route at 2597 and the
+global-DSQ affinity fallback at 2604 reach the release at 1643. The lock-switching
+route instead sets `holding_cpu` at 2619 and releases NONE over NONE at 2622,
+before the possible rq switch at 2625-2628. On this deferred route, the held rq
+is the task's rq (`locked_rq == rq == src_rq`); a lock on another rq does not
+satisfy the policy. The source precondition is supported by the deferred-list
+ownership and rq locking, including the explicit lock in `deferred_irq_workfn`
+at 1139-1141, not by treating the lockdep assertion at 3969 as an acquisition.
+
+Both NONE-to-NONE edges require these separately modeled object/entry/path
+facts, QSEQ cleared and the specific task rq held. They do not permit arbitrary
+self-stores or establish a legal entry state for every caller. In particular,
+the `finish_dispatch` route still needs a derived DISPATCHING claim and its
+DSQ/holding-CPU handoff evidence. The helper-store tests are explicit synthetic
+models, not extracted executions of the complete deferred route.
 
 `direct_dispatch:1852-1854` also WARNs and forces NONE for unexpected states.
 The policy labels this recovery separately from normal transitions; WARN is not
@@ -109,9 +128,10 @@ this foundation does not verify all neighboring-task identities or cursor paths.
 
 Deferred-local linkage is outside the DSQ policy: `direct_dispatch:1859` adds
 `p->scx.dsq_list.node` to `rq->scx.ddsp_deferred_locals`, and
-`dispatch_dequeue:1681` removes it on cancellation. These are not DSQ membership
-sites. Modeling them as DSQ link/unlink operations yields UNKNOWN; deferred-list
-ownership and cancellation require a separate model.
+`dispatch_dequeue:1681` removes it on cancellation;
+`process_ddsp_deferred_locals:3985` removes it before processing. These are not
+DSQ membership sites. Modeling them as DSQ link/unlink operations yields UNKNOWN;
+deferred-list ownership and cancellation require a separate model.
 
 ## Control flow, provenance and trust
 
@@ -155,6 +175,7 @@ fixture:
 - [ext.c:2083-2130](https://github.com/torvalds/linux/blob/8cd9520d35a6c38db6567e97dd93b1f11f185dc6/kernel/sched/ext.c#L2083): ops_dequeue's acquire, independent custody and CAS conditions; BUG is a stop, not a safe recovery.
 - [ext.c:2255-2267](https://github.com/torvalds/linux/blob/8cd9520d35a6c38db6567e97dd93b1f11f185dc6/kernel/sched/ext.c#L2255): retained source pointer and local relink under specific source-DSQ/destination-rq preconditions.
 - [ext.c:2414-2427](https://github.com/torvalds/linux/blob/8cd9520d35a6c38db6567e97dd93b1f11f185dc6/kernel/sched/ext.c#L2414), [2619-2640](https://github.com/torvalds/linux/blob/8cd9520d35a6c38db6567e97dd93b1f11f185dc6/kernel/sched/ext.c#L2619): holding_cpu claims, releasing DISPATCHING before locking rq, and ownership revalidation. dispatch_dequeue:1690/1713 may clear the marker.
+- [ext.c:3965-3990](https://github.com/torvalds/linux/blob/8cd9520d35a6c38db6567e97dd93b1f11f185dc6/kernel/sched/ext.c#L3965): processing deferred direct dispatch under its rq lock. NONE remains NONE through the 2622 release or the fallback via 2604 to 1643. This is distinct from a DISPATCHING handoff out of finish_dispatch.
 - [ext.c:2695-2746](https://github.com/torvalds/linux/blob/8cd9520d35a6c38db6567e97dd93b1f11f185dc6/kernel/sched/ext.c#L2695): finish_dispatch's captured-QSEQ guard, CAS and handoff.
 - [ext.c:8143-8148](https://github.com/torvalds/linux/blob/8cd9520d35a6c38db6567e97dd93b1f11f185dc6/kernel/sched/ext.c#L8143): buffer snapshot, not an atomic ownership transfer.
 
@@ -208,5 +229,5 @@ not yet do so. Task lifecycle, cursor migration, full pointer-neighbor effects,
 unbounded loops, all-path reachability and a complete concurrent memory model are
 unsupported. Existing C2 callback permissions or entry locks alone cannot prove
 these shared-state requirements. C6 classification and M1 preflight are independent
-PRs and are neither imported nor modified here. No kernel runtime/LLVM/VM test or
+components and are neither imported nor modified here. No kernel runtime/LLVM/VM test or
 whole-kernel safety claim is made by these demonstrations or unit tests.

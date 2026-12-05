@@ -5,6 +5,8 @@ import subprocess
 import sys
 import unittest
 from dataclasses import replace
+from types import ModuleType
+from unittest.mock import patch
 
 from checker.checkers import registered
 from checker.context import LockState, SOURCE_COMMIT, SOURCE_VERSION, SourceReference
@@ -363,7 +365,6 @@ class V71DispatchReleaseTests(unittest.TestCase):
             (OpsState.QUEUED, "dispatch_enqueue", 1643, Primitive.RELEASE, 0),
             (OpsState.NONE, "direct_dispatch", 1849, Primitive.RELEASE, 0),
             (OpsState.NONE, "direct_dispatch", 1854, Primitive.RELEASE, 0),
-            (OpsState.NONE, "dispatch_to_local_dsq", 2622, Primitive.RELEASE, 0),
             (OpsState.NONE, "do_enqueue_task", 1964, Primitive.RELEASE, 0),
             (OpsState.NONE, "dispatch_enqueue", 1643, Primitive.SET, 0),
             (OpsState.NONE, "dispatch_enqueue", 1643, Primitive.RELEASE, 9),
@@ -400,11 +401,82 @@ class V71DispatchReleaseTests(unittest.TestCase):
     def test_deferred_local_linkage_sites_remain_unknown(self):
         # These nodes belong to rq.scx.ddsp_deferred_locals, not a DSQ.
         for function, line, action in (("direct_dispatch", 1859, Action.LIST_LINK),
-                                       ("dispatch_dequeue", 1681, Action.LIST_UNLINK)):
+                                       ("dispatch_dequeue", 1681, Action.LIST_UNLINK),
+                                       ("process_ddsp_deferred_locals", 3985, Action.LIST_UNLINK)):
             with self.subTest(function=function):
                 b = Builder(root=function, file="kernel/sched/ext.c")
                 b.add(action, line=line, dsq=LOCAL)
                 self.assertEqual([Assessment.UNKNOWN], statuses(b.run(policy=v71_policy(dsqs=SPECS))))
+
+
+class V71DeferredReleaseTests(unittest.TestCase):
+    """Isolated modeled stores, not extracted deferred-dispatch executions."""
+
+    @staticmethod
+    def release(entry=None, *, line=2622, primitive=Primitive.RELEASE, qseq=0, **kwargs):
+        b = Builder(root="dispatch_to_local_dsq", file="kernel/sched/ext.c", entry=entry, **kwargs)
+        b.add(Action.OPS, line=line, primitive=primitive, word=OpsWord(OpsState.NONE, qseq))
+        return b
+
+    def test_deferred_none_to_none_release_is_valid_with_task_rq(self):
+        # NONE survives 1842 (or the 1849 clear), deferred 1859 -> 3990 -> 2622.
+        result = self.release().run(policy=v71_policy(dsqs=SPECS))
+        self.assertEqual([Assessment.VALID], statuses(result))
+        self.assertEqual(OpsWord(OpsState.NONE, 0), result.paths[0].tasks[0].ops)
+        self.assertNotEqual(Claim.OWNED, result.paths[0].tasks[0].claim)
+
+    def test_deferred_release_requires_its_specific_task_rq(self):
+        locks = Lockset.from_mapping({L: LockState.KNOWN_NOT_HELD, L2: LockState.KNOWN_HELD})
+        result = self.release(locks=locks).run(policy=v71_policy(dsqs=SPECS))
+        self.assertEqual([Assessment.INVALID], statuses(result))
+        self.assertIn("specific_task_rq_lock_required", result.paths[0].accesses[0].reasons)
+
+    def test_deferred_release_with_missing_entry_lock_or_path_evidence_is_unknown(self):
+        for b, options in ((self.release(task(None)), {}),
+                           (self.release(locks=Lockset()), {}),
+                           (self.release(), {"evidence": PathEvidence()})):
+            with self.subTest(entry=b.entry, locks=b.locks, options=options):
+                self.assertEqual([Assessment.UNKNOWN], statuses(
+                    b.run(policy=v71_policy(dsqs=SPECS), **options)))
+
+    def test_deferred_release_rejects_wrong_primitive_qseq_and_unsupported_state(self):
+        for b in (self.release(primitive=Primitive.SET), self.release(qseq=9),
+                  self.release(task(OpsWord(OpsState.QUEUEING, 7))),
+                  self.release(task(OpsWord(OpsState.QUEUED, 7)))):
+            with self.subTest(step=b.steps[0], entry=b.entry):
+                self.assertEqual([Assessment.INVALID], statuses(b.run(policy=v71_policy(dsqs=SPECS))))
+
+    def test_deferred_release_at_an_unsupported_site_remains_unknown(self):
+        result = self.release(line=2623).run(policy=v71_policy(dsqs=SPECS))
+        self.assertEqual([Assessment.UNKNOWN], statuses(result))
+
+    def test_dispatching_release_keeps_derived_claim_and_handoff_requirements(self):
+        # A synthetic driver derives ownership; only the helper's edges are v7.1.
+        locks = Lockset.from_mapping({L: LockState.KNOWN_NOT_HELD, L2: LockState.KNOWN_HELD})
+        b = Builder(entry=task(OpsWord(OpsState.QUEUED, 7)), locks=locks)
+        dispatch_prefix(b)
+        b.add(Action.CALL, event={"kind": "call", "target": "dispatch_to_local_dsq"})
+        path = (b.root, "dispatch_to_local_dsq")
+        b.add(Action.HOLDING, function="dispatch_to_local_dsq", path=path, line=2619, cpu=CPU)
+        b.add(Action.OPS, function="dispatch_to_local_dsq", path=path, line=2622,
+              primitive=Primitive.RELEASE, word=OpsWord(OpsState.NONE, 0))
+        graph, policy, model = b.build()
+        policy = replace(policy, transitions=tuple(t for t in policy.transitions
+            if t.function != "dispatch_to_local_dsq") + tuple(t for t in v71_policy().transitions
+            if t.function == "dispatch_to_local_dsq"))
+        result = analyze(graph, policy, model)
+        self.assertEqual([Assessment.VALID] * len(b.steps), statuses(result))
+        self.assertEqual(Claim.RELEASED, result.paths[0].tasks[0].claim)
+
+    def test_deferred_release_exports_only_unknown(self):
+        for b in (self.release(), self.release(task(OpsWord(OpsState.QUEUED, 7))),
+                  self.release(locks=Lockset())):
+            findings = b.run(policy=v71_policy(dsqs=SPECS)).to_findings()
+            self.assertTrue(findings)
+            for finding in findings:
+                self.assertEqual("unknown", finding["verdict"])
+                self.assertEqual("unknown", finding["static_or_runtime"])
+                self.assertEqual(["unknown"], finding["enforcement"])
 
 
 class MembershipTests(unittest.TestCase):
@@ -907,13 +979,20 @@ class ContractsAndPolicyTests(unittest.TestCase):
                 fn()
 
     def test_no_plugin_registration_or_dependency_on_C6_or_M1(self):
-        before = registered()
-        b = Builder()
-        b.add(Action.LIST_LINK, dsq=D)
-        b.run()
-        self.assertEqual(before, registered())
-        self.assertNotIn("checker.enforcement", sys.modules)
-        self.assertNotIn("checker.m1", sys.modules)
+        watched = ("checker.enforcement", "checker.m1")
+        # These optional modules need not exist on this branch. Also exercise
+        # pre-existing module objects without creating a dependency on them.
+        preloaded = {name: sys.modules.get(name, ModuleType(name)) for name in watched}
+        for modules in ({}, preloaded):
+            with self.subTest(preloaded=bool(modules)), patch.dict(sys.modules, modules):
+                before_registry = registered()
+                before_imports = {name: sys.modules[name] for name in watched if name in sys.modules}
+                b = Builder()
+                b.add(Action.LIST_LINK, dsq=D)
+                b.run()
+                after_imports = {name: sys.modules[name] for name in watched if name in sys.modules}
+                self.assertEqual(before_registry, registered())
+                self.assertEqual(before_imports, after_imports)
 
     def test_demos_are_explicit_models_and_export_unknown(self):
         from checker.state_transitions_demo import demo, source_demo
