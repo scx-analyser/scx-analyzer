@@ -107,14 +107,26 @@ takes), then compares three sources per `(kfunc, invariant)`: the findings, the 
 python3 validation/scoring/results.py --run   # needs validation/results/outcomes.jsonl from a harness run (CI artifact harness-results)
 ```
 
-- **Coverage**: applicable pairs where the tool's verdict is not `unknown`. Several findings for one pair merge
-  conservatively: `violated` > `unknown` > `holds` > `not_applicable`, mechanisms unioned.
-- **Verdict agreement** and a truth x tool confusion matrix over all pairs.
-- **Mechanism precision / recall**, over the `enforcement` sets of pairs where both say `holds` (`none` and `unknown`
-  are not mechanisms).
-- **Tests**: a fail test's outcome maps to mechanisms as above (`runtime_error` -> `scx_error`, ...); the report says
-  whether the ground truth and the tool list that mechanism for the test's `(kfunc, invariant)`.
-- **Mismatches for C7**: every pair where the tool disagrees with the ground truth, and every fail test whose
-  mechanism the tool does not report.
+Several findings for one pair merge: verdict `violated` > `unknown` > `holds` > `not_applicable`, mechanisms
+unioned, class as in the ground truth's family rows (`static+runtime` if both appear, `unknown` if any is `unknown`).
+Verdicts and enforcement are scored separately, because the Epic C checkers classify enforcement but report
+`verdict: unknown`.
+
+- **Coverage**: ground-truth `holds` pairs for which the tool gives a class other than `unknown`. The ground truth's
+  `unknown` and `not_applicable` pairs are left out (there is nothing to compare against).
+- **Verdict agreement** over pairs where the tool's verdict is not `unknown`, and a truth x tool confusion matrix
+  over all pairs.
+- **Mechanism precision / recall** and **class agreement** over the covered pairs. `warn` and `lockdep` do not count
+  as enforcement (catalog "Enforcement semantics"), so they are dropped from both sides; a separate line counts
+  covered pairs where the tool lists them. `none` and `unknown` are not mechanisms.
+- **Tests**: a fail test's outcome maps to mechanisms as above (`runtime_error` -> `scx_error`, ...; `warn` also
+  matches `lockdep`, since a failed `lockdep_assert_held()` is a plain WARN). The report says whether the ground truth
+  and the tool list that mechanism for the test's `(kfunc, invariant)`.
+- **Mismatches for C7**: pairs where the tool's verdict, or its class or mechanisms on a covered pair, differ from the
+  ground truth; findings for pairs the ground truth does not have; and fail tests whose mechanism the tool does not
+  report.
+
+The ground truth (`catalog/ground_truth.csv`) comes from A7 (#72). Until I3 is in the catalog (#56), a registered I3
+checker makes `--run` fail, because the runner rejects checkers whose invariant is not in the catalog.
 
 Unit tests: `python3 -m unittest discover -s validation/scoring`.

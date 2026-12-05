@@ -17,11 +17,13 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
-FAMILIES = ("I1", "I2", "I3")
-# harness outcome -> findings `enforcement` values that explain it (validation/README.md)
+# harness outcome -> findings `enforcement` values that explain it (validation/README.md).
+# A failed lockdep_assert_held() is a plain WARN, so `warn` also matches a `lockdep` site.
 OUTCOME_MECH = {"verifier_reject": {"verifier", "kfunc_set"}, "runtime_error": {"scx_error"},
-                "lockdep": {"lockdep"}, "warn": {"warn"}}
+                "lockdep": {"lockdep"}, "warn": {"warn", "lockdep"}}
 NOT_MECH = {"none", "unknown"}
+# listed by the catalog but count as nothing: a WARN lets the access proceed, lockdep needs CONFIG_LOCKDEP
+DETECT_ONLY = {"warn", "lockdep"}
 VERDICTS = ("holds", "violated", "unknown", "not_applicable")
 
 
@@ -29,13 +31,24 @@ def run_checker(callgraph: Path, catalog_dir: Path, out: Path) -> None:
     """Merge the per-invariant catalog files into one envelope (the runner takes one file) and run C."""
     import yaml
     parts = [yaml.safe_load(p.read_text()) for p in sorted(catalog_dir.glob("I*.yaml"))]
-    env = {k: parts[0][k] for k in ("kernel_version", "kernel_commit")}
+    keys = ("kernel_version", "kernel_commit")
+    if not parts or len({tuple(p[k] for k in keys) for p in parts}) != 1:
+        sys.exit(f"results: {catalog_dir}/I*.yaml missing or not all for the same kernel")
+    env = {k: parts[0][k] for k in keys}
     env["invariants"] = [i for p in parts for i in p["invariants"]]
     out.parent.mkdir(parents=True, exist_ok=True)
     cat = out.with_name("catalog.merged.json")
     cat.write_text(json.dumps(env))
     subprocess.run([sys.executable, "-m", "checker", "check", "--callgraph", str(callgraph),
                     "--catalog", str(cat), "-o", str(out)], cwd=REPO, check=True)
+
+
+def merge_class(classes: set) -> str:
+    """Same rule as the ground-truth family rows: static if any is static, runtime if any is runtime."""
+    if "unknown" in classes:
+        return "unknown"
+    parts = {c for x in classes for c in x.split("+")} & {"static", "runtime"}
+    return "+".join(c for c in ("static", "runtime") if c in parts) or "none"
 
 
 def merge(findings: list[dict]) -> dict:
@@ -46,16 +59,16 @@ def merge(findings: list[dict]) -> dict:
     out = {}
     for key, fs in by.items():
         vs = {f["verdict"] for f in fs}
-        verdict = next(v for v in ("violated", "unknown", "holds", "not_applicable") if v in vs)
-        sor = {f.get("static_or_runtime", "unknown") for f in fs}
-        out[key] = {"verdict": verdict,
+        out[key] = {"verdict": next(v for v in ("violated", "unknown", "holds", "not_applicable") if v in vs),
                     "mechanisms": set().union(*(f["enforcement"] for f in fs)) - NOT_MECH,
-                    "static_or_runtime": sor.pop() if len(sor) == 1 else "unknown",
+                    "static_or_runtime": merge_class({f.get("static_or_runtime", "unknown") for f in fs}),
                     "explanation": " / ".join(f["explanation"] for f in fs if f.get("explanation"))}
     return out
 
 
 def load_truth(path: Path) -> dict:
+    if not path.exists():
+        sys.exit(f"results: no ground truth at {path} (A7, #72, must be merged first)")
     rows = {}
     with open(path, newline="") as f:
         for r in csv.DictReader(f):
@@ -78,29 +91,32 @@ def pct(n: int, d: int) -> str:
 
 
 def score(tool: dict, truth: dict, tests: list[dict]) -> dict:
-    s = {"pairs": len(truth), "confusion": Counter(), "mismatches": [], "tests": []}
-    applicable = [k for k, g in truth.items() if g["verdict"] != "not_applicable"]
-    s["applicable"] = len(applicable)
-    s["covered"] = sum(1 for k in applicable if tool.get(k, {}).get("verdict", "unknown") != "unknown")
-    tp = fp = fn = sor_ok = sor_n = 0
+    """Verdicts and enforcement are scored separately: Epic C classifies enforcement but reports
+    `verdict: unknown`, so mechanisms and class are compared wherever the tool gives a class."""
+    s = {"confusion": Counter(), "mismatches": [], "tests": [],
+         "unmatched": sorted(set(tool) - set(truth))}
+    holds = [k for k, g in truth.items() if g["verdict"] == "holds"]
+    scored = [k for k in holds if k in tool and tool[k]["static_or_runtime"] != "unknown"]
+    s["covered"] = (len(scored), len(holds))
+    tp = fp = fn = detect = 0
     for k, g in sorted(truth.items()):
         t = tool.get(k)
         tv = t["verdict"] if t else "unknown"
         s["confusion"][g["verdict"], tv] += 1
-        if not t or tv == "unknown":
-            continue
-        if g["verdict"] == "holds" and tv == "holds":
-            tp += len(t["mechanisms"] & g["mechanisms"])
-            fp += len(t["mechanisms"] - g["mechanisms"])
-            fn += len(g["mechanisms"] - t["mechanisms"])
-            sor_n += 1
-            sor_ok += t["static_or_runtime"] == g["static_or_runtime"]
-        if tv != g["verdict"] or (tv == "holds" and t["mechanisms"] != g["mechanisms"]):
-            s["mismatches"].append((k, g, t))
+        if tv != "unknown" and tv != g["verdict"]:
+            s["mismatches"].append((k, g, t, "verdict"))
+    for k in scored:
+        g, t = truth[k], tool[k]
+        tm, gm = t["mechanisms"] - DETECT_ONLY, g["mechanisms"] - DETECT_ONLY
+        tp, fp, fn = tp + len(tm & gm), fp + len(tm - gm), fn + len(gm - tm)
+        detect += bool(t["mechanisms"] & DETECT_ONLY)
+        if tm != gm or t["static_or_runtime"] != g["static_or_runtime"]:
+            s["mismatches"].append((k, g, t, "enforcement"))
     decided = [(g, t) for (g, t), n in s["confusion"].items() for _ in range(n) if t != "unknown"]
     s["agree"] = (sum(g == t for g, t in decided), len(decided))
     s["mech"] = (tp, fp, fn)
-    s["sor"] = (sor_ok, sor_n)
+    s["sor"] = (sum(tool[k]["static_or_runtime"] == truth[k]["static_or_runtime"] for k in scored), len(scored))
+    s["detect"] = (detect, len(scored))
     for r in tests:
         g = truth.get((r["kfunc"], r["invariant"]))
         t = tool.get((r["kfunc"], r["invariant"]))
@@ -126,11 +142,12 @@ def render(tool: dict, truth: dict, tests: list[dict], s: dict, inputs: dict) ->
          "Inputs: " + ", ".join(f"{k} `{v}`" for k, v in inputs.items()) + ".", "",
          "## Scores", "",
          "| Measure | Value |", "|---|---|",
-         f"| Tool findings | {sum(1 for _ in tool)} (kfunc, invariant) pairs |",
-         f"| Coverage: applicable pairs with a tool verdict other than `unknown` | {pct(s['covered'], s['applicable'])} |",
+         f"| Tool findings | {len(tool)} (kfunc, invariant) pairs, {len(s['unmatched'])} not in the ground truth |",
+         f"| Coverage: ground-truth `holds` pairs the tool classifies (class not `unknown`) | {pct(*s['covered'])} |",
          f"| Verdict agreement where the tool decided (not `unknown`) | {pct(*s['agree'])} |",
-         f"| Mechanism precision (pairs both say `holds`) | {pct(tp, tp + fp)} |",
-         f"| Mechanism recall (pairs both say `holds`) | {pct(tp, tp + fn)} |",
+         f"| Mechanism precision, covered pairs (warn/lockdep excluded) | {pct(tp, tp + fp)} |",
+         f"| Mechanism recall, covered pairs (warn/lockdep excluded) | {pct(tp, tp + fn)} |",
+         f"| Covered pairs where the tool also lists warn/lockdep (detection only) | {pct(*s['detect'])} |",
          f"| static/runtime class agreement | {pct(*s['sor'])} |",
          f"| Tests matching their expectation | {pct(sum(1 for r in s['tests'] if r['pass']), len(s['tests']))} |",
          f"| Fail tests whose mechanism the ground truth lists | {pct(sum(r['gt'] == 'yes' for r in fails), sum(r['gt'] != 'n/a' for r in fails))} |",
@@ -161,11 +178,14 @@ def render(tool: dict, truth: dict, tests: list[dict], s: dict, inputs: dict) ->
         L.append(f"| {Path(r['test']).name} | `{r['kfunc']}` | {r['invariant']} | {r['expect']} | "
                  f"{r['outcome']} | {'yes' if r['pass'] else 'no'} | {r['gt']} | {r['tool']} |")
     L += ["", "## Mismatches for C7", ""]
-    if not s["mismatches"] and not any(r["tool"] == "no" for r in fails):
+    if not s["mismatches"] and not s["unmatched"] and not any(r["tool"] == "no" for r in fails):
         L.append("None.")
-    for (kf, inv), g, t in s["mismatches"]:
-        L.append(f"- `{kf}` {inv}: tool {t['verdict']} [{fmt_mech(t['mechanisms'])}], "
-                 f"ground truth {g['verdict']} [{fmt_mech(g['mechanisms'])}]")
+    for (kf, inv), g, t, what in s["mismatches"]:
+        L.append(f"- `{kf}` {inv} ({what}): tool {t['verdict']}, {t['static_or_runtime']} "
+                 f"[{fmt_mech(t['mechanisms'])}], ground truth {g['verdict']}, {g['static_or_runtime']} "
+                 f"[{fmt_mech(g['mechanisms'])}]")
+    for kf, inv in s["unmatched"]:
+        L.append(f"- `{kf}` {inv}: tool finding for a pair the ground truth does not have")
     for r in fails:
         if r["tool"] == "no":
             L.append(f"- `{r['kfunc']}` {r['invariant']}: test {Path(r['test']).name} triggers "
