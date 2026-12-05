@@ -143,7 +143,8 @@ the plain name and the others are keyed `name@file:line`.
   (`list_head`, `rb_node`, `atomic*_t`, `raw_spinlock_t`, `cpumask`, ...), and into trailing flexible arrays
   (`scx_dsp_ctx.buf[]`). Bitfield storage and accesses spanning several members name no field.
 - Loads are reads, stores (incl. `WRITE_ONCE`) are writes, and x86 memory-operand inline asm (`set_bit`,
-  lock-prefixed RMW) is both.
+  lock-prefixed RMW) is both. Only a `lock` prefix (or `xchg`) makes such an RMW atomic: `__set_bit()`,
+  `__clear_bit()` and `__cpumask_clear_cpu()` are a plain `bts`/`btr` and give `write` events.
 - Inlined generic library code (`include/`, `arch/`: `list_add`, `atomic_long_set`, `cpumask_set_cpu`, ...) is
   attributed to the calling function at the call-site line, so its stores are the caller's writes. This also
   removes those helpers as separate nodes (on v7.1: 199 nodes once the lock wrappers below are
@@ -164,8 +165,8 @@ code, not a control-flow graph. Encoding (see the descriptions in `contracts/cal
 | `error` | `scx_exit()`/`scx_vexit()` with an `SCX_EXIT_ERROR*` kind, i.e. `scx_error()` | `msg` = the format string |
 | `warn` | x86 `ud2` + `__bug_table` asm (`WARN_ON*`, `BUG*`), and calls to `__SCT__WARN_trap` (`WARN()`/`WARN_ONCE()` with a format, which have no `ud2` on x86-64); a tracepoint's own WARN is left out | `msg` = the WARN condition |
 | `guard` | a conditional branch on a source line `if (cond)` whose branch ends in `return` (`action: return`, or `error` if it also calls `scx_error()`/`scx_exit()`/`BUG()` or an unconditional `WARN(1, ...)`; a `WARN_ON_ONCE(cond)` sanity check does not make it an error path), a `goto` to a later label followed only by straight-line cleanup up to the end of the function (`return`, or `error` if that code calls `scx_error`, e.g. `goto out;` before `out: local_irq_restore(flags); }`), any other `goto`/`break`/`continue` (`continue`, e.g. `goto retry;`), or a single assignment without `else` (`fallback`) | `cond` = the condition of this `if` alone (enclosing conditions are not repeated); `msg` = the `scx_error()` message on an `error` guard; also found on the caller line when the branch is in inlined callee code (`if (!ops_cpu_valid(...)) return;`) |
-| `write` | stores to tracked fields; calls to the out-of-line `rb_erase()`/`rb_insert_color()` write the node and root they are given | `field`, `op` (`set`, `or` for `\|=`, `andnot` for `&= ~`, `inc`, `dec`, `rcu_assign`, `write_once`, `list_add`, `list_del`, `rb_insert`, `rb_erase`, `set_bit` for non-atomic bit ops), `expr` |
-| `atomic` | accesses inside inlined `atomic*_*`, `*_bit`, `cpumask_*_cpu`, `*cmpxchg*`, `*xchg*`, lock-prefixed asm | `field`, `op` (`read`, `read_acquire`, `set`, `set_release`, `cmpxchg`, `set_bit`, ...), `expr` |
+| `write` | stores to tracked fields; calls to the out-of-line `rb_erase()`/`rb_insert_color()` write the node and root they are given | `field`, `op` (`set`, `or` for `\|=`, `andnot` for `&= ~`, `inc`, `dec`, `rcu_assign`, `write_once`, `list_add`, `list_del`, `rb_insert`, `rb_erase`, `set_bit`/`clear_bit`/`change_bit` for non-atomic bit ops such as `__cpumask_clear_cpu()`), `expr` |
+| `atomic` | accesses inside inlined `atomic*_*`, `*_bit`, `cpumask_*_cpu`, `*cmpxchg*`, `*xchg*`, `lock`-prefixed asm (an asm RMW without `lock` is a `write`) | `field`, `op` (`read`, `read_acquire`, `set`, `set_release`, `cmpxchg`, `set_bit`, ...), `expr` |
 | `call` | one per callee (direct, inline expansion, indirect) | `target` |
 
 Lock, lockdep-assertion and `scx_exit` calls are events, not callees; the inline wrappers around them in
@@ -189,7 +190,7 @@ its branch and keeps its own `cond`. Events on the `if` line itself (calls in th
 Not modelled: `cond` for `if`s that are not guards (an event inside a plain `if`/`else` has no `cond`), loops, and
 conditions computed by `switch` statements. Every `writes` entry has a `write`/`atomic` event and every callee a
 `call` event; two calls to the same target on one line are two sites. On v7.1: 187 guards, 22 locks, 30 unlocks,
-24 assertions, 44 errors, 36 warns, 97 writes, 18 atomics; 71 events carry the `cond` of the guard they belong to.
+24 assertions, 44 errors, 36 warns, 98 writes, 17 atomics; 71 events carry the `cond` of the guard they belong to.
 
 ### Indirect calls (B7)
 

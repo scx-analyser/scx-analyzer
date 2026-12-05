@@ -7560,12 +7560,14 @@
      "kind": "write",
      "field": "scx_idle_cpus.smt",
      "op": "set",
+     "expr": "idle_smts",
      "line": 103
     },
     {
-     "kind": "atomic",
+     "kind": "write",
      "field": "scx_idle_cpus.smt",
-     "op": "rmw",
+     "op": "clear_bit",
+     "expr": "idle_smts",
      "line": 105
     },
     {
