@@ -1,0 +1,97 @@
+kind,kfunc,invariant,rule_id,function,mechanisms,evidence,notes
+gap,scx_bpf_reenqueue_local,I1,,,,kernel/sched/ext.c:8738;kernel/sched/ext.c:4042;kernel/sched/ext.c:4079;kernel/sched/ext.c:4091,"not in I1.yaml protection rules: reenq_local() unlinks tasks from this rq's local DSQ (dispatch_dequeue 4079) and re-enqueues them (do_enqueue_task 4091) synchronously; the rq lock is held by the ops.cpu_release caller but only asserted by lockdep (8738, 4042)"
+gap,scx_bpf_destroy_dsq,I1,,,,kernel/sched/ext.c:4659;kernel/sched/ext.c:4677,not in I1.yaml protection rules: destroy_dsq() writes dsq->id = SCX_DSQ_INVALID (4677) with dsq->lock taken (4659)
+gap,scx_bpf_reenqueue_local,I2,,,,kernel/sched/ext.c:4079;kernel/sched/ext.c:4091;kernel/sched/ext.c:1941-1942,"not in I2.yaml applies_to: reenq_local() changes DSQ membership (dispatch_dequeue 4079) and ops_state NONE->QUEUEING via do_enqueue_task (4091, 1941-1942) on the kfunc's own path"
+gap,scx_bpf_destroy_dsq,I2,,,,kernel/sched/ext.c:4661-4664,"not in I2.yaml: destroy_dsq() refuses a non-empty DSQ under dsq->lock with scx_error (4661-4664), so no task is left on a dead DSQ"
+gap,scx_bpf_task_set_slice,I2,,,,kernel/sched/ext.c:8851,"not in I2.yaml: write is gated by scx_task_on_sched(sch, p) (8851); I1.task_slice_vtime.unlocked_writers calls this an I2 ownership fact"
+gap,scx_bpf_task_set_dsq_vtime,I2,,,,kernel/sched/ext.c:8874,"not in I2.yaml: write is gated by scx_task_on_sched(sch, p) (8874); I1.task_slice_vtime.unlocked_writers calls this an I2 ownership fact"
+gap,scx_bpf_dsq_insert,I2,,,,kernel/sched/ext.c:8115-8117;kernel/sched/ext.c:1779-1787;kernel/sched/ext.c:1793-1794,"not in I2.yaml applies_to: scx_dsq_insert_preamble() drops a task the calling scheduler does not own (scx_task_on_sched 8115, SCX_EV_INSERT_NOT_OWNED, return false, no scx_error); on the direct path mark_direct_dispatch() raises scx_error and returns unless p is the task being enqueued (1779-1787) before writing p->scx.ddsp_dsq_id / ddsp_enq_flags (1793-1794). The ops_state / DSQ transitions happen later in the core (finish_dispatch / direct_dispatch)"
+gap,scx_bpf_dsq_insert___v2,I2,,,,kernel/sched/ext.c:8115-8117;kernel/sched/ext.c:1779-1787;kernel/sched/ext.c:1793-1794,"not in I2.yaml applies_to: scx_dsq_insert_preamble() drops a task the calling scheduler does not own (scx_task_on_sched 8115, SCX_EV_INSERT_NOT_OWNED, return false, no scx_error); on the direct path mark_direct_dispatch() raises scx_error and returns unless p is the task being enqueued (1779-1787) before writing p->scx.ddsp_dsq_id / ddsp_enq_flags (1793-1794). The ops_state / DSQ transitions happen later in the core (finish_dispatch / direct_dispatch)"
+gap,scx_bpf_dsq_insert_vtime,I2,,,,kernel/sched/ext.c:8115-8117;kernel/sched/ext.c:1779-1787;kernel/sched/ext.c:1793-1794,"not in I2.yaml applies_to: scx_dsq_insert_preamble() drops a task the calling scheduler does not own (scx_task_on_sched 8115, SCX_EV_INSERT_NOT_OWNED, return false, no scx_error); on the direct path mark_direct_dispatch() raises scx_error and returns unless p is the task being enqueued (1779-1787) before writing p->scx.ddsp_dsq_id / ddsp_enq_flags (1793-1794). The ops_state / DSQ transitions happen later in the core (finish_dispatch / direct_dispatch)"
+gap,__scx_bpf_dsq_insert_vtime,I2,,,,kernel/sched/ext.c:8115-8117;kernel/sched/ext.c:1779-1787;kernel/sched/ext.c:1793-1794,"not in I2.yaml applies_to: scx_dsq_insert_preamble() drops a task the calling scheduler does not own (scx_task_on_sched 8115, SCX_EV_INSERT_NOT_OWNED, return false, no scx_error); on the direct path mark_direct_dispatch() raises scx_error and returns unless p is the task being enqueued (1779-1787) before writing p->scx.ddsp_dsq_id / ddsp_enq_flags (1793-1794). The ops_state / DSQ transitions happen later in the core (finish_dispatch / direct_dispatch)"
+gap,scx_bpf_create_dsq,I3,,,,kernel/sched/ext.c:8772-8777,not in I3.yaml: node range and SCX_DSQ_FLAG_BUILTIN dsq_id are checked with -EINVAL before the DSQ is inserted into sch->dsq_hash (8798); no scx_error
+gap,scx_bpf_destroy_dsq,I3,,,,kernel/sched/ext.c:4655-4657,"not in I3.yaml: unknown dsq_id is silently ignored (find_user_dsq 4655, documented 'Ignored if called on a DSQ which doesn't exist')"
+gap,scx_bpf_pick_idle_cpu_node,I3,,,,kernel/sched/ext_idle.c:1313;kernel/sched/ext_idle.c:842-866,not in I3.yaml: node argument validated by validate_node() (scx_error + negative return) before an idle CPU is picked and its idle bit cleared
+gap,scx_bpf_pick_any_cpu_node,I3,,,,kernel/sched/ext_idle.c:1400;kernel/sched/ext_idle.c:842-866,not in I3.yaml: node argument validated by validate_node() (scx_error + negative return) before an idle CPU is picked and its idle bit cleared
+deferred,scx_bpf_dsq_reenq,I2,,,,,"the kfunc only records the request, the state change happens later in the core (finish_dispatch / deferred reenqueue)"
+deferred,scx_bpf_reenqueue_local___v2,I2,,,,,"the kfunc only records the request, the state change happens later in the core (finish_dispatch / deferred reenqueue)"
+unfold,,I2,I2.task_state.transitions,,,,"task lifecycle rule; no kfunc root reaches scx_set_task_state() at v7.1 (callers 3646-7023 are enable/disable/fork paths), so it is not folded into per-kfunc I2 rows"
+unfold,,I2,I2.task_state.serialization,,,,"task lifecycle rule; no kfunc root reaches scx_set_task_state() at v7.1 (callers 3646-7023 are enable/disable/fork paths), so it is not folded into per-kfunc I2 rows"
+note,scx_bpf_dsq_insert,I3,I3.dsq_id.vtime_ordering,,,,"checked later in the core (finish_dispatch / direct_dispatch), not on the kfunc's own path"
+note,scx_bpf_dsq_insert___v2,I3,I3.dsq_id.vtime_ordering,,,,"checked later in the core (finish_dispatch / direct_dispatch), not on the kfunc's own path"
+note,scx_bpf_dsq_insert_vtime,I3,I3.dsq_id.vtime_ordering,,,,"checked later in the core (finish_dispatch / direct_dispatch), not on the kfunc's own path"
+note,__scx_bpf_dsq_insert_vtime,I3,I3.dsq_id.vtime_ordering,,,,"checked later in the core (finish_dispatch / direct_dispatch), not on the kfunc's own path"
+note,,I3,I3.dsq_id.vtime_ordering,,,,"FIFO/PRIQ mixing checks report with scx_error but the insert still happens (1562-1565, 1588-1590)"
+note,,I3,I3.cpu_arg.kick_cpu,,,,SCX_KICK_IDLE+PREEMPT/WAIT check (8909-8910) does not dominate the write
+note,,I2,I2.dsq_membership.single_dsq,,,,double-link check is WARN only (1524-1526)
+call,,,,scx_bpf_dsq_move_to_local -> scx_bpf_dsq_move_to_local___v2,,kernel/sched/ext.c:8557,COMPAT wrapper
+call,,,,scx_bpf_dsq_move_to_local___v2 -> scx_vet_enq_flags,,kernel/sched/ext.c:8525,
+call,,,,scx_bpf_dsq_move_vtime -> scx_dsq_move,,kernel/sched/ext.c:8651,
+call,,,,scx_dsq_move -> scx_vet_enq_flags,,kernel/sched/ext.c:8364,
+call,,,,scx_dsq_move -> nldsq_cursor_lost_task,,kernel/sched/ext.c:8404,
+call,,,,scx_dsq_move -> find_dsq_for_dispatch,,kernel/sched/ext.c:8410,
+call,,,,move_task_between_dsqs -> task_can_run_on_remote_rq,,kernel/sched/ext.c:2472,
+call,,,,consume_dispatch_q -> task_can_run_on_remote_rq,,kernel/sched/ext.c:2548,
+call,,,,dispatch_to_local_dsq -> dispatch_enqueue,,kernel/sched/ext.c:2596;kernel/sched/ext.c:2603;kernel/sched/ext.c:2641,
+call,,,,dispatch_to_local_dsq -> task_can_run_on_remote_rq,,kernel/sched/ext.c:2602,
+call,,,,finish_dispatch -> find_dsq_for_dispatch,,kernel/sched/ext.c:2741,
+call,,,,find_dsq_for_dispatch -> ops_cpu_valid,,kernel/sched/ext.c:1747,
+call,,,,dispatch_dequeue -> task_unlink_from_dsq,,kernel/sched/ext.c:1704,
+call,,,,dispatch_dequeue_locked -> task_unlink_from_dsq,,kernel/sched/ext.c:1731,
+call,,,,scx_bpf_dsq_insert___v2 -> scx_dsq_insert_preamble,,kernel/sched/ext.c:8204,
+call,,,,__scx_bpf_dsq_insert_vtime -> scx_dsq_insert_vtime,,kernel/sched/ext.c:8297,
+call,,,,scx_bpf_dsq_insert_vtime -> scx_dsq_insert_vtime,,kernel/sched/ext.c:8326,
+call,,,,scx_dsq_insert_vtime -> scx_dsq_insert_preamble,,kernel/sched/ext.c:8230,
+call,,,,scx_dsq_insert_vtime -> scx_dsq_insert_commit,,kernel/sched/ext.c:8240,
+call,,,,scx_dsq_insert_preamble -> scx_vet_enq_flags,,kernel/sched/ext.c:8120,
+call,,,,direct_dispatch -> find_dsq_for_dispatch,,kernel/sched/ext.c:1823,
+call,,,,direct_dispatch -> dispatch_enqueue,,kernel/sched/ext.c:1868,
+call,,,,do_enqueue_task -> direct_dispatch,,kernel/sched/ext.c:1968,
+call,,,,do_enqueue_task -> dispatch_enqueue,,kernel/sched/ext.c:1971;kernel/sched/ext.c:1992,
+call,,,,scx_bpf_kick_cpu -> scx_kick_cpu,,kernel/sched/ext.c:8952,
+call,,,,scx_kick_cpu -> ops_cpu_valid,,kernel/sched/ext.c:8886,
+call,,,,scx_bpf_cpuperf_set -> ops_cpu_valid,,kernel/sched/ext.c:9436,
+call,,,,scx_bpf_select_cpu_dfl -> select_cpu_from_kfunc,,kernel/sched/ext_idle.c:1027,
+call,,,,__scx_bpf_select_cpu_and -> select_cpu_from_kfunc,,kernel/sched/ext_idle.c:1081,
+call,,,,scx_bpf_select_cpu_and -> select_cpu_from_kfunc,,kernel/sched/ext_idle.c:1110,
+call,,,,select_cpu_from_kfunc -> ops_cpu_valid,,kernel/sched/ext_idle.c:920,
+call,,,,scx_bpf_test_and_clear_cpu_idle -> ops_cpu_valid,,kernel/sched/ext_idle.c:1275,
+call,,,,scx_bpf_dsq_reenq -> find_dsq_for_dispatch,,kernel/sched/ext.c:9179,
+call,,,,scx_bpf_reenqueue_local___v2 -> scx_bpf_dsq_reenq,,kernel/sched/ext.c:9196,
+call,,,,scx_bpf_reenqueue_local -> reenq_local,,kernel/sched/ext.c:8740,
+call,,,,reenq_local -> dispatch_dequeue,,kernel/sched/ext.c:4079,
+call,,,,reenq_local -> do_enqueue_task,,kernel/sched/ext.c:4091,
+call,,,,reenq_user -> dispatch_dequeue_locked,,kernel/sched/ext.c:4199,
+call,,,,reenq_user -> do_enqueue_task,,kernel/sched/ext.c:4206,
+defer,,,,scx_dsq_insert_commit -> finish_dispatch,,kernel/sched/ext.c:2757,dispatch buffer entry (8143-8148) is replayed by flush_dispatch_buf() after ops.dispatch returns or from scx_bpf_dsq_move_to_local
+defer,,,,mark_direct_dispatch -> direct_dispatch,,kernel/sched/ext.c:1951-1952;kernel/sched/ext.c:1968,ddsp_dsq_id set by the kfunc is consumed by do_enqueue_task() after ops.enqueue returns
+defer,,,,scx_bpf_dsq_reenq -> reenq_local,,kernel/sched/ext.c:1228-1246;kernel/sched/ext.c:4147,schedule_dsq_reenq() queues the local DSQ; process_deferred_reenq_locals() runs reenq_local() later
+defer,,,,scx_bpf_dsq_reenq -> reenq_user,,kernel/sched/ext.c:1253-1267;kernel/sched/ext.c:4259,schedule_dsq_reenq() queues the user DSQ; process_deferred_reenq_users() runs reenq_user() later
+scx_error,,,,,,kernel/sched/ext.c:1103,raises scx_error() (check at 1098-1106): ops_cpu_valid: scx_error 1103
+scx_error,,,,,,kernel/sched/ext.c:1550,raises scx_error() (check at 1541-1552): scx_error 1550
+scx_error,,,,,,kernel/sched/ext.c:1747,raises scx_error() (check at 1744-1750): ops_cpu_valid 1747
+scx_error,,,,,,kernel/sched/ext.c:1759,raises scx_error() (check at 1756-1760): scx_error 1759
+scx_error,,,,,,kernel/sched/ext.c:1781;kernel/sched/ext.c:1784,raises scx_error() (check at 1779-1787): scx_error 1781/1784
+scx_error,,,,,,kernel/sched/ext.c:2350;kernel/sched/ext.c:2363,raises scx_error() (check at 2348-2374): scx_error 2350/2363 when enforce
+scx_error,,,,,,kernel/sched/ext.c:2472,"raises scx_error() (check at 2471-2476): task_can_run_on_remote_rq(..., true) 2472"
+scx_error,,,,,,kernel/sched/ext.c:2602,"raises scx_error() (check at 2601-2605): task_can_run_on_remote_rq(..., true) 2602"
+scx_error,,,,,,kernel/sched/ext.c:8089,raises scx_error() (check at 8084-8091): scx_error 8089
+scx_error,,,,,,kernel/sched/ext.c:8110,raises scx_error() (check at 8109-8111): scx_error 8110
+scx_error,,,,,,kernel/sched/ext.c:8120,raises scx_error() (check at 8120-8121): scx_vet_enq_flags: scx_error 8089
+scx_error,,,,,,kernel/sched/ext.c:8139,raises scx_error() (check at 8138-8140): scx_error 8139
+scx_error,,,,,,kernel/sched/ext.c:8204,raises scx_error() (check at 8204-8205): scx_dsq_insert_preamble: scx_error 8105/8110 or via scx_vet_enq_flags
+scx_error,,,,,,kernel/sched/ext.c:8230,raises scx_error() (check at 8230-8231): scx_dsq_insert_preamble: scx_error 8105/8110 or via scx_vet_enq_flags
+scx_error,,,,,,kernel/sched/ext.c:8364,raises scx_error() (check at 8364-8365): scx_vet_enq_flags: scx_error 8089
+scx_error,,,,,,kernel/sched/ext.c:8375,raises scx_error() (check at 8374-8377): scx_error 8375
+scx_error,,,,,,kernel/sched/ext.c:8534,raises scx_error() (check at 8532-8535): scx_error 8534
+scx_error,,,,,,kernel/sched/ext.c:8886,raises scx_error() (check at 8886-8887): ops_cpu_valid 8886
+scx_error,,,,,,kernel/sched/ext.c:9436,raises scx_error() (check at 9436-9437): ops_cpu_valid 9436
+scx_error,,,,,,kernel/sched/ext.c:9445,raises scx_error() (check at 9444-9446): scx_error 9445
+scx_error,,,,,,kernel/sched/ext_idle.c:920;kernel/sched/ext_idle.c:923,"raises scx_error() (check at 920-924): ops_cpu_valid 920, check_builtin_idle_enabled 923"
+scx_error,,,,,,kernel/sched/ext_idle.c:1272;kernel/sched/ext_idle.c:1275,"raises scx_error() (check at 1272-1276): check_builtin_idle_enabled 1272, ops_cpu_valid 1275"
+evidence,scx_bpf_dsq_move_to_local,I1,I1.local_dsq.rq_lock,,lock,kernel/sched/core.c:7064;kernel/sched/ext.c:2294-2295;kernel/sched/ext.c:2625-2628,"local DSQ writes run under an rq lock that is taken: this rq by __schedule() (core.c:7064) and held through balance_one() into ops.dispatch, dst_rq by move_remote_task_to_local_dsq() (2294-2295), src_rq = dst_rq by dispatch_to_local_dsq() (2625-2628)"
+evidence,scx_bpf_dsq_move_to_local___v2,I1,I1.local_dsq.rq_lock,,lock,kernel/sched/core.c:7064;kernel/sched/ext.c:2294-2295;kernel/sched/ext.c:2625-2628,"local DSQ writes run under an rq lock that is taken: this rq by __schedule() (core.c:7064) and held through balance_one() into ops.dispatch, dst_rq by move_remote_task_to_local_dsq() (2294-2295), src_rq = dst_rq by dispatch_to_local_dsq() (2625-2628)"
+evidence,scx_bpf_dsq_move,I1,I1.local_dsq.rq_lock,,lock,kernel/sched/ext.c:8391-8398;kernel/sched/ext.c:2294-2295,"local DSQ writes run under an rq lock that is taken: task_rq(p) by scx_dsq_move() (8391-8398) for a move to p's own rq (2489-2490), dst_rq by move_remote_task_to_local_dsq() (2294-2295)"
+evidence,scx_bpf_dsq_move,I1,I1.nonlocal_dsq.dsq_lock,,lock,kernel/sched/ext.c:8401,the source DSQ unlink (2489 / 2503) runs under src_dsq->lock taken by scx_dsq_move() (8401)
+evidence,scx_bpf_dsq_move_vtime,I1,I1.local_dsq.rq_lock,,lock,kernel/sched/ext.c:8391-8398;kernel/sched/ext.c:2294-2295,"local DSQ writes run under an rq lock that is taken: task_rq(p) by scx_dsq_move() (8391-8398) for a move to p's own rq (2489-2490), dst_rq by move_remote_task_to_local_dsq() (2294-2295)"
+evidence,scx_bpf_dsq_move_vtime,I1,I1.nonlocal_dsq.dsq_lock,,lock,kernel/sched/ext.c:8401,the source DSQ unlink (2489 / 2503) runs under src_dsq->lock taken by scx_dsq_move() (8401)
