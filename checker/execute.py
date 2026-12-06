@@ -45,24 +45,40 @@ def execute(graph, catalogs, *, idle_build=None, idle_source=None):
         raise ValueError('explicit execution requires an empty registry')
     if (idle_build is None) != (idle_source is None):
         raise ValueError('supply both idle build and source directories')
-    rows, calls, proofs = [], [], {}
+    rows, calls, proofs, seen = [], [], {}, set()
     for family in catalog['invariants']:
         for rule in family.get('rules', []):
-            for root in sorted(graph['roots']):
-                for obligation in rule.get('obligations', []):
+            for root in sorted(set(graph['roots'])):
+                for obligation in rule.get('obligations') or [None]:
                     applies = root in rule['applies_to'] or '*' in rule['applies_to']
-                    rows.append(dict(family=family['id'], root=root, rule=rule['id'], obligation=obligation['id'],
-                        status='unsupported' if applies else 'not_applicable_to_rule',
-                        reason='no admitted producer for this scope' if applies else 'root outside rule applies_to'))
+                    oid = obligation['id'] if obligation is not None else None
+                    key = (family['id'], root, rule['id'], oid)
+                    if key in seen:
+                        raise ValueError('duplicate accounting subject: ' + repr(key))
+                    seen.add(key)
+                    # Catalog paths are illustrative. No general reachability
+                    # producer is installed here, even for graph-listed calls.
+                    uncertain = applies and obligation is not None
+                    rows.append(dict(family=family['id'], root=root, rule=rule['id'], obligation=oid,
+                        facets=sorted('requires.'+k for k in rule.get('requires',{})) if oid is None else [],
+                        applicability='unresolved' if uncertain else 'rule_applicable' if applies else 'outside_rule',
+                        status='applicability_unresolved' if uncertain else 'unsupported' if applies else 'not_applicable_to_rule',
+                        reason='obligation root/evaluated_at/access reachability not independently established' if uncertain else
+                        'no admitted producer for this rule scope' if applies else 'root outside rule applies_to'))
 
     def mark(root, rule, obligation, status, reason):
         for row in rows:
             if (row['root'], row['rule'], row['obligation']) == (root, rule, obligation) and row['status'] != 'not_applicable_to_rule':
-                row.update(status=status, reason=reason)
+                if status == 'unsupported' and row['applicability'] == 'unresolved':
+                    row.update(reason='applicability unresolved; '+reason)
+                else:
+                    row.update(status=status, reason=reason)
+                    if status == 'analyzed_historical':
+                        row['applicability'] = 'established'
 
     def dispatch_i1(g, c):
         target = ('scx_bpf_cpuperf_set', 'I1.rq_scx.rq_lock', 'cpuperf_target')
-        if not any((r['root'],r['rule'],r['obligation']) == target and r['status'] == 'unsupported' for r in rows):
+        if not any((r['root'],r['rule'],r['obligation']) == target and r['status'] in ('unsupported','applicability_unresolved') for r in rows):
             return []
         if not _available('checker.access_bridge'):
             mark(*target,'unsupported','optional access bridge dependency #83 is not installed')
@@ -77,13 +93,13 @@ def execute(graph, catalogs, *, idle_build=None, idle_source=None):
         # C5 needs verified ModeledPath/task/DSQ/QSEQ/branch bindings. B8 alone
         # cannot supply them. Do not invoke an empty Model and count it as work.
         for row in rows:
-            if row['family'] == 'I2' and row['status'] == 'unsupported':
-                row['reason'] = 'verified C5 event paths, object/ownership/QSEQ bindings unavailable'
+            if row['family'] == 'I2' and row['status'] in ('unsupported','applicability_unresolved'):
+                row['reason'] = 'reachability and verified C5 event paths, object/ownership/QSEQ bindings unavailable'
         return []
 
     def dispatch_i3(g, c):
         target = ('scx_bpf_test_and_clear_cpu_idle', 'I3.idle.cpu_arg', 'test_and_clear')
-        if not any((r['root'],r['rule'],r['obligation']) == target and r['status'] == 'unsupported' for r in rows):
+        if not any((r['root'],r['rule'],r['obligation']) == target and r['status'] in ('unsupported','applicability_unresolved') for r in rows):
             return []
         if idle_build is None or not _available('checker.idle_ir'):
             mark(*target,'unsupported','original IR/source inputs or optional producer #90 unavailable')

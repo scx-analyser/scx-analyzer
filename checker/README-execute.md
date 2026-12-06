@@ -28,11 +28,25 @@ Context #84 composition is pending; it must join the I1 dispatcher rather than
 register a second I1 checker. This entry point neither authenticates captures
 nor replays D3 programs.
 
-Statuses are unsupported, analyzed_unresolved, analyzed_historical and
-not_applicable_to_rule. The last is solely explicit rule root applicability,
-never whole-family nonapplicability. The matrix contains root/obligation pairs,
-not experimental coverage; entry-state rules without obligations do not appear
-in that matrix. Supporting callback source-policy queries are not actual
+Statuses are unsupported, applicability_unresolved, analyzed_unresolved,
+analyzed_historical and not_applicable_to_rule. The last is solely explicit rule
+root applicability, never whole-family nonapplicability. Each root/rule has one
+row per obligation, or exactly one row with `obligation: null` when it has none.
+Null-obligation rows retain requirement facets such as `requires.contexts`;
+they do not invent memory accesses or execute #84. Wildcard applicability is
+handled identically for both row types. Duplicate subjects are rejected.
+
+Rule applicability alone does not establish obligation applicability. Without
+independent root/evaluated-at/access reachability evidence, obligation rows
+start as applicability_unresolved. Optional catalog paths and unordered graph
+edges do not prove applicability or exclusion. An unavailable analyzer retains
+this uncertainty; it is not counted as executed analysis. A producer-established
+historical scope records established applicability separately. An executed
+analysis with unresolved evidence remains analyzed_unresolved, retaining its
+applicability uncertainty. Applicable rule-level scopes with no admitted
+producer are unsupported. Outside-rule, unresolved applicability, unsupported,
+and actually analyzed rows are separate accounting categories, not experimental
+coverage. Supporting callback source-policy queries are not actual
 program/callback attachment analysis. Optional analyzers absent from the checkout
 produce explicit unsupported accounting; zero findings cannot mean safety.
 

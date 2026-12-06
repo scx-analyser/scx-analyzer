@@ -53,5 +53,41 @@ class ExecutionTests(unittest.TestCase):
         self.assertEqual(sum(a['accounting'].values()),len(a['scopes']))
         self.assertEqual(len(a['graph_sha256']),64)
 
+    def test_entry_state_context_has_one_null_row_without_execution(self):
+        with patch.object(execution,'_available',return_value=False):
+            result=self.run_isolated()
+        rows=[r for r in result['scopes'] if r['rule']=='I1.dispatch_only.context']
+        self.assertEqual(len(rows),len(set(self.graph['roots'])))
+        self.assertTrue(all(r['obligation'] is None for r in rows))
+        self.assertTrue(all('requires.contexts' in r['facets'] for r in rows))
+        self.assertEqual(result['analyzer_invocations'],[])
+
+    def test_wildcard_and_explicit_applicability_for_rule_rows(self):
+        rule=next(r for r in self.parts[0]['invariants'][0]['rules'] if r['id']=='I1.dispatch_only.context')
+        selected=self.graph['roots'][0]
+        for applies,expected in [(['*'],len(self.graph['roots'])),([selected],1)]:
+            rule['applies_to']=applies
+            with patch.object(execution,'_available',return_value=False):result=self.run_isolated()
+            rows=[r for r in result['scopes'] if r['rule']==rule['id']]
+            self.assertEqual(sum(r['status']=='unsupported' for r in rows),expected)
+            self.assertEqual(sum(r['status']=='not_applicable_to_rule' for r in rows),len(rows)-expected)
+
+    def test_obligations_keep_granularity_and_unresolved_applicability(self):
+        with patch.object(execution,'_available',return_value=False):result=self.run_isolated()
+        for family in self.parts:
+            for f in family['invariants']:
+                for rule in f['rules']:
+                    rows=[r for r in result['scopes'] if r['rule']==rule['id']]
+                    expected={o['id'] for o in rule.get('obligations',[])} or {None}
+                    self.assertEqual({r['obligation'] for r in rows},expected)
+                    if None not in expected:
+                        self.assertTrue(all(r['status']=='applicability_unresolved' for r in rows if r['applicability']=='unresolved'))
+        keys=[(r['family'],r['root'],r['rule'],r['obligation']) for r in result['scopes']]
+        self.assertEqual(len(keys),len(set(keys)))
+
+    def test_duplicate_rule_accounting_rejected(self):
+        self.parts[0]['invariants'][0]['rules'].append(copy.deepcopy(self.parts[0]['invariants'][0]['rules'][0]))
+        with self.assertRaises(ValueError):self.run_isolated()
+
 
 if __name__=='__main__':unittest.main()
