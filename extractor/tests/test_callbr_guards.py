@@ -9,7 +9,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from extractor.scxa_extract.events import EventExtractor
+from extractor.scxa_extract.events import Event, EventExtractor
 from extractor.scxa_extract.graph import Limits, Program
 from extractor.scxa_extract.ir import Instruction, parse_module
 
@@ -124,6 +124,20 @@ class CallbrGuardTests(unittest.TestCase):
         ir = IR.replace('callbr void asm sideeffect "", "!i"()\n          to label %disabled [label %enabled]',
                         'br i1 %key, label %enabled, label %disabled')
         self.assert_guards(self.fixture(ir)[1])
+
+    def test_non_guard_call_effect_ties_keep_the_existing_order(self):
+        # Actual-IR regression: rb_insert_color at ext.c:1568, rb_erase at
+        # :1652. The summaries and call share one IR position, not a guard.
+        for line, target in ((1568, 'rb_insert_color'), (1652, 'rb_erase')):
+            with self.subTest(target=target):
+                events = [Event(line, 2, 3, {'kind': 'write', 'field': 'scx_dispatch_q.priq'}),
+                          Event(line, 2, 3, {'kind': 'call', 'target': target})]
+                self.assertEqual(events, sorted(events, key=Program.branch_order(events)))
+
+    def test_guard_tie_without_a_call_keeps_the_existing_order(self):
+        events = [Event(1, 2, 3, {'kind': 'guard', 'cond': 'x', 'action': 'return'}),
+                  Event(1, 2, 3, {'kind': 'write', 'field': 'scx_dispatch_q.priq'})]
+        self.assertEqual(events, sorted(events, key=Program.branch_order(events)))
 
     def test_ordinary_inline_asm_is_not_a_conditional_branch(self):
         inst = Instruction('call void asm sideeffect "", ""()', None, 20, 'entry')

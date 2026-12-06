@@ -467,13 +467,16 @@ class Program:
             if enclosing:
                 anchor[id(e)] = enclosing[0]
 
+        call_positions = {(e.line, e.column, e.seq) for e in events if e.data["kind"] == "call"}
+
         def key(e: Event):
             a = anchor.get(id(e), e)
             # An inlined condition can first appear on its callbr, giving its
             # logical call and caller guard the same position. List that call
             # before the source guard; this textual tie-break proves no dataflow.
             return (a.line or 10**9, a.column, a.seq, 0 if a is not e else 1,
-                    e.line or 10**9, e.column, e.seq, e.data["kind"] != "call")
+                    e.line or 10**9, e.column, e.seq,
+                    e.data["kind"] == "guard" and (e.line, e.column, e.seq) in call_positions)
         return key
 
     def to_json(self, roots: list[str], kfuncs: set[str], kernel_version: str,
