@@ -41,7 +41,7 @@ def integrate(result, catalog, graph):
             predicate = json.loads(requirement.expression)
         except ValueError:
             continue
-        if predicate.get('expr') not in PREDICATES:
+        if predicate.get('expr') not in PREDICATES or 'captures' in predicate:
             continue
         location = predicate.get('evaluated_at', {})
         line = 1275 if predicate['expr'] == PREDICATES[0] else 1272

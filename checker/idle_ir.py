@@ -382,8 +382,9 @@ def _catalog(catalog, graph, proof, root, rule_id, obligation_id):
         location = p.get('evaluated_at', {})
         require(location.get('function') == ROOT and location.get('file') == FILE
                 and location.get('line') == expected_line and location.get('end_line', expected_line) == expected_line
-                and p.get('on_failure') == 'return' and 'capture' not in p, 'unsupported_predicate_semantics')
+                and p.get('on_failure') == 'return' and 'captures' not in p, 'unsupported_predicate_semantics')
     require(root in graph['roots'] and graph['nodes'][root]['kind'] == 'kfunc', 'graph_root_missing')
+    require(graph['nodes'][root].get('file') == FILE, 'graph_root_file_mismatch')
     helper = graph['nodes'].get(HELPER, {})
     require(helper.get('file') == FILE, 'graph_helper_file_mismatch')
     index, event = _one(list(enumerate(helper.get('events', []))),

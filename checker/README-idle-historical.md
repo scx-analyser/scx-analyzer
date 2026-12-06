@@ -109,7 +109,9 @@ producer can exclude an absent evaluation only in a closed, call-free prefix.
 Adenis plans separate `I3.idle.cpu_arg` / `I3.idle.prev_cpu` rules with exact
 root applicability after #56. The same target predicates/sites are supported
 after that split; a regression checks this shape. New or unsupported matching
-obligations cannot silently disappear.
+obligations cannot silently disappear. Explicit catalog `captures` require a
+separate snapshot-binding proof and are unsupported here. The graph's root
+source file must also match the physical IR instance.
 
 ## C6 and C1
 
@@ -152,8 +154,9 @@ python -m checker.idle_ir \
 ```
 
 Exit 3 retains the unresolved aggregate classification, even with a successful
-historical proof. Malformed CLI inputs/contradictions exit 2. Missing or changed
-analysis inputs are explicitly UNKNOWN with reasons. Output files are exclusive.
+historical proof. Malformed CLI files/arguments or output collisions exit 2.
+Missing/changed analysis inputs and unsupported policy/graph bindings are
+explicitly UNKNOWN with reasons (exit 3). Output files are exclusive.
 
 ```sh
 SCXA_IDLE_IR_BUILD=/path/idle-guard-real-ir \

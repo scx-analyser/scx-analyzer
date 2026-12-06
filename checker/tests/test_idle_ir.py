@@ -193,6 +193,21 @@ class ActualIdleIRTests(unittest.TestCase):
             with self.subTest(root=root, rule=rule, obligation=obligation), self.assertRaises(idle.Unsupported):
                 idle._catalog(self.catalog, self.graph, self.proof, root, rule, obligation)
 
+    def test_graph_root_source_file_must_match_the_physical_instance(self):
+        graph = copy.deepcopy(self.graph)
+        graph['nodes'][idle.ROOT]['file'] = 'kernel/sched/core.c'
+        with self.assertRaisesRegex(idle.Unsupported, 'root_file_mismatch'):
+            idle._catalog(self.catalog, graph, self.proof, idle.ROOT, idle.RULE, idle.OBLIGATION)
+
+    def test_explicit_catalog_captures_are_not_fresh_check_evidence(self):
+        catalog = copy.deepcopy(self.catalog)
+        rule = next(r for f in catalog['invariants'] for r in f['rules'] if r['id'] == idle.RULE)
+        obligation = next(o for o in rule['obligations'] if o['id'] == idle.OBLIGATION)
+        obligation['requires']['predicates'][0]['captures'] = [{
+            'var': 'snapshot_cpu', 'expr': 'cpu', 'function': idle.ROOT, 'file': idle.FILE, 'line': 1269}]
+        with self.assertRaisesRegex(idle.Unsupported, 'predicate_semantics'):
+            idle._catalog(catalog, self.graph, self.proof, idle.ROOT, idle.RULE, idle.OBLIGATION)
+
     def test_same_site_foreign_evaluation_is_not_excluded_by_missing_catalog_path(self):
         states = {s['obligation']: s['decision'] for s in self.result.data['applicability']}
         self.assertEqual(states['test_and_clear'], 'applicable')
