@@ -149,6 +149,8 @@ def _bind_catalog(catalog, root):
 
 
 def _caller(program, local, kernel):
+    if program.section not in ('struct_ops/' + program.name, 'struct_ops.s/' + program.name):
+        raise Unsupported('program_section_profile_unsupported')
     if len(program.members) != 1:
         raise Unsupported('attachment_missing_or_ambiguous')
     binding = program.members[0]
@@ -320,7 +322,7 @@ def predict_context(program: ElfProgram, catalog: dict, root: str, *,
                     if result.kernel_name == 'scx_bpf_consume':
                         raise Unsupported('old_consume_fallback_unsupported')
                     if result.kernel_name != root:
-                        raise ValueError('resolved target contradicts requested root')
+                        raise ValueError(f'resolved target {result.kernel_name} contradicts requested root {root}')
                     target = KernelTarget(result.kernel_name, result.btf_id, result.prototype_id, kernel_btf_sha256)
                     reloc = next(r for r in program.relocations if r.byte_offset == offset)
                     call = ProgramCall(program.object_sha256, program.name, program.section, offset,
@@ -360,6 +362,8 @@ def predict_context(program: ElfProgram, catalog: dict, root: str, *,
     filters = (Mechanism.VERIFIER,) if subject is not None else ()
     return ContextPrediction(root, program, catalog_hash, subject, permission, model, classification,
                              mechanisms, filters, FACET, origin, tuple(sorted(set(gaps))), resolutions,
+                             # _caller admits only the supported STRUCT_OPS
+                             # profile, also for programmatically supplied ELF facts.
                              registration_permission=(context.Permission.ALLOWED
                                  if permission != context.Permission.UNKNOWN else context.Permission.UNKNOWN),
                              filter_permission=permission)
@@ -400,19 +404,27 @@ def main(argv=None):
     parser.add_argument('--root', choices=ROOTS, required=True)
     parser.add_argument('--catalog', type=Path, default=Path(__file__).resolve().parents[1] / 'catalog/invariants/I1.yaml')
     parser.add_argument('--kernel-btf', type=Path, help='offline conditional model only; does not authenticate a build')
+    parser.add_argument('--kernel-artifact', type=Path, help='D build ZIP for conditional analysis only; never grants trusted-main status')
     parser.add_argument('--ci-run', type=int)
     parser.add_argument('--ci-artifact', type=int)
     parser.add_argument('--bpftool', default='bpftool', help='offline decoder path only; CI predictions use installed bpftool')
     parser.add_argument('--output', type=Path)
     args = parser.parse_args(argv)
     try:
-        if (args.ci_run is None) != (args.ci_artifact is None) or (args.kernel_btf and args.ci_run):
-            raise ValueError('use either offline BTF or both CI run/artifact IDs')
+        if ((args.ci_run is None) != (args.ci_artifact is None)
+                or sum(v is not None for v in (args.kernel_btf, args.kernel_artifact, args.ci_run)) > 1):
+            raise ValueError('use offline BTF, an offline artifact, or both CI run/artifact IDs')
         if args.ci_run is not None and args.bpftool != 'bpftool':
             raise ValueError('custom BTF decoders cannot supply real CI evidence')
         program = extract_program(args.object, args.program)
         local, kernel, build, khash = None, None, None, None
-        decoder_gap = None
+        decoder_gap, offline = None, None
+        if args.kernel_artifact:
+            from .context_build import inspect_archive
+            offline = inspect_archive(args.kernel_artifact.read_bytes())
+            if not any(name.startswith('objects/') and name.endswith('.bpf.o')
+                       and digest(raw) == program.object_sha256 for name, raw in offline.files):
+                raise ValueError('program object not present in offline artifact')
         try:
             local = decode_btf(args.object, bpftool=args.bpftool)
             if args.ci_run is not None:
@@ -422,11 +434,23 @@ def main(argv=None):
             elif args.kernel_btf:
                 kernel = decode_btf(args.kernel_btf, bpftool=args.bpftool)
                 khash = digest(args.kernel_btf.read_bytes())
+            elif offline is not None:
+                from tempfile import TemporaryDirectory
+                with TemporaryDirectory(prefix='scxa-offline-btf-') as td:
+                    btf_path = Path(td) / 'kernel.btf'
+                    btf_path.write_bytes(offline.read('kernel.btf'))
+                    kernel = decode_btf(btf_path, bpftool=args.bpftool)
+                    khash = digest(offline.read('kernel.btf'))
         except Unsupported as exc:
             decoder_gap = str(exc)
         prediction = predict_context(program, load_data(args.catalog), args.root,
             object_btf=local, kernel_btf=kernel, kernel_btf_sha256=khash, kernel_build=build)
         report = prediction.to_dict()
+        if offline is not None:
+            report['untrusted_build_artifact'] = {
+                'format': offline.manifest['format'], 'archive_sha256': offline.archive_sha256,
+                'manifest': offline.manifest, 'authentication': 'not_authenticated',
+                'runtime_kernel_verification': 'not_performed'}
         if decoder_gap:
             report['gaps'] = sorted(set(report['gaps']) | {decoder_gap})
         text = json.dumps(report, indent=2, sort_keys=True, allow_nan=False) + '\n'

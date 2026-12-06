@@ -14,9 +14,6 @@ import struct
 import subprocess
 import tempfile
 
-from elftools.common.exceptions import ELFError, DWARFError
-from elftools.elf.elffile import ELFFile
-from elftools.elf.relocation import RelocationSection
 
 
 def digest(data: bytes) -> str:
@@ -103,6 +100,7 @@ def _dwarf_bindings(elf, map_symbols, program, externs):
     DWARF is extraction evidence, not authority for kernel member offsets.
     Actual predictions additionally check the object's BTF and kernel BTF.
     """
+    from elftools.common.exceptions import DWARFError
     if not elf.has_dwarf_info():
         return (), ("object_dwarf_missing",), ()
     variables, prototypes = {}, []
@@ -159,6 +157,12 @@ def _dwarf_bindings(elf, map_symbols, program, externs):
 def extract_program(path: Path, program: str) -> ElfProgram:
     """Extract one ELF symbol and its map attachment, never infer from its name."""
     raw = Path(path).read_bytes()
+    try:
+        from elftools.common.exceptions import ELFError
+        from elftools.elf.elffile import ELFFile
+        from elftools.elf.relocation import RelocationSection
+    except ImportError as exc:
+        raise Unsupported('ELF extraction requires pyelftools>=0.32; install checker/requirements.txt') from exc
     try:
         elf = ELFFile(BytesIO(raw))
         if elf['e_machine'] != 'EM_BPF' or elf.elfclass != 64 or not elf.little_endian:

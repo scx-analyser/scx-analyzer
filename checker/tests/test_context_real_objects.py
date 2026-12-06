@@ -1,9 +1,11 @@
 """Optional REAL ELF extraction, not real-kernel predictions.
 
-Set SCXA_CONTEXT_OBJECTS to the retained neutral D3 object directory. No logs,
-expect headers or outcomes are opened. CI without artifacts reports skips.
+SCXA_CONTEXT_ARTIFACT selects D's versioned kernel-build ZIP; object hashes
+come from that manifest, never a historical hash. SCXA_CONTEXT_OBJECTS retains
+the separate historical regression option. No outcome/header/log is opened.
 """
 import os
+import importlib.util
 from pathlib import Path
 import tempfile
 import unittest
@@ -13,9 +15,11 @@ from checker.context_subject import ROOTS, predict_context, main
 from checker.context import Permission
 from checker.runner import ROOT, load_data
 from checker.tests.test_context_subject import fixture_types
+from checker.context_build import inspect_archive
 
 
-@unittest.skipUnless(os.environ.get('SCXA_CONTEXT_OBJECTS'), 'retained D3 ELF artifacts not supplied')
+@unittest.skipUnless(importlib.util.find_spec('elftools') and os.environ.get('SCXA_CONTEXT_OBJECTS'),
+                     'historical D3 objects/pyelftools not supplied')
 class RealContextObjectsTests(unittest.TestCase):
     def test_enqueue_raw_bindings_and_externs(self):
         self.inspect('case-a.bpf.o', 't_enqueue', 'enqueue', 8, (192, 240, 264),
@@ -71,3 +75,35 @@ class RealContextObjectsTests(unittest.TestCase):
             code = main(['--object', str(path), '--program', name, '--root', ROOTS[0],
                          '--bpftool', 'nonexistent-context-bpftool', '--output', str(Path(td) / 'report.json')])
             self.assertEqual(code, 3)
+
+
+@unittest.skipUnless(importlib.util.find_spec('elftools') and os.environ.get('SCXA_CONTEXT_ARTIFACT'),
+                     'D kernel-build artifact/pyelftools not supplied')
+class CapturedContextObjectsTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.bundle = inspect_archive(Path(os.environ['SCXA_CONTEXT_ARTIFACT']).read_bytes())
+
+    def test_captured_enqueue_elf_is_rederived_from_manifest_bound_bytes(self):
+        self.inspect('I1_move_to_local_in_enqueue.bpf.o', 't_enqueue', 'enqueue')
+
+    def test_captured_dispatch_elf_is_rederived_from_manifest_bound_bytes(self):
+        self.inspect('I1_move_to_local_in_dispatch.bpf.o', 't_dispatch', 'dispatch')
+
+    def inspect(self, name, program, callback):
+        member = 'objects/' + name
+        raw = self.bundle.read(member)
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / 'neutral-program.bpf.o'
+            path.write_bytes(raw)
+            extracted = extract_program(path, program)
+        self.assertEqual(extracted.object_sha256, self.bundle.manifest['files'][member]['sha256'])
+        self.assertEqual(extracted.members[0].struct_name, 'sched_ext_ops')
+        self.assertEqual(extracted.members[0].member, callback)
+        self.assertEqual(extracted.gaps, ())
+        self.assertTrue(extracted.relocations)
+        self.assertIsNotNone(extracted.object_btf_sha256)
+        # Actual ELF data alone supplies neither a resolved BTF ID nor trust.
+        result = predict_context(extracted, load_data(ROOT / 'catalog/invariants/I1.yaml'), ROOTS[0])
+        self.assertEqual(result.permission, Permission.UNKNOWN)
+        self.assertIn('authenticated_kernel_build_association_missing', result.gaps)

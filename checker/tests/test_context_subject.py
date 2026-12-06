@@ -1,6 +1,7 @@
 """Synthetic decoded BTF / instructions, NOT real-kernel experiment evidence."""
 from dataclasses import replace
 import copy
+import builtins
 import json
 from pathlib import Path
 import subprocess
@@ -377,6 +378,19 @@ class ContextSubjectTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 extract_program(p, 't_enqueue')
 
+    def test_missing_pyelftools_has_an_actionable_error_without_breaking_imports(self):
+        original = builtins.__import__
+        def without_elftools(name, *args, **kwargs):
+            if name.startswith('elftools'):
+                raise ModuleNotFoundError('fixture missing optional ELF dependency')
+            return original(name, *args, **kwargs)
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / 'object.o'
+            path.write_bytes(b'fixture')
+            with patch('builtins.__import__', side_effect=without_elftools):
+                with self.assertRaisesRegex(Unsupported, 'install checker/requirements.txt'):
+                    extract_program(path, 'test_program')
+
     def test_missing_datasec_cannot_bind_a_member(self):
         ll, kk = fixture_types()
         del ll.types[17]
@@ -386,6 +400,13 @@ class ContextSubjectTests(unittest.TestCase):
     def test_wrong_program_type_cannot_be_used_as_struct_ops(self):
         p = replace(fixture_program(), section='xdp/test_program', gaps=('program_section_profile_unsupported',))
         self.assertEqual(self.predict(program=p).model_permission, context.Permission.UNKNOWN)
+
+    def test_programmatic_profile_cannot_bypass_extraction_gaps(self):
+        p = replace(fixture_program(), section='syscall', gaps=())
+        result = self.predict(program=p)
+        self.assertEqual(result.model_permission, context.Permission.UNKNOWN)
+        self.assertEqual(result.registration_permission, context.Permission.UNKNOWN)
+        self.assertIn('program_section_profile_unsupported', result.gaps)
 
     def test_unrecognized_callback_not_granted_dispatch_permissions(self):
         ll, kk = fixture_types()

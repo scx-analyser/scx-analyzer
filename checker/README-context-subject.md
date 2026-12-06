@@ -1,181 +1,202 @@
 # Bounded I1 context predictions (Issue #37)
 
-Stacked on C6 #77, reviewed head `629a339`. This adds a separate context path,
-not a memory-access subject. It covers only `requires.contexts` in
-`I1.dispatch_only.context` for the two registered
+Stacked on C6 #77 at `629a339`. This separate context subject covers only
+`I1.dispatch_only.context / requires.contexts`, for the two registered
 `scx_bpf_dsq_move_to_local` / `scx_bpf_dsq_move_to_local___v2` targets.
-No field access, held lock, whole-I1 verdict, production analyzer registration,
-or D7 coverage claim follows. The pinned reference is Linux v7.1 commit
-`8cd9520d35a6c38db6567e97dd93b1f11f185dc6` only.
+It creates no memory access, held-lock fact, whole-I1 verdict or D7 score.
+Reference: Linux v7.1 `8cd9520d35a6c38db6567e97dd93b1f11f185dc6` only.
 
-## Implemented path
+## Binary and source-policy analysis
 
-- `context_binary.extract_program(path, program)`: pyelftools reads an ELF64
-  little-endian BPF program, instruction bytes, extern relocations, declarative
-  struct_ops map relocations and the map variable's DWARF type/member. Extern
-  DWARF prototypes are diagnostic extraction facts. No C source/header,
-  expectation, outcome or verifier log is read.
-- `decode_btf`: offline `bpftool -j btf dump file ... format raw` on a byte
-  snapshot, for both the object and raw kernel BTF. BTF JSON alone is not trusted
-  build evidence. This deliberately reuses a decoder rather than writing a
-  general-purpose BTF binary parser. bpftool and pyelftools are trusted tooling.
-- `predict_context`: binds the catalog facet, checks ELF/DWARF against BTF
-  DATASEC/VAR/member identity, derives the kernel callback index/offset from
-  kernel BTF, and interprets a small forward-only instruction subset to resolve
-  the reachable weak kfunc call. Loads produce unknown values; supported extern
-  calls clobber r0-r5. Unknown branches, cycles, unsupported opcodes/relocations,
-  opaque calls and exhausted global instruction budget cannot produce a
-  definite result. This is not general BPF verification or kernel CFG analysis.
-- C2 supplies source-policy permissions with explicit enum comparisons.
-  Membership completeness is internal to the two pinned targets. Registration
-  (`kfunc_set`) and final callback filtering (`verifier`) are separate facts.
-  The initial st_ops-unset filter pass is not the final permission decision.
-- C6's `Classification` / `Mechanism` types are reused in a separate typed
-  `ContextPrediction`. Existing memory `Subject`, `bind_catalog` and candidate
-  `observe_context` are unchanged. No assurance/completeness flag is accepted.
+- `context_binary.extract_program`: pyelftools derives program instructions,
+  extern and struct_ops relocations, map identity and DWARF member/prototypes
+  from ELF64 little-endian BPF bytes. No source expectation or verifier log is
+  read. Missing pyelftools gives an actionable dependency error; pure model
+  modules remain importable.
+- `decode_btf`: bpftool decodes a byte snapshot of the object/raw kernel BTF.
+  Its output is bound to those bytes. This reuses a decoder, not a new general
+  binary parser. Installed Python, gh, bpftool and pyelftools are trusted tools.
+- `_caller` cross-checks ELF/DWARF with object BTF DATASEC/VAR/member and the
+  kernel callback prototype/index/offset. Only the supported STRUCT_OPS section
+  profile is admitted, including through programmatic APIs. The rejected
+  program uses an independently derived intended pre-load member; it need not
+  attach successfully to make this context prediction.
+- The bounded forward interpreter resolves reachable weak extern calls using
+  pinned libbpf flavor/prototype semantics. Unknown branches, aliases, opaque
+  calls, cycles, unsupported opcodes/relocations and exhausted budgets remain
+  UNKNOWN. It is not whole-program BPF verification.
+- C2 supplies source-policy permissions. Registration availability (`kfunc_set`)
+  and final callback filtering (`verifier`) are distinct. The st_ops-unset
+  initial verifier pass is not the final callback decision. Sleepable sections,
+  KF_RCU and other verifier obligations remain separate/unassessed here.
 
-`ProgramCall` identifies object/program/section/instruction/extern relocation;
-`KernelTarget` retains resolved name/BTF ID/prototype/BTF digest;
-`CallerContext` retains program type, SCX type ID, callback, kernel member
-index/offset and sleepable section flag. `ContextSubject` binds these to the
-rule/facet, full source pin, catalog digest and checked build provenance.
-The negative case uses the **intended pre-load member binding**, not a
-successful attachment. It is expected never to attach.
-The sleepable field describes the program section, not KF_SLEEPABLE/KF_RCU
-registration flags; those and other verifier obligations remain unassessed.
+`ProgramCall`, `KernelTarget`, `CallerContext` and `ContextSubject` retain the
+program/instruction/relocation, resolved BTF target, program type/member, rule,
+facet, source pin and provenance. C6 memory subjects and adapters are unchanged.
+Imports register no plugin and no assurance/completeness flag is accepted.
 
-## Weak symbols and prototypes
+## Resolution semantics
 
-Pinned libbpf.c:5720-5742 and 8677-8748 strip the **last** `X___Y` flavor before
-lookup, then check the local/kernel FUNC_PROTO using relo_core.c:145-223.
-Thus extern `...___v2` does not by itself select kernel `...___v2`:
-it looks up the unflavored name. An incompatible weak prototype becomes unset,
-allowing the v1 choice. A missing target remains unresolved because module
-fallback is not implemented. Unknown compatibility is not treated as absence.
-The old-consume fallback is unsupported for this catalog subject.
+Pinned libbpf.c:5720-5742 and 8677-8748 strip the **last** `X___Y` flavor,
+then use prototype compatibility from relo_core.c:145-223. An extern spelled
+`...___v2` therefore looks up the unflavored kernel name; its two-argument
+prototype can be incompatible with that one-argument function. If weak, it
+remains unset and the v1 branch can be selected. `...___v2___compat` is the
+spelling that preserves `...___v2` as the essential name. Unknown compatibility
+never becomes absence. Module lookup and old-consume fallback are unsupported.
 
-The compatibility subset follows libbpf, not strict C equivalence: ordinary
-integer width/signedness do not cause incompatibility; arity and type kinds do.
-Unsupported kinds stay UNKNOWN. Kernel member offsets are never copied from
-object offsets, and object instruction coordinates are not verifier-log indices.
+Ordinary integer width/signedness are not strict C-type comparisons in this
+libbpf subset; arity and type kinds matter. Unsupported kinds remain UNKNOWN.
+No BTF ID or selected kernel target is inferred from the C wrapper name.
+Resolve from actual instructions/relocations and matching BTF **before** choosing
+the catalog root. A contradictory `--root ...___v2` remains an error (exit 2),
+now naming the actual resolved target; it must not silently rebind the request.
 
-## Real extraction versus model and authenticated prediction
+## D-owned build artifact contract
 
-There are three distinct outputs:
+[D capture #89](https://github.com/scx-analyser/scx-analyzer/pull/89) owns
+`.github/workflows/validation-vm.yml` and `validation/vm/capture.py`.
+C consumes its separate `kernel-build` ZIP, format `scxa-kernel-build-v1`:
 
-1. **Real-object extraction:** retained D3 objects from Actions run
-   [47509180880](https://github.com/scx-analyser/scx-analyzer/actions/runs/47509180880)
-   independently yield:
+```text
+manifest.json
+bzImage
+kernel.btf             # raw vmlinux .BTF
+notes                  # raw vmlinux .notes
+config
+System.map
+loader
+libbpf.a
+objects/*.bpf.o
+```
 
-   | Program | Map member / object offset | v2 / v1 / old call byte offsets |
-   |---|---|---|
-   | `t_enqueue` | `t_ops.enqueue` / 8 | 192 / 240 / 264 |
-   | `t_dispatch` | `t_ops.dispatch` / 24 | 40 / 88 / 112 |
+The manifest carries kernel version/full commit/release, checked-out repository
+commit, run ID, image name, toolchain identities and a SHA-256/size record for
+every payload. C validates the format, inventory, canonical paths, duplicate
+keys/members, member types, bounded sizes, all file hashes/sizes, required
+x86-64 SCX/BPF/BTF configuration and the pinned in-tree libbpf 1.8 profile.
+No archive paths are extracted by the consumer. Unknown/malformed evidence
+fails closed. Matching hashes alone grant no producer trust.
 
-   DWARF declares two v2 arguments and one v1 argument in both objects. These
-   are unresolved ELF calls, not resolved kernel IDs or permission results.
-2. **Conditional model:** synthetic decoded BTF fixtures exercise dispatch
-   ALLOWED and enqueue DENIED, weak alternatives and malformed/unsupported
-   cases. Offline raw BTF may also produce `model_permission`. Neither a fixture
-   nor an unauthenticated local BTF/config manifest grants a real `permission`:
-   that remains UNKNOWN. Synthetic tests are not kernel experiments.
-3. **Authenticated scoped prediction:** `acquire_ci_build` checks the GitHub
-   run/artifact association, archive digest, exact reviewed workflow/producer
-   sources, full pin, raw config/BTF and object/loader digests. Only this
-   credential can admit the independently computed model result as the real
-   scoped `permission` and STATIC context-gate classification. It never reads
-   raw logs/outcomes. In particular, the harness's success/failure and the
-   overall run conclusion are NOT decision inputs; raw collection must succeed.
+`inspect_archive(bytes) -> BuildArtifact` supplies validated **untrusted** files
+for offline/PR analysis. It cannot be passed as a `KernelBuild` credential.
 
-Missing BTF or association yields explicit gaps and exit 3. Contradictory pins,
-target identities or digests are errors (exit 2). A complete admitted scoped
-prediction exits 0, including DENIED: that means the analyzer completed, not
-that the program passed verification. ALLOWED means only this permission facet
-permits the call. Other verifier checks and other programs remain unassessed.
+`acquire_ci_build(run_id, artifact_id) -> KernelBuild` independently queries
+authenticated github.com Actions metadata and requires:
 
-## Missing evidence and D-owned collection
+1. The expected repository and head repository, completed push/workflow_dispatch
+   on main, the expected workflow path and a matching Actions workflow ID/path.
+2. The artifact's ID/name, repository IDs, run ID, head SHA/branch, expiry and
+   creation time consistent with the current run attempt.
+3. Exact run revision within a captured trusted-main ancestry snapshot; kernel
+   pin files read at that revision agree with C2's source boundary.
+4. The downloaded ZIP matches the Actions API SHA-256, its manifest repository
+   commit/run ID match the authenticated run, and every required file passes
+   the same bundle checks.
+5. Actual kernel BTF decoding. Each prediction re-extracts the archived ELF and
+   re-decodes object BTF; supplied digest fields cannot replace these checks.
 
-The inspected historical bundles contain no same-build raw kernel BTF or
-authenticated capture manifest. No real permission has been predicted here.
-Local bpftool is also unavailable in the Windows review environment; ELF/DWARF
-steps run, BTF-dependent real steps stop explicitly. No new kernel/LLVM build,
-VM execution or D3 experiment was performed for this implementation.
+There is **no workflow/harness byte-for-byte comparison, job/step-name check,
+outcome/log parsing or overall run-conclusion requirement**. A completed failed
+run may supply a complete build artifact; missing/partial capture cannot.
+Future main workflow/harness changes do not require a C-side source copy.
+The obsolete C capture collector and inactive workflow template are removed.
+C neither compiles a kernel nor invokes vng.
 
-`context_build.collect` uses an **already built** x86-64 kernel, boots it once
-with existing vng, and requires exact raw guest BTF and notes equality with
-built vmlinux. It captures config, image/notes/BTF hashes, libbpf/loader hashes
-and the actual compiled program-object hashes. It performs no compilation.
-Local capture output is not authenticated merely by these hashes.
+This is a trusted-main builder boundary, not independent reproduction of its
+source-to-binary/link process. A PR artifact is **never** a trusted-main
+credential. Merging #89 does not retroactively authenticate its PR capture;
+a subsequent main push/dispatch capture is needed for production predictions.
 
-`checker/context-ci-workflow.yml` is an **inactive proposed producer template**,
-not an installed workflow. It adds raw capture with `if: always()` to the
-existing D3 job and retains the existing artifact upload. Othmane must review
-and publish that exact workflow/collector combination in coordination with D.
-The collector's real guest BTF/notes equality check is unit-tested with mocks
-but has not been exercised on a running kernel here. Failure publishes no
-successful manifest. A different workflow/producer revision fails closed until
-reviewed; manual JSON or `trusted=true` cannot substitute for it.
-The authenticated route trusts reviewed main and its build environment; it
-accepts push/workflow_dispatch runs on main and checks main ancestry. Arbitrary
-dispatch branches cannot grant producer trust, even with matching file hashes.
-It is a trusted-builder boundary, not independent reproduction of kernel text.
-Installed Python, gh, bpftool and reviewed producer code are part of that trust
-boundary; this is not a sandbox against malicious Python extensions.
-PR merge revisions need a separate reviewed association profile. Installing
-the template retains D's normal build job; this implementation dispatches none.
+## Build identity is separate from replay identity
 
-No full kernel LLVM IR, CPUperf locks/CFG, unrelated object aliases, or
-B8/guest configuration equality is required. B8 is only a C1 root envelope.
-After the template has published a bundle, use the **exact objects in that
-bundle**, not silently recompiled substitutes. The original harness compiles
-before running; follow the compile/freeze/guest-only sequence in the prepared
-execution checklist for a new prospective experiment. The published familiar
-pair is development/regression material, not a blind performance holdout.
+The artifact binds an intended image/BTF/config/object/loader/library build.
+`BuildProvenance.runtime_kernel_verification` is `not_performed`: C does not
+claim that a replay has booted that image, or that guest BTF/notes/config and
+the attached translated program match it. D owns the future replay and attached
+program-dump protocols. No fresh execution is performed by these APIs.
 
-## Commands
+Authenticated build permission is a scoped prediction for that build and
+intended callback, not observed whole-program acceptance or attachment. The
+positive experiment must later attach successfully; a rejection must later be
+checked against its intended reason. Raw observations are comparison-only and
+must follow frozen predictions. No full LLVM IR, CPUperf CFG/locks or B8/guest
+configuration equality is needed for this calling-context facet.
+
+## Actual first capture and conditional results
+
+The first artifact is from PR #89, run **47694857135**, artifact **16007183088**.
+Its API/ZIP SHA-256 is
+`f169ceb8da43843b8dde603de8ba91a3dfa8f5187dacc4a19d3ba7b98f4c81d5`.
+All 51 payload hashes/sizes validate. The manifest identifies PR checkout merge
+`1a0166d14760bfa97a6118e32bc639309d583de2`, whose parents are the run's main
+base and PR head. It is not a trusted-main run.
+
+Using the actual compiled objects and raw BTF, with an official bpftool 7.8.1
+offline decoder, independent resolution selects **scx_bpf_dsq_move_to_local**,
+BTF ID **109858**, prototype **54639**, for both programs. The ID is derived,
+not the historical 109854. The resolved struct_ops members come from binary data:
+
+| Program | Member / kernel offset | Conditional C2 permission | Authenticated permission |
+|---|---|---|---|
+| t_enqueue | enqueue / 8 | DENIED | UNKNOWN |
+| t_dispatch | dispatch / 24 | ALLOWED | UNKNOWN |
+
+The actual-object SHA-256 values are respectively
+`c6bcdf58e623415a46990528f248aaa6210c7c0480cc5f9a6d047f594e95cdc9` and
+`33a089d833718f808d81279c29c456a0af82322c6c7722c88235c344bbb68151`.
+Raw kernel BTF SHA-256:
+`478357e14bf279412df3cdd191629e97ce697d20b7d282618190256c7efaa87c`.
+The original extern call offsets remain 192/240/264 (enqueue) and 40/88/112
+(dispatch). These were measured; the consumer does not require historical IDs
+or object hashes. No D3 outcome, verifier log, attachment or replay determined
+these predictions. The trusted-main API independently rejects this PR run.
+
+## Commands and tests
 
 ```sh
 python -m pip install -r checker/requirements.txt
-# Install bpftool through the prepared Linux environment, not a custom decoder.
+# Supply the exact archived object, selected by its manifest record.
+# Conditional PR/offline mode: validates the bundle, never grants trust (exit 3).
+python -m checker.context_subject --object program-a.bpf.o --program t_enqueue \
+  --root scx_bpf_dsq_move_to_local --kernel-artifact kernel-build.zip \
+  --output enqueue-conditional.json
 
-# Raw extraction now; exit 3 without kernel evidence (report is still written).
-python -m checker.context_subject --object /path/case-a.bpf.o \
-  --program t_enqueue --root scx_bpf_dsq_move_to_local --output enqueue-extraction.json
-
-# After D publishes the reviewed capture artifact:
-python -m checker.context_subject --object /path/case-a.bpf.o \
-  --program t_enqueue --root scx_bpf_dsq_move_to_local \
-  --ci-run RUN_ID --ci-artifact ARTIFACT_ID --output enqueue-prediction.json
-python -m checker.context_subject --object /path/case-b.bpf.o \
-  --program t_dispatch --root scx_bpf_dsq_move_to_local \
-  --ci-run RUN_ID --ci-artifact ARTIFACT_ID --output dispatch-prediction.json
-sha256sum /path/case-{a,b}.bpf.o *-prediction.json
+# Future trusted-main capture: installed bpftool required; no custom decoder.
+python -m checker.context_subject --object program-a.bpf.o --program t_enqueue \
+  --root scx_bpf_dsq_move_to_local --ci-run MAIN_RUN_ID --ci-artifact ARTIFACT_ID \
+  --output enqueue-prediction.json
 
 python -m unittest checker.tests.test_context_subject checker.tests.test_context_build -v
-SCXA_CONTEXT_OBJECTS=/path/to/neutral-D3-objects \
+SCXA_CONTEXT_ARTIFACT=/path/kernel-build.zip \
   python -m unittest checker.tests.test_context_real_objects -v
+python -m unittest discover -s checker/tests -v
 ```
 
-Output files are created exclusively: an existing frozen prediction is never
-overwritten. Freeze inputs/predictions before the new pair execution; use raw
-verifier logs only afterward to validate the intended rejection and the
-accepted control. A legacy-only reason substring may not match a versioned
-target; preserve that discrepancy for D rather than changing the prediction.
+`--kernel-btf` remains conditional-only. A custom offline `--bpftool` path may
+be used for decoding but cannot supply production credentials. Artifact-backed
+real-object tests use hashes from the supplied manifest, not pinned historical
+values; the separate retained-object option remains `SCXA_CONTEXT_OBJECTS`.
+Without artifacts those tests explicitly skip. CI installs requirements and
+pins pyelftools 0.32 in the minimum-dependency job.
 
-## C1 and downstream scope
+Output files are created exclusively. Exit 3 means UNKNOWN/untrusted or missing
+evidence; exit 2 means contradictory/malformed inputs. Exit 0 requires an
+authenticated completed scoped prediction, including DENIED. Freeze before
+prospective execution and never overwrite to match observed outcomes. The
+familiar pair is development material, not a blind performance holdout.
 
-`checker_factory((prediction, ...))` returns C1's unchanged
-`check(graph, catalog) -> list[Finding]`. A caller explicitly registers it with
-`register('I1', callback)`; importing modules registers nothing. If composing
-with #83, use one explicitly configured I1 dispatcher; duplicate registrations
-still fail. Graph pins/root identities and the prediction's catalog digest are
-checked. No graph events are used as calling-context proof.
-Multiple program subjects for the same root are retained as separate evidence
-entries in one neutral root/family row, avoiding duplicate D7 family join keys.
+## C1/C6 and downstream scope
 
-The explicit context report contains scoped permission/classification.
-The schema-compatible finding stores it in evidence while keeping flat
-`verdict`, `static_or_runtime` and `enforcement` UNKNOWN. Until C7/D supports a
-rule/facet/program/callback join, no family HOLDS/VIOLATED or D7 enforcement
-score may be inferred. Do not tune this output to A7. This PR does not complete
-C6/C7/D7 or establish a graded shared-state memory invariant.
+`checker_factory((prediction, ...))` returns C1's existing
+`check(graph, catalog) -> list[Finding]`; callers register it explicitly. C1 is
+only the pinned root envelope, not binary calling-context evidence. Catalog
+digests are checked and multiple programs remain separate evidence entries in
+one neutral root/family row. Composition with #83 needs one I1 dispatcher;
+duplicate registration still fails. Nothing imports or invokes the access bridge.
+
+Explicit reports keep the scoped permission/classification. Flat findings keep
+verdict, static_or_runtime and enforcement UNKNOWN, including when an admitted
+context prediction is STATIC. C7/D needs a rule/facet/program/callback join;
+one context result cannot become a whole-family score or memory protection
+claim. This does not complete C6/C7/D7 or a graded shared-state invariant.
