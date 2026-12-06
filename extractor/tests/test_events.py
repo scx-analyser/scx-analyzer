@@ -400,6 +400,18 @@ class RealIREventTests(unittest.TestCase):
         # only the fall-through path reaches the final unlock
         self.assertNotIn("cond", events[at[("unlock", 2555)]])
 
+    def test_jump_label_guard_is_recovered(self):
+        # check_builtin_idle_enabled() is static_branch_likely(): an asm goto (two-line callbr)
+        events = self.events("scx_bpf_test_and_clear_cpu_idle")
+        at = {(e["kind"], e.get("line"), e.get("target") or e.get("cond")): i for i, e in enumerate(events)}
+        call = at[("call", 1272, "check_builtin_idle_enabled")]
+        guard = at[("guard", 1272, "!check_builtin_idle_enabled(sch)")]
+        self.assertLess(call, guard)
+        self.assertEqual("return", events[guard]["action"])
+        self.assertLess(guard, at[("guard", 1275, "!ops_cpu_valid(sch, cpu, NULL)")])
+        self.assertIn({"kind": "guard", "cond": "static_branch_likely(&scx_builtin_idle_enabled)", "action": "return",
+                       "line": 872}, self.events("check_builtin_idle_enabled"))
+
     def test_non_atomic_cpumask_clear_is_a_plain_write(self):
         events = [e for e in self.events("scx_idle_test_and_clear_cpu") if e["kind"] in ("write", "atomic")]
         # __cpumask_clear_cpu() is a btr without lock; cpumask_test_and_clear_cpu() is lock btr
