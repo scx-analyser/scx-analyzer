@@ -278,9 +278,9 @@ class Program:
         access = self.fields[id(module)].access(inst)
         if access is not None:
             kind, ref, volatile = access
-            if kind in ("read", "rmw"):
+            if kind in ("read", "rmw", "plain_rmw"):
                 facts.reads.add(ref)
-            if kind in ("write", "rmw"):
+            if kind in ("write", "rmw", "plain_rmw"):
                 facts.writes.add(ref)
             event = extractor.access_event(kind, ref, volatile, ctx.frames, k)
             if event is not None:
