@@ -93,7 +93,7 @@ def pct(n: int, d: int) -> str:
 def score(tool: dict, truth: dict, tests: list[dict]) -> dict:
     """Verdicts and enforcement are scored separately: Epic C classifies enforcement but reports
     `verdict: unknown`, so mechanisms and class are compared wherever the tool gives a class."""
-    s = {"confusion": Counter(), "mismatches": [], "tests": [],
+    s = {"confusion": Counter(), "mismatches": [], "tests": [], "open": [],
          "unmatched": sorted(set(tool) - set(truth))}
     holds = [k for k, g in truth.items() if g["verdict"] == "holds"]
     scored = [k for k in holds if k in tool and tool[k]["static_or_runtime"] != "unknown"]
@@ -103,7 +103,11 @@ def score(tool: dict, truth: dict, tests: list[dict]) -> dict:
         t = tool.get(k)
         tv = t["verdict"] if t else "unknown"
         s["confusion"][g["verdict"], tv] += 1
-        if tv != "unknown" and tv != g["verdict"]:
+        if tv == "unknown":
+            continue
+        if g["verdict"] == "unknown":  # an open question in the ground truth, not a negative label
+            s["open"].append((k, t))
+        elif tv != g["verdict"]:
             s["mismatches"].append((k, g, t, "verdict"))
     for k in scored:
         g, t = truth[k], tool[k]
@@ -112,8 +116,8 @@ def score(tool: dict, truth: dict, tests: list[dict]) -> dict:
         detect += bool(t["mechanisms"] & DETECT_ONLY)
         if tm != gm or t["static_or_runtime"] != g["static_or_runtime"]:
             s["mismatches"].append((k, g, t, "enforcement"))
-    decided = [(g, t) for (g, t), n in s["confusion"].items() for _ in range(n) if t != "unknown"]
-    s["agree"] = (sum(g == t for g, t in decided), len(decided))
+    decided = Counter({gt: n for gt, n in s["confusion"].items() if "unknown" not in gt})
+    s["agree"] = (sum(n for (g, t), n in decided.items() if g == t), sum(decided.values()))
     s["mech"] = (tp, fp, fn)
     s["sor"] = (sum(tool[k]["static_or_runtime"] == truth[k]["static_or_runtime"] for k in scored), len(scored))
     s["detect"] = (detect, len(scored))
@@ -144,7 +148,8 @@ def render(tool: dict, truth: dict, tests: list[dict], s: dict, inputs: dict) ->
          "| Measure | Value |", "|---|---|",
          f"| Tool findings | {len(tool)} (kfunc, invariant) pairs, {len(s['unmatched'])} not in the ground truth |",
          f"| Coverage: ground-truth `holds` pairs the tool classifies (class not `unknown`) | {pct(*s['covered'])} |",
-         f"| Verdict agreement where the tool decided (not `unknown`) | {pct(*s['agree'])} |",
+         f"| Verdict agreement where both decided (neither `unknown`) | {pct(*s['agree'])} |",
+         f"| Pairs the tool decided where the ground truth is open (`unknown`) | {len(s['open'])} |",
          f"| Mechanism precision, covered pairs (warn/lockdep excluded) | {pct(tp, tp + fp)} |",
          f"| Mechanism recall, covered pairs (warn/lockdep excluded) | {pct(tp, tp + fn)} |",
          f"| Covered pairs where the tool also lists warn/lockdep (detection only) | {pct(*s['detect'])} |",
@@ -190,6 +195,10 @@ def render(tool: dict, truth: dict, tests: list[dict], s: dict, inputs: dict) ->
         if r["tool"] == "no":
             L.append(f"- `{r['kfunc']}` {r['invariant']}: test {Path(r['test']).name} triggers "
                      f"{r['outcome'] or r['expect']}, the tool reports no such mechanism")
+    if s["open"]:
+        L += ["", "## Tool decided, ground truth open (for A)", ""]
+    for (kf, inv), t in s["open"]:
+        L.append(f"- `{kf}` {inv}: tool {t['verdict']}, {t['static_or_runtime']} [{fmt_mech(t['mechanisms'])}]")
     return "\n".join(L) + "\n"
 
 

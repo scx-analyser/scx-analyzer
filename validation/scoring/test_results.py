@@ -52,6 +52,25 @@ class Score(unittest.TestCase):
                   "outcome": "warn", "pass": True}]
         self.assertEqual(score({}, truth, tests)["tests"][0]["gt"], "yes")
 
+    def test_truth_unknown_is_not_a_disagreement(self):
+        # scx_bpf_destroy_dsq / I1 is unknown in the ground truth (an uncatalogued write is still a gap)
+        truth = {("k", "I1"): G("unknown", "unknown", ())}
+        for verdict in ("holds", "violated"):
+            with self.subTest(tool=verdict):
+                s = score(merge([F("k", "I1", verdict, ["kfunc_set", "verifier"], "static")]), truth, [])
+                self.assertEqual(s["agree"], (0, 0))
+                self.assertEqual(s["mismatches"], [])
+                self.assertEqual([k for k, _ in s["open"]], [("k", "I1")])
+                self.assertEqual(s["confusion"]["unknown", verdict], 1)
+
+    def test_decided_verdicts_still_score(self):
+        truth = {("a", "I1"): G("holds", "static", {"kfunc_set"}), ("b", "I1"): G("holds", "static", {"kfunc_set"})}
+        s = score(merge([F("a", "I1", "holds", ["kfunc_set"], "static"),
+                         F("b", "I1", "violated", ["kfunc_set"], "static")]), truth, [])
+        self.assertEqual(s["agree"], (1, 2))
+        self.assertEqual([(m[0], m[3]) for m in s["mismatches"]], [(("b", "I1"), "verdict")])
+        self.assertEqual(s["open"], [])
+
     def test_unmatched_findings_are_reported(self):
         s = score(merge([F("typo", "I1", "holds", ["lock"])]), {("k", "I1"): G("holds", "runtime", {"lock"})}, [])
         self.assertEqual(s["unmatched"], [("typo", "I1")])

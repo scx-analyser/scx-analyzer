@@ -114,8 +114,9 @@ Verdicts and enforcement are scored separately, because the Epic C checkers clas
 
 - **Coverage**: ground-truth `holds` pairs for which the tool gives a class other than `unknown`. The ground truth's
   `unknown` and `not_applicable` pairs are left out (there is nothing to compare against).
-- **Verdict agreement** over pairs where the tool's verdict is not `unknown`, and a truth x tool confusion matrix
-  over all pairs.
+- **Verdict agreement** over pairs where neither the tool nor the ground truth says `unknown`, and a truth x tool
+  confusion matrix over all pairs. A ground-truth `unknown` is an open question, not a negative label: pairs the tool
+  decides there are listed apart ("tool decided, ground truth open"), as input for A, not as C7 mismatches.
 - **Mechanism precision / recall** and **class agreement** over the covered pairs. `warn` and `lockdep` do not count
   as enforcement (catalog "Enforcement semantics"), so they are dropped from both sides; a separate line counts
   covered pairs where the tool lists them. `none` and `unknown` are not mechanisms.
@@ -125,6 +126,10 @@ Verdicts and enforcement are scored separately, because the Epic C checkers clas
 - **Mismatches for C7**: pairs where the tool's verdict, or its class or mechanisms on a covered pair, differ from the
   ground truth; findings for pairs the ground truth does not have; and fail tests whose mechanism the tool does not
   report.
+
+Known limit: the ground truth is joined at family level, so a `scx_error` that only reports (the write still
+happens) cannot be told apart from one that prevents it; a tool that reports only the preventive mechanism on such a
+pair loses recall. Scoring per rule or obligation (`rule` rows) would fix that once findings carry a rule id.
 
 The ground truth (`catalog/ground_truth.csv`) comes from A7 (#72). Until I3 is in the catalog (#56), a registered I3
 checker makes `--run` fail, because the runner rejects checkers whose invariant is not in the catalog.
