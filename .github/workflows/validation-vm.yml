@@ -44,3 +44,15 @@ jobs:
         with:
           name: harness-results
           path: validation/results/
+      - name: Capture the kernel build and test binaries
+        if: ${{ !cancelled() }}
+        env:
+          KERNEL_SRC: ${{ runner.temp }}/linux
+        run: python3 validation/vm/capture.py
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: kernel-build
+          path: validation/kernel-build/
+          if-no-files-found: error
+          retention-days: 90
