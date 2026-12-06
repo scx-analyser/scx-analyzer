@@ -112,8 +112,10 @@ While attached, the loader dumps what the kernel actually runs, into the log:
 
 - `SCXA_XLATED_ERR <prog> <why>`: a loaded program whose instructions could not be read.
 
-The function is `unresolved` when the kernel hides the target, and `ambiguous` when kallsyms has several aliases at
-it and not exactly one is a FUNC in BTF. `dump` says how far the dump can be trusted: `complete` (every kfunc call in
+The function is `unresolved` when the kernel hides the target, and `ambiguous` (btf_id -1) when kallsyms has more
+aliases at it than the loader keeps (8), when not exactly one alias is a FUNC in BTF, or when BTF holds that FUNC name
+twice. Consumers must keep -1 as unresolved. [`harness/test_loader.c`](harness/test_loader.c) tests these cases on a
+mock kallsyms file and a BTF built in the test; CI builds it against the selftests' libbpf. `dump` says how far the dump can be trusted: `complete` (every kfunc call in
 every dumped program has exactly one resolution line, at an index that is a kfunc call), `none` (no dump: the load
 or attach failed, or the loader predates the dump), or `incomplete: ...` / `invalid: ...`. `kfuncs_called`
 (`prog:function#btf_id`) is filled only when `complete`, so a missing dump never reads as "calls nothing".

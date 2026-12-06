@@ -96,52 +96,85 @@ static int fill_scx_enums(struct bpf_object *obj)
 
 #define MAX_ALIASES 8
 
-/* Kernel text symbols at addr, from /proc/kallsyms (aliases share an address); returns the count. */
+static const char *kallsyms = "/proc/kallsyms"; /* a file in the loader's own tests */
+
+/*
+ * Kernel text symbols at addr (aliases share an address). Returns how many there are, which may
+ * exceed MAX_ALIASES: only the first MAX_ALIASES are stored, and the caller must not treat a
+ * truncated set as complete.
+ */
 static int ksyms_at(unsigned long long addr, char names[MAX_ALIASES][256])
 {
-	FILE *f = fopen("/proc/kallsyms", "r");
+	FILE *f = fopen(kallsyms, "r");
 	unsigned long long a;
 	char type, sym[256];
 	int n = 0;
 
 	if (!f)
 		return 0;
-	while (n < MAX_ALIASES && fscanf(f, "%llx %c %255s%*[^\n]", &a, &type, sym) == 3)
-		if (a == addr && (type == 't' || type == 'T'))
-			snprintf(names[n++], sizeof(names[0]), "%s", sym);
+	while (fscanf(f, "%llx %c %255s%*[^\n]", &a, &type, sym) == 3)
+		if (a == addr && (type == 't' || type == 'T') && n++ < MAX_ALIASES)
+			snprintf(names[n - 1], sizeof(names[0]), "%s", sym);
 	fclose(f);
 	return n;
 }
 
+/* The FUNC named name in btf: its id if there is exactly one, 0 if none, -1 if several. */
+static int btf_func_unique(const struct btf *btf, const char *name)
+{
+	__u32 i, n = btf__type_cnt(btf);
+	int found = 0;
+
+	for (i = 1; i < n; i++) {
+		const struct btf_type *t = btf__type_by_id(btf, i);
+
+		if (btf_is_func(t) && !strcmp(btf__name_by_offset(btf, t->name_off), name)) {
+			if (found)
+				return -1;
+			found = i;
+		}
+	}
+	return found;
+}
+
 /*
  * The function a call target names: the one alias that is a FUNC in vmlinux BTF (a kfunc
- * always is), or the only alias. Anything else stays "ambiguous", never a guess.
+ * always is) with a unique name, or the only alias. Too many aliases, several BTF FUNC
+ * aliases or a FUNC name that BTF holds twice stay "ambiguous" with btf_id -1, never a guess.
  */
 static void resolve(unsigned long long addr, const struct btf *vmlinux, char *name, size_t len, int *id)
 {
 	char names[MAX_ALIASES][256];
-	int n = ksyms_at(addr, names), i, hits = 0, hit_id = -1;
+	int n = ksyms_at(addr, names), i, hits = 0, hit = -1, hit_id = 0, dup = 0;
 
 	*id = -1;
+	if (n > MAX_ALIASES) {
+		snprintf(name, len, "ambiguous");
+		return;
+	}
 	for (i = 0; vmlinux && i < n; i++) {
-		int fid = btf__find_by_name_kind(vmlinux, names[i], BTF_KIND_FUNC);
+		int fid = btf_func_unique(vmlinux, names[i]);
 
-		if (fid > 0 && hits++ == 0) {
+		if (fid < 0)
+			dup = 1;
+		else if (fid > 0 && hits++ == 0) {
+			hit = i;
 			hit_id = fid;
-			snprintf(name, len, "%s", names[i]);
 		}
 	}
-	if (hits == 1)
+	if (!dup && hits == 1) {
+		snprintf(name, len, "%s", names[hit]);
 		*id = hit_id;
-	else if (hits == 0 && n == 1)
+	} else if (!dup && hits == 0 && n == 1) {
 		snprintf(name, len, "%s", names[0]);
-	else
+	} else {
 		snprintf(name, len, n ? "ambiguous" : "unresolved");
+	}
 }
 
 static unsigned long long ksym_addr(const char *name)
 {
-	FILE *f = fopen("/proc/kallsyms", "r");
+	FILE *f = fopen(kallsyms, "r");
 	unsigned long long a, found = 0;
 	char type, sym[256];
 

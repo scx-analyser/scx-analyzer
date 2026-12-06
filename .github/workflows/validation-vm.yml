@@ -47,6 +47,15 @@ jobs:
         env:
           KERNEL_SRC: ${{ runner.temp }}/linux
         run: validation/vm/run-selftests.sh
+      - name: Loader target-resolution tests
+        if: env.REPLAY == ''
+        env:
+          KERNEL_SRC: ${{ runner.temp }}/linux
+        run: |
+          sel="$KERNEL_SRC/tools/testing/selftests/sched_ext"
+          cc -O2 -Wall -I"$sel/build/include" -I"$KERNEL_SRC/tools/include/uapi" validation/harness/test_loader.c \
+            "$sel/build/obj/libbpf/libbpf.a" -lelf -lz -lzstd -o "$RUNNER_TEMP/test_loader"
+          "$RUNNER_TEMP/test_loader"
       - name: Run validation tests through the harness
         if: env.REPLAY == ''
         env:
