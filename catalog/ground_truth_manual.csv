@@ -69,6 +69,8 @@ defer,,,,scx_bpf_dsq_reenq -> reenq_local,,kernel/sched/ext.c:1228-1246;kernel/s
 defer,,,,scx_bpf_dsq_reenq -> reenq_user,,kernel/sched/ext.c:1253-1267;kernel/sched/ext.c:4259,schedule_dsq_reenq() queues the user DSQ; process_deferred_reenq_users() runs reenq_user() later
 scx_error,,,,,,kernel/sched/ext.c:1103,raises scx_error() (check at 1098-1106): ops_cpu_valid: scx_error 1103
 scx_error,,,,,,kernel/sched/ext.c:1550,raises scx_error() (check at 1541-1552): scx_error 1550
+scx_error,,,,,,kernel/sched/ext.c:1564,"raises scx_error() without returning (check at 1562-1565): PRIQ insert into a DSQ with FIFO tasks, the insert proceeds"
+scx_error,,,,,,kernel/sched/ext.c:1589,"raises scx_error() without returning (check at 1588-1590): FIFO insert into a DSQ with PRIQ tasks, the insert proceeds"
 scx_error,,,,,,kernel/sched/ext.c:1747,raises scx_error() (check at 1744-1750): ops_cpu_valid 1747
 scx_error,,,,,,kernel/sched/ext.c:1759,raises scx_error() (check at 1756-1760): scx_error 1759
 scx_error,,,,,,kernel/sched/ext.c:1781;kernel/sched/ext.c:1784,raises scx_error() (check at 1779-1787): scx_error 1781/1784

@@ -31,6 +31,8 @@ MECHANISMS = {"kfunc_set", "verifier", "kf_mask", "lock", "lockdep", "scx_error"
 STATIC = {"kfunc_set", "verifier"}
 # catalog/README.md "Enforcement semantics": warn and lockdep never count as runtime.
 RUNTIME = {"kf_mask", "lock", "scx_error", "guard", "atomic"}
+# Same text as REPORT_NOTE in catalog/scripts/ground_truth.py.
+REPORT_NOTE = "scx_error only reports, the access still happens; not counted as enforcement"
 N_KFUNCS = 59
 EVIDENCE = re.compile(r"^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*:\d+(-\d+)?$")
 RULE_ID = re.compile(r"^I[1-9][0-9]*(\.[a-z][a-z0-9_]*)+$")
@@ -104,8 +106,16 @@ class GroundTruthTable(unittest.TestCase):
 
     def test_expected_matches_mechanisms(self):
         # Same semantics as contracts/catalog.schema.json enforcement.expected.
+        # scx_error that enforces somewhere in the pair (not only a report without a return)
+        enforcing = {(r["kfunc"], r["invariant"]) for r in self.rows
+                     if r["level"] == "rule" and r["verdict"] == "holds"
+                     and "scx_error" in mechs(r) and REPORT_NOTE not in r["notes"]}
         for i, r in enumerate(self.rows, start=2):
             m, e = mechs(r), r["expected"]
+            if r["level"] == "rule" and REPORT_NOTE in r["notes"] or (
+                    r["level"] == "family" and r["kfunc"] != "*"
+                    and (r["kfunc"], r["invariant"]) not in enforcing):
+                m.discard("scx_error")
             with self.subTest(line=i, expected=e, mechanisms=sorted(m)):
                 if e == "n/a":
                     self.assertEqual(r["verdict"], "not_applicable")
@@ -261,16 +271,62 @@ class GeneratorDerivation(unittest.TestCase):
         self.assertEqual(row["mechanisms"], "lock")
         self.assertIn("reached only after the kfunc returns", row["notes"])
 
+    def gap(self, evidence):
+        return {"kind": "gap", "kfunc": "kf_a", "invariant": "I1",
+                "evidence": ";".join(f"{self.F}:{e}" for e in evidence), "notes": "seen"}
+
+    def locked(self, *sites):
+        return {"id": "x", "access": {"op": "write"}, "sites": list(sites),
+                "evidence": [self.ev("acquired_on_path", 15, symbol="kf_a")]}
+
+    def gap_rows(self, rows):
+        return [r for r in rows if r["level"] == "gap"]
+
     def test_gap_row_dropped_once_a_rule_covers_its_write(self):
-        obl = {"id": "x", "access": {"op": "write"}, "sites": [self.site("kf_a", 20)],
-               "evidence": [self.ev("acquired_on_path", 15, symbol="kf_a")]}
-        gap = {"kind": "gap", "kfunc": "kf_a", "invariant": "I1",
-               "evidence": f"{self.F}:19-21", "notes": "seen"}
-        rows = self.run_gen(self.rule([obl], ["kf_a"]), [gap])
-        self.assertFalse([r for r in rows if r["level"] == "gap"])
-        gap["evidence"] = f"{self.F}:30"
-        rows = self.run_gen(self.rule([obl], ["kf_a"]), [gap])
-        self.assertTrue([r for r in rows if r["level"] == "gap"])
+        rule = self.rule([self.locked(self.site("kf_a", 20))], ["kf_a"])
+        rows = self.run_gen(rule, [self.gap(["20"])])
+        self.assertFalse(self.gap_rows(rows))
+        self.assertEqual(self.row(rows, "family", "kf_a")["verdict"], "holds")
+        self.assertTrue(self.gap_rows(self.run_gen(rule, [self.gap(["30"])])))
+
+    def test_gap_kept_when_only_one_of_its_writes_is_covered(self):
+        rule = self.rule([self.locked(self.site("kf_a", 20))], ["kf_a"])
+        self.assertTrue(self.gap_rows(self.run_gen(rule, [self.gap(["20", "30"])])))
+
+    def test_gap_kept_when_it_only_overlaps_a_site(self):
+        rule = self.rule([self.locked(self.site("kf_a", 20))], ["kf_a"])
+        self.assertTrue(self.gap_rows(self.run_gen(rule, [self.gap(["19-21"])])))
+
+    def test_gap_kept_at_an_unreached_site_of_a_reached_obligation(self):
+        # kf_a reaches the obligation through its kf_a site; never_called is not on its graph
+        rule = self.rule([self.locked(self.site("kf_a", 20), self.site("never_called", 30))],
+                         ["kf_a"])
+        self.assertTrue(self.gap_rows(self.run_gen(rule, [self.gap(["30"])])))
+
+    def test_gap_keeps_the_family_unknown_next_to_a_holding_rule(self):
+        # a verified rule holds for kf_a, but an uncovered protection access remains
+        rule = self.rule([self.locked(self.site("kf_a", 20))], ["kf_a"])
+        rows = self.run_gen(rule, [self.gap(["40"])])
+        fam = self.row(rows, "family", "kf_a")
+        self.assertEqual((fam["verdict"], fam["expected"], fam["mechanisms"]),
+                         ("unknown", "unknown", "unknown"))
+        self.assertIn("known from I1.test.rule", fam["notes"])
+        rule_row = self.row(rows, "rule", "kf_a")
+        self.assertEqual((rule_row["verdict"], rule_row["expected"], rule_row["mechanisms"]),
+                         ("holds", "runtime", "lock"))
+
+    def test_warn_only_with_a_listed_scx_error_is_a_report_not_a_warn(self):
+        obl = {"id": "r", "access": {"op": "write"}, "sites": [self.site("kf_a", 20)],
+               "evidence": [self.ev("warn_only", 17, 18, "kf_a")]}
+        manual = [{"kind": "scx_error", "evidence": f"{self.F}:17"}]
+        row = self.row(self.run_gen(self.rule([obl], ["kf_a"]), manual), "rule", "kf_a")
+        self.assertEqual((row["expected"], row["mechanisms"]), ("none", "scx_error|none"))
+        self.assertIn(self.gen.REPORT_NOTE, row["notes"])
+        self.assertEqual(self.gen.REPORT_NOTE, REPORT_NOTE)
+        # next to a real guard the row is runtime from the guard, still without a WARN
+        obl["evidence"].append(self.ev("runtime_check", 10, 12, "kf_a"))
+        row = self.row(self.run_gen(self.rule([obl], ["kf_a"]), manual), "rule", "kf_a")
+        self.assertEqual((row["expected"], row["mechanisms"]), ("runtime", "scx_error|guard"))
 
 
 class GroundTruthIsGenerated(unittest.TestCase):

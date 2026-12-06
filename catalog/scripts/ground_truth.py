@@ -31,9 +31,12 @@ MECHANISMS = ["kfunc_set", "verifier", "kf_mask", "lock", "lockdep", "scx_error"
 # catalog/README.md, "Enforcement semantics". lockdep and warn count as nothing.
 STATIC = {"kfunc_set", "verifier"}
 RUNTIME = {"kf_mask", "lock", "scx_error", "guard", "atomic"}
-# Obligation evidence kind -> mechanism (kernel_comment gives none).
+# Obligation evidence kind -> mechanism (kernel_comment gives none). A warn_only span that
+# contains a listed scx_error line is a report, not a WARN: see obligation_view().
 EVIDENCE_MECHANISM = {"acquired_on_path": "lock", "lockdep_assert": "lockdep",
                       "runtime_check": "guard", "warn_only": "warn"}
+# Note on rule rows whose scx_error label only reports (no return before the access).
+REPORT_NOTE = "scx_error only reports, the access still happens; not counted as enforcement"
 MANUAL_KINDS = {"gap", "deferred", "note", "unfold", "call", "defer", "evidence", "scx_error"}
 
 
@@ -93,8 +96,9 @@ def span(text):
     return (path, int(lo), int(hi or lo))
 
 
-def overlaps(a, b):
-    return a[0] == b[0] and a[1] <= b[2] and b[1] <= a[2]
+def within(a, b):
+    """Span a lies inside span b."""
+    return a[0] == b[0] and b[1] <= a[1] and a[2] <= b[2]
 
 
 def rule_sets(rule):
@@ -197,24 +201,37 @@ def obligation_view(rule, obl, kfunc, reach, scx_error_refs):
     if not own and not on_path:
         return None
     deferred = not own and all(reach[f] for f in on_path)
-    mechs, evidence = set(), []
+    sites = [s for s in obl.get("sites", []) if s.get("function") in reach]
+    # mechs: every mechanism label; prevent: the ones that may count for expected.
+    mechs, prevent, evidence, reports = set(), set(), [], []
     if obl["access"].get("op") == "atomic" and "atomic" in rule["enforcement"]["mechanisms"]:
         mechs.add("atomic")
-        evidence += [ref(s) for s in obl.get("sites", []) if s.get("function") in reach]
+        prevent.add("atomic")
+        evidence += [ref(s) for s in sites]
     for ev in obl.get("evidence", []):
         sym = ev.get("symbol")
         if sym and sym not in reach:
+            continue
+        lo, hi = ev["line"], ev.get("end_line", ev["line"])
+        raises = any((ev["file"], n) in scx_error_refs for n in range(lo, hi + 1))
+        if ev["kind"] == "warn_only" and raises:
+            # scx_error without a return: it reports and the access goes on. Not a WARN,
+            # and not a guard either.
+            mechs.add("scx_error")
+            evidence.append(ref(ev))
+            reports.append(ref(ev))
             continue
         mech = EVIDENCE_MECHANISM.get(ev["kind"])
         if mech is None:
             continue
         mechs.add(mech)
+        prevent.add(mech)
         evidence.append(ref(ev))
-        lo, hi = ev["line"], ev.get("end_line", ev["line"])
-        if ev["kind"] == "runtime_check" and any(
-                (ev["file"], n) in scx_error_refs for n in range(lo, hi + 1)):
+        if ev["kind"] == "runtime_check" and raises:
             mechs.add("scx_error")
-    return dict(mechs=mechs, evidence=evidence, deferred=deferred)
+            prevent.add("scx_error")
+    return dict(mechs=mechs, prevent=prevent, evidence=evidence, reports=reports,
+                deferred=deferred, sites=[site_span(s) for s in sites])
 
 
 def generate(kfuncs, rules, manual):
@@ -266,24 +283,33 @@ def generate(kfuncs, rules, manual):
                  for o in obligations}
         hit = {oid: v for oid, v in views.items() if v}
         if r["status"] == "source_verified":
+            # only the sites this kfunc reaches, not every site of a reached obligation
             covered.setdefault((k, r["id"][:2]), []).extend(
-                site_span(s) for o in obligations if o["id"] in hit for s in o.get("sites", []))
+                s for v in hit.values() for s in v["sites"])
         if not hit:
             notes.append("no obligation site or path of this rule reaches the kfunc")
             return "unknown", {"unknown"}, [], notes, False
-        mechs, evidence = set(), []
+        mechs, prevent, evidence, reports = set(), set(), [], []
         for v in hit.values():
             mechs |= v["mechs"]
+            prevent |= v["prevent"]
             evidence += v["evidence"]
+            reports += v["reports"]
         for m in extra.get((r["id"], k), []):
-            mechs |= set(filter(None, m["mechanisms"].split("|")))
+            listed = set(filter(None, m["mechanisms"].split("|")))
+            mechs |= listed
+            prevent |= listed
             evidence += m["evidence"].split(";")
             notes.append(m["notes"])
-        mechs |= set(e["mechanisms"]) & STATIC
-        expected = expected_of(mechs)
+        static = set(e["mechanisms"]) & STATIC
+        mechs |= static
+        prevent |= static
+        expected = expected_of(prevent)
         if expected == "none":
             mechs.add("none")
         notes.insert(0, "obligations " + ", ".join(sorted(hit)))
+        if reports and "scx_error" not in prevent:
+            notes.append(f"{REPORT_NOTE} ({', '.join(dict.fromkeys(reports))})")
         later = sorted(oid for oid, v in hit.items() if v["deferred"])
         if later:
             notes.append("reached only after the kfunc returns, when the core completes "
@@ -338,9 +364,12 @@ def generate(kfuncs, rules, manual):
                                    evidence=";".join(dict.fromkeys(evidence)),
                                    notes=join(notes)))
             gap = gaps.get((k, f))
-            if gap and any(overlaps(span(ev), c) for ev in gap["evidence"].split(";")
-                           for c in covered.get((k, f), [])):
-                gap = None  # a catalog rule now covers the write the gap row recorded
+            cov = covered.get((k, f), [])
+            if gap and all(any(within(span(ev), c) for c in cov)
+                           for ev in gap["evidence"].split(";")):
+                # every line the gap row cites is inside a site this kfunc reaches in a
+                # source_verified rule; a partial or neighbouring overlap keeps the gap
+                gap = None
             if gap:
                 detail.append(dict(level="gap", kfunc=k, invariant=f, rule_id="", rule_status="",
                                    verdict="unknown", expected="unknown", mechanisms="unknown",
@@ -348,7 +377,15 @@ def generate(kfuncs, rules, manual):
 
             others = [r["id"] for r in applicable if r["id"] not in {c[0]["id"] for c in counted}]
             gap_note = "uncatalogued path, see gap row" if gap else ""
-            if counted:
+            if gap:
+                # known rule facts stay on the rule rows; the pair as a whole is not known
+                notes = ["known from " + ", ".join(r["id"] for r, _, _ in counted)
+                         + " (rule rows), but not complete" if counted else "",
+                         "not counted (draft or unreached): " + ", ".join(others) if others else "",
+                         gap_note]
+                family = dict(verdict="unknown", expected="unknown", mechanisms="unknown",
+                              notes=join(notes))
+            elif counted:
                 mechs = set()
                 for _, _, m in counted:
                     mechs |= m
@@ -364,9 +401,9 @@ def generate(kfuncs, rules, manual):
                          gap_note]
                 family = dict(verdict="holds", expected=expected, mechanisms=mech_str(mechs),
                               notes=join(notes))
-            elif applicable or gap:
+            elif applicable:
                 notes = ["no source_verified rule reaches the kfunc: " + ", ".join(others)
-                         if others else "", gap_note]
+                         if others else ""]
                 family = dict(verdict="unknown", expected="unknown", mechanisms="unknown",
                               notes=join(notes))
             else:
