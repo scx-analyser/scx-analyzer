@@ -301,8 +301,23 @@ _GEP = re.compile(r"getelementptr (?:inbounds |nuw |nusw |inrange\(\S+\) )*(.+?)
 _LOAD = re.compile(r"load (?:atomic )?(?:volatile )?(.+?), ptr (%[\w.$]+)")
 _STORE = re.compile(r"store (?:atomic )?(volatile )?(.+?) (\S+), ptr (%[\w.$]+)")
 _ASM_RMW = re.compile(r'asm (?:sideeffect )?"[^"]*\b(?:lock|bts[bwlq]?|btr[bwlq]?|btc[bwlq]?|xchg[bwlq]?|cmpxchg\w*|xadd[bwlq]?|inc[bwlq]|dec[bwlq]|or[bwlq]|and[bwlq])\b')
-# The prefix often follows an escaped tab (`\09lock`), so no word boundary before it.
-_ASM_LOCKED = re.compile(r'asm (?:sideeffect )?"[^"]*(?<![A-Za-z_])(?:lock|xchg[bwlq]?)\b')
+# A lock prefix (or xchg, implicitly locked) as an instruction of the asm template: at its
+# start, or after whitespace, `;` or an IR escape (`\0A`, `\09`, e.g. LOCK_PREFIX's
+# `\0A\09lock`). Not `.smp_locks`, not `cmpxchg`.
+_INSN_START = r'(?:^|[\s;]|\\[0-9A-Fa-f]{2})'
+_ASM_LOCKED = re.compile(r'asm (?:sideeffect )?(?:inteldialect )?"(?:[^"]*?' + _INSN_START + r')?(?:lock|xchg[bwlq]?)\b')
+# mnemonic of a plain (non-locked) RMW -> write op
+_ASM_PLAIN_OP = re.compile(r'(?:^|(?<=[\s;])|(?<=\\[0-9A-Fa-f]{2}))(bts|btr|btc|xadd|inc|dec|or|and)[bwlq]?\b')
+_PLAIN_OPS = {"bts": "set_bit", "btr": "clear_bit", "btc": "change_bit", "xadd": "add",
+              "inc": "inc", "dec": "dec", "or": "or", "and": "and"}
+
+
+def asm_rmw_op(text: str) -> str:
+    """Write op of a plain asm RMW, from its mnemonic: btr -> clear_bit, incl -> inc, ...;
+    `rmw` when the template has no recognized mnemonic."""
+    template = re.search(r'asm (?:sideeffect )?(?:inteldialect )?"([^"]*)"', text)
+    m = _ASM_PLAIN_OP.search(template.group(1)) if template else None
+    return _PLAIN_OPS[m.group(1)] if m else "rmw"
 _ASM_MEM = re.compile(r"ptr (?:[a-z]\w*(?:\([^)]*\))? )*?elementtype\(([^)]*)\) (%[\w.$]+)")
 # llvm.dbg.value/declare intrinsic calls (LLVM <= 18) and #dbg_value/#dbg_declare records (LLVM 19+)
 _DBG_VALUE = re.compile(r"(?:llvm\.dbg\.(?:value|declare)\(metadata ptr (%[\w.$]+), metadata !(\d+)"
