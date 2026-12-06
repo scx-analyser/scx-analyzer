@@ -107,7 +107,7 @@ All runs read the same IR (157k + 88k lines of `.ll`) and use about 160 MB of me
 
 Most of the time is parsing; graph construction is linear in the IR size, so analysing more of the kernel
 mainly costs building more `.ll` files. With the default scope the graph contains 187 guards, 22 lock and
-30 unlock events, 24 lockdep assertions, 44 `scx_error` and 36 WARN sites, 97 writes and 18 atomic operations
+30 unlock events, 24 lockdep assertions, 44 `scx_error` and 36 WARN sites, 98 writes and 17 atomic operations
 on 45 distinct scheduler-state fields, and 5 indirect calls (all `SCX_CALL_OP` into BPF or `cpufreq` hooks).
 
 **Validation.** The hand-written fixture (`contracts/fixtures/callgraph.example.json`) was written from the v7.1
