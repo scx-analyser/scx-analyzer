@@ -352,8 +352,9 @@ entry:
             with self.assertRaisesRegex(ValueError, "KERNEL_COMMIT pins"):
                 extract.graph_version({"kernel_tag": "v7.1", "kernel_commit": "0" * 40})
         self.assertEqual(("unpinned", None), extract.graph_version({}))     # --ir without a manifest
-        self.assertEqual(Path("/b"), extract._ir_build_dir(Path("/b/kernel/sched/x.ll")))
-        self.assertEqual(Path("/dev"), extract._ir_build_dir(Path("/dev/null")))
+        # resolved paths: on Windows "/b" becomes "C:/b"
+        self.assertEqual(Path("/b").resolve(), extract._ir_build_dir(Path("/b/kernel/sched/x.ll")))
+        self.assertEqual(Path("/dev").resolve(), extract._ir_build_dir(Path("/dev/null")))
 
 
 @unittest.skipUnless((BUILD / "kernel/sched/build_policy.ll").exists(),

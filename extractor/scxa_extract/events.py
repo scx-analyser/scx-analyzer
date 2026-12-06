@@ -453,19 +453,20 @@ class EventExtractor:
         return []
 
     def access_event(self, kind: str, field: str, volatile: bool, frames: tuple[Frame, ...], k: int,
-                     pointer_expr: str | None = None) -> dict | None:
+                     pointer_expr: str | None = None, asm_op: str | None = None) -> dict | None:
         """write / atomic event for a store or RMW on a tracked field (reads are not events,
-        except atomic reads)."""
+        except atomic reads). A plain (non-locked) asm RMW is a write whose op comes from its
+        mnemonic (asm_op), not from the helpers around it."""
+        if kind == "plain_rmw":
+            return {"kind": "write", "field": field, "op": asm_op or "rmw"}
         collapsed = [f.sub.name for f in frames[:k]]
         atomic = next((n for n in reversed(collapsed) if ATOMIC_FRAME.fullmatch(n) and not n.startswith("__")), None)
         if atomic is not None or kind == "rmw":
             return {"kind": "atomic", "field": field, "op": atomic_op(atomic or "rmw")}
-        if kind not in ("write", "plain_rmw"):
+        if kind != "write":
             return None
         lst = next((n for n in reversed(collapsed) if LIST_FRAME.fullmatch(n)), None)
         bitop = next((n for n in reversed(collapsed) if n.startswith("__") and "_bit" in n), None)
-        if kind == "plain_rmw" and bitop is None:
-            bitop = next((n for n in reversed(collapsed) if "_bit" in n or "_cpu" in n), "set_bit")
         if lst:
             op = list_op(lst)
         elif bitop:     # non-atomic bit op (__set_bit, __clear_bit, __cpumask_clear_cpu, ...)
@@ -544,6 +545,9 @@ def _base_before(text: str, end: int) -> str | None:
 
 _HELPER_CALL = re.compile(r"\b(?:list_\w+|hlist_\w+|rb_\w+|\w*atomic\w*|WRITE_ONCE|rcu_assign_pointer|"
                           r"(?:__)?(?:test_and_)?(?:set|clear)_bit|(?:__)?cpumask_\w+)\s*\(")
+# cpumask helpers that only read their masks: never the object a write targets
+_READ_ONLY_HELPER = re.compile(r"cpumask_(?:test_cpu|intersects|empty|full|weight\w*|equal|subset|first\w*|next\w*"
+                               r"|any\w*|nth\w*|last|check)$|list_(?:empty\w*|is_\w+|first_entry\w*|next_entry)$")
 
 
 def access_expr(source: Source, file: str, line: int, field: str) -> str | None:
@@ -556,16 +560,23 @@ def access_expr(source: Source, file: str, line: int, field: str) -> str | None:
             base = _base_before(text, m.start())
             if base:
                 return base.lstrip("&*( ").strip() or None
-    m = _HELPER_CALL.search(text)
-    if m:
+    # The modifying helper on the line names the object; read-only helpers (the test in
+    # `if (cpumask_test_cpu(c, a)) __cpumask_clear_cpu(c, b);`) do not. Two different
+    # candidates leave expr unknown.
+    candidates = []
+    for m in _HELPER_CALL.finditer(text):
+        name = m.group(0).rstrip("( \t").lstrip("_")
+        if _READ_ONLY_HELPER.match(name):
+            continue
         end = _balanced(text, m.end() - 1)
         args = _top_level_args(text[m.end():end - 1]) if end > 0 else []
         if args:
-            name = m.group(0).rstrip("( \t").lstrip("_")
             # cpumask_set_cpu(cpu, mask): the mask is last; cpumask_andnot(dst, a, b): dst is first
             arg = args[-1] if name.startswith("cpumask_") and name.endswith("_cpu") else args[0]
-            return arg.lstrip("&").strip() or None
-    return None
+            arg = arg.lstrip("&").strip()
+            if arg:
+                candidates.append(arg)
+    return candidates[0] if len(set(candidates)) == 1 else None
 
 
 def _top_level_args(text: str) -> list[str]:

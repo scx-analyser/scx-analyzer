@@ -17,7 +17,7 @@ from pathlib import Path
 
 from .debuginfo import DebugInfo, Frame, Source, Subprogram
 from .events import PRIMITIVE_FRAME, Event, EventExtractor, access_expr, guard_info, write_lines, write_op
-from .fields import FieldResolver
+from .fields import FieldResolver, asm_rmw_op
 from .ir import Function, Instruction, Module, call_target
 
 GENERATOR = "scxa-extract 0.1"
@@ -282,7 +282,8 @@ class Program:
                 facts.reads.add(ref)
             if kind in ("write", "rmw", "plain_rmw"):
                 facts.writes.add(ref)
-            event = extractor.access_event(kind, ref, volatile, ctx.frames, k)
+            event = extractor.access_event(kind, ref, volatile, ctx.frames, k,
+                                           asm_op=asm_rmw_op(inst.text) if kind == "plain_rmw" else None)
             if event is not None:
                 if ctx.line > 0:
                     facts.add_event(*at, event)

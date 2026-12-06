@@ -144,7 +144,9 @@ the plain name and the others are keyed `name@file:line`.
   (`scx_dsp_ctx.buf[]`). Bitfield storage and accesses spanning several members name no field.
 - Loads are reads, stores (incl. `WRITE_ONCE`) are writes, and x86 memory-operand inline asm (`set_bit`,
   lock-prefixed RMW) is both. Only a `lock` prefix (or `xchg`) makes such an RMW atomic: `__set_bit()`,
-  `__clear_bit()` and `__cpumask_clear_cpu()` are a plain `bts`/`btr` and give `write` events.
+  `__clear_bit()` and `__cpumask_clear_cpu()` are a plain `bts`/`btr` and give `write` events, whose op is taken
+  from the instruction (`btr` -> `clear_bit`, `bts` -> `set_bit`, `btc` -> `change_bit`, `inc`, `dec`, `or`, `and`,
+  `xadd` -> `add`, else `rmw`).
 - Inlined generic library code (`include/`, `arch/`: `list_add`, `atomic_long_set`, `cpumask_set_cpu`, ...) is
   attributed to the calling function at the call-site line, so its stores are the caller's writes. This also
   removes those helpers as separate nodes (on v7.1: 199 nodes once the lock wrappers below are
@@ -165,7 +167,7 @@ code, not a control-flow graph. Encoding (see the descriptions in `contracts/cal
 | `error` | `scx_exit()`/`scx_vexit()` with an `SCX_EXIT_ERROR*` kind, i.e. `scx_error()` | `msg` = the format string |
 | `warn` | x86 `ud2` + `__bug_table` asm (`WARN_ON*`, `BUG*`), and calls to `__SCT__WARN_trap` (`WARN()`/`WARN_ONCE()` with a format, which have no `ud2` on x86-64); a tracepoint's own WARN is left out | `msg` = the WARN condition |
 | `guard` | a conditional branch on a source line `if (cond)` whose branch ends in `return` (`action: return`, or `error` if it also calls `scx_error()`/`scx_exit()`/`BUG()` or an unconditional `WARN(1, ...)`; a `WARN_ON_ONCE(cond)` sanity check does not make it an error path), a `goto` to a later label followed only by straight-line cleanup up to the end of the function (`return`, or `error` if that code calls `scx_error`, e.g. `goto out;` before `out: local_irq_restore(flags); }`), any other `goto`/`break`/`continue` (`continue`, e.g. `goto retry;`), or a single assignment without `else` (`fallback`) | `cond` = the condition of this `if` alone (enclosing conditions are not repeated); `msg` = the `scx_error()` message on an `error` guard; also found on the caller line when the branch is in inlined callee code (`if (!ops_cpu_valid(...)) return;`) |
-| `write` | stores to tracked fields; calls to the out-of-line `rb_erase()`/`rb_insert_color()` write the node and root they are given | `field`, `op` (`set`, `or` for `\|=`, `andnot` for `&= ~`, `inc`, `dec`, `rcu_assign`, `write_once`, `list_add`, `list_del`, `rb_insert`, `rb_erase`, `set_bit`/`clear_bit`/`change_bit` for non-atomic bit ops such as `__cpumask_clear_cpu()`), `expr` |
+| `write` | stores to tracked fields; calls to the out-of-line `rb_erase()`/`rb_insert_color()` write the node and root they are given | `field`, `op` (`set`, `or` for `\|=`, `andnot` for `&= ~`, `inc`, `dec`, `rcu_assign`, `write_once`, `list_add`, `list_del`, `rb_insert`, `rb_erase`, `set_bit`/`clear_bit`/`change_bit`/`inc`/`dec`/`and`/`add`/`rmw` for a non-atomic asm RMW such as `__cpumask_clear_cpu()`, from its instruction), `expr` |
 | `atomic` | accesses inside inlined `atomic*_*`, `*_bit`, `cpumask_*_cpu`, `*cmpxchg*`, `*xchg*`, `lock`-prefixed asm (an asm RMW without `lock` is a `write`) | `field`, `op` (`read`, `read_acquire`, `set`, `set_release`, `cmpxchg`, `set_bit`, ...), `expr` |
 | `call` | one per callee (direct, inline expansion, indirect) | `target` |
 
