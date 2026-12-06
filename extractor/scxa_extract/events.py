@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 
 from .debuginfo import Frame, Source
 from .fields import FieldResolver
-from .ir import Function, Instruction, call_args
+from .ir import Function, Instruction, call_args, call_target
 
 # -- calls that are events, not call edges ------------------------------------------
 # name -> (kind, fixed lock tokens or None to resolve from the first pointer argument, op)
@@ -490,6 +490,19 @@ class EventExtractor:
 
     @staticmethod
     def conditional_branch(inst: Instruction) -> bool:
+        """Eligible source-guard anchor, not a Boolean value or CFG proof."""
+        if inst.opcode == "callbr":
+            target = call_target(inst)
+            if target is None or target[0] != "asm":
+                return False
+            # Bound this recovery to two distinct unquoted successors. Ignore
+            # strings so an asm template cannot impersonate a successor list.
+            # Multiway/unsupported shapes stay unclassified. The source parser
+            # still supplies the condition/action; no call result is inferred.
+            code = re.sub(r'"(?:[^"\\]|\\.)*"', '""', inst.text)
+            branch = re.search(r"\bto label\s+(%[\w.$-]+)\s+\[\s*label\s+(%[\w.$-]+)\s*\]",
+                               code)
+            return branch is not None and branch.group(1) != branch.group(2)
         return inst.opcode in ("br", "switch") and (inst.opcode == "switch" or inst.text.startswith("br i1"))
 
 
