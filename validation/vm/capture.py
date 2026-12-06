@@ -9,7 +9,8 @@ them on the same kernel image without recompiling. Run after run-selftests.sh an
   Env: KERNEL_SRC (default ~/linux), OBJCOPY (default objcopy)
 
 OUT gets the kernel image, its raw BTF and .notes (build id) sections, .config, System.map, the
-harness's compiled test objects and loader, the libbpf.a the loader links, and manifest.json with
+harness's compiled test objects with their test sources, the loader, the libbpf.a the loader links,
+and manifest.json with
 the kernel and repository commits, toolchain versions and a sha256 per file.
 """
 import hashlib
@@ -65,10 +66,14 @@ def main() -> int:
     copies = {image.name: image, "config": ksrc / ".config", "System.map": ksrc / "System.map",
               "libbpf.a": sel / "build/obj/libbpf/libbpf.a", "loader": build / "loader"}
     copies |= {f"objects/{o.name}": o for o in sorted(build.glob("*.bpf.o"))}
+    # each object's source, so a replay takes its expectations from the test that was built, not the checkout
+    copies |= {f"tests/{t.parent.name}/{t.name}": t for o in build.glob("*.bpf.o")
+               for t in (REPO / "validation/tests").glob(f"*/{o.name.removesuffix('.bpf.o')}.bpf.c")}
     missing = [str(p) for p in copies.values() if not p.is_file()]
     if missing or not any(build.glob("*.bpf.o")):
         sys.exit(f"capture: missing build outputs (run run-selftests.sh and harness.py first): {missing or build}")
     for name, src in copies.items():
+        (out / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, out / name)
     # raw sections of vmlinux: .BTF is what /sys/kernel/btf/vmlinux serves, .notes carries the build id
     objcopy = os.environ.get("OBJCOPY", "objcopy")
@@ -89,7 +94,7 @@ def main() -> int:
                       "pahole": out_of("pahole", "--version"), "objcopy": out_of(objcopy, "--version"),
                       "libbpf": libbpf_version(sel / "build/include/bpf/libbpf_version.h"),
                       "virtme-ng": out_of("vng", "--version")},
-        "files": {str(p.relative_to(out)): {"sha256": sha256(p), "size": p.stat().st_size}
+        "files": {p.relative_to(out).as_posix(): {"sha256": sha256(p), "size": p.stat().st_size}
                   for p in sorted(out.rglob("*")) if p.is_file()},
     }
     (out / "manifest.json").write_text(json.dumps(manifest, indent=1) + "\n")

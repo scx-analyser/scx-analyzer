@@ -1,10 +1,14 @@
 import hashlib
+import io
 import json
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
+from unittest import mock
 
-from harness import REPO, TESTS, classify, kfuncs_called, parse_header, verify_capture
+import harness
+from harness import REPO, TESTS, classify, dump_evidence, parse_header, verify_capture
 
 VERIFIER_OUT = """libbpf: prog 't_enqueue': BPF program load failed: Permission denied
 libbpf: prog 't_enqueue': -- BEGIN PROG LOAD LOG --
@@ -90,43 +94,137 @@ class Headers(unittest.TestCase):
             self.assertRaises(ValueError, self.header, text)
 
 
-class Capture(unittest.TestCase):
-    def capture(self, d, commit=None):
-        files = {"bzImage": b"img", "loader": b"ld", "objects/t.bpf.o": b"obj"}
-        for n, b in files.items():
-            (d / n).parent.mkdir(parents=True, exist_ok=True)
-            (d / n).write_bytes(b)
-        (d / "manifest.json").write_text(json.dumps({
-            "format": "scxa-kernel-build-v1", "run_id": "1", "image": "bzImage",
-            "kernel_commit": commit or (REPO / "KERNEL_COMMIT").read_text().strip(),
-            "files": {n: {"sha256": hashlib.sha256(b).hexdigest(), "size": len(b)} for n, b in files.items()}}))
+PIN = (REPO / "KERNEL_COMMIT").read_text().strip()
+HEADER_SRC = '/* scxa: invariant=I1 expect=ok kfunc=k rule=I1.original */\n'
 
+
+def make_capture(d, **meta):
+    files = {"bzImage": b"img", "kernel.btf": b"btf", "notes": b"notes", "System.map": b"map",
+             "config": b"CONFIG_SCHED_CLASS_EXT=y\nCONFIG_DEBUG_INFO_BTF=y\n", "loader": b"ld",
+             "libbpf.a": b"lib", "objects/t.bpf.o": b"obj", "tests/pass/t.bpf.c": HEADER_SRC.encode()}
+    for n, b in files.items():
+        (d / n).parent.mkdir(parents=True, exist_ok=True)
+        (d / n).write_bytes(b)
+    m = {"format": "scxa-kernel-build-v1", "kernel_version": (REPO / "KERNEL_VERSION").read_text().strip(),
+         "kernel_commit": PIN, "kernel_release": "7.1.0", "repository_commit": "a" * 40, "run_id": "1",
+         "image": "bzImage", "toolchain": {},
+         "files": {n: {"sha256": hashlib.sha256(b).hexdigest(), "size": len(b)} for n, b in files.items()}}
+    m |= meta
+    (d / "manifest.json").write_text(json.dumps(m))
+    return m
+
+
+class Capture(unittest.TestCase):
     def test_intact_capture(self):
         with tempfile.TemporaryDirectory() as t:
-            self.capture(Path(t))
+            make_capture(Path(t))
             self.assertEqual(verify_capture(Path(t))["run_id"], "1")
 
-    def test_changed_extra_or_other_kernel_rejected(self):
-        for change in ("edit", "extra", "commit"):
-            with self.subTest(change=change), tempfile.TemporaryDirectory() as t:
+    def test_rejected(self):
+        def drop(d, name):
+            m = json.loads((d / "manifest.json").read_text())
+            del m["files"][name]
+            (d / name).unlink()
+            (d / "manifest.json").write_text(json.dumps(m))
+
+        cases = {
+            "edited object": lambda d: (d / "objects/t.bpf.o").write_bytes(b"objX"),
+            "unlisted file": lambda d: (d / "objects/u.bpf.o").write_bytes(b"other"),
+            "other kernel": lambda d: make_capture(d, kernel_commit="0" * 40),
+            "bad run id": lambda d: make_capture(d, run_id="0"),
+            "no image": lambda d: drop(d, "bzImage"),
+            "no btf": lambda d: drop(d, "kernel.btf"),
+            "no source": lambda d: drop(d, "tests/pass/t.bpf.c"),
+            "no objects": lambda d: drop(d, "objects/t.bpf.o"),
+            "unsafe path": lambda d: make_capture(d, files={"../x": {"sha256": "0", "size": 1}}),
+        }
+        for case, change in cases.items():
+            with self.subTest(case), tempfile.TemporaryDirectory() as t:
                 d = Path(t)
-                self.capture(d, "0" * 40 if change == "commit" else None)
-                if change == "edit":
-                    (d / "objects/t.bpf.o").write_bytes(b"objX")
-                if change == "extra":
-                    (d / "objects/u.bpf.o").write_bytes(b"other")
+                make_capture(d)
+                change(d)
                 self.assertRaises(ValueError, verify_capture, d)
 
 
-class Kfuncs(unittest.TestCase):
-    def test_resolved_calls(self):
-        log = ("SCXA_XLATED t_dispatch 9 b7...\n"
-               "SCXA_KFUNC t_dispatch 4 scx_bpf_dsq_move_to_local btf_id=109858\n"
-               "SCXA_KFUNC t_dispatch 7 unresolved btf_id=-1\n"
-               "SCXA_KFUNC t_dispatch 4 scx_bpf_dsq_move_to_local btf_id=109858\n")
-        self.assertEqual(kfuncs_called(log), ["t_dispatch:scx_bpf_dsq_move_to_local#109858",
-                                              "t_dispatch:unresolved#-1"])
+class Replay(unittest.TestCase):
+    def replay(self, cap, results):
+        log = harness.MARK + json.dumps({"outcome": "ok", "reason": "", "loader_rc": 0, "scx_state": "enabled",
+                                         "booted": {}})
+        with mock.patch.object(harness, "RESULTS", results), \
+                mock.patch.object(harness, "run_vm", return_value=(log, False)) as vm, \
+                mock.patch("os.chmod"), redirect_stdout(io.StringIO()):
+            harness.host([], str(cap))
+        return [json.loads(l) for l in (results / "outcomes.jsonl").read_text().splitlines()], vm
 
+    def test_expectations_come_from_the_capture(self):
+        with tempfile.TemporaryDirectory() as t:
+            cap, results = Path(t) / "cap", Path(t) / "results"
+            cap.mkdir()
+            make_capture(cap)
+            (records,), vm = self.replay(cap, results)
+            self.assertEqual(records["rule"], "I1.original")
+            self.assertEqual(records["test"], "validation/tests/pass/t.bpf.c")
+            self.assertEqual(records["replay"]["capture_run"], "1")
+            self.assertEqual(records["replay"]["object_sha256"], hashlib.sha256(b"obj").hexdigest())
+            # the guest is told which build it must have booted
+            self.assertEqual(vm.call_args[0][0][-2:], [hashlib.sha256(b"btf").hexdigest(),
+                                                       hashlib.sha256(b"notes").hexdigest()])
+
+
+class Guest(unittest.TestCase):
+    def run_guest(self, booted, want):
+        out = io.StringIO()
+        with mock.patch.object(harness, "booted_identity", return_value=booted), \
+                mock.patch("subprocess.Popen", side_effect=AssertionError("loader started")), \
+                mock.patch("subprocess.run", side_effect=AssertionError("dmesg touched")), redirect_stdout(out):
+            harness.guest("o", "l", 0, *want)
+        return json.loads(out.getvalue().split(harness.MARK)[1])
+
+    def test_wrong_or_unreadable_boot_stops_before_the_loader(self):
+        want = ("b" * 64, "n" * 64)
+        for booted in ({"btf_sha256": "x" * 64, "notes_sha256": "n" * 64},
+                       {"btf_sha256": "b" * 64, "notes_sha256": ""},
+                       {"btf_sha256": "", "notes_sha256": ""}):
+            with self.subTest(booted=booted):
+                r = self.run_guest(booted, want)
+                self.assertEqual(r["outcome"], "harness_error")
+                self.assertIn("not the captured build", r["reason"])
+                self.assertEqual(r["booted"], booted)
+
+
+def insn(code, src=0):
+    return bytes([code, src << 4]) + bytes(6)
+
+
+def xlated(prog, *insns):
+    return f"SCXA_XLATED {prog} {len(insns)} {b''.join(insns).hex()}\n"
+
+
+class Dump(unittest.TestCase):
+    CALL = insn(0x85, 2)  # BPF_JMP | BPF_CALL, src_reg BPF_PSEUDO_KFUNC_CALL
+
+    def test_complete(self):
+        log = (xlated("t_dispatch", insn(0xb7), self.CALL, insn(0x95))
+               + "SCXA_KFUNC t_dispatch 1 scx_bpf_dsq_move_to_local btf_id=109858\n")
+        self.assertEqual(dump_evidence(log), ("complete", ["t_dispatch:scx_bpf_dsq_move_to_local#109858"]))
+
+    def test_no_dump_is_not_an_empty_call_set(self):
+        self.assertEqual(dump_evidence("loader: load failed\n"), ("none", []))
+
+    def test_invalid_or_incomplete(self):
+        good = xlated("p", insn(0xb7), self.CALL)
+        for case, log in {
+            "kfunc without dump": "SCXA_KFUNC p 999 f btf_id=1\n",
+            "truncated hex": "SCXA_XLATED p 9 b7\nSCXA_KFUNC p 1 f btf_id=1\n",
+            "index out of range": good + "SCXA_KFUNC p 999 f btf_id=1\n",
+            "index not a kfunc call": good + "SCXA_KFUNC p 0 f btf_id=1\n",
+            "call left unresolved": good,
+            "dump failed": good + "SCXA_KFUNC p 1 f btf_id=1\nSCXA_XLATED_ERR q no translated instructions\n",
+        }.items():
+            with self.subTest(case):
+                status, kfuncs = dump_evidence(log)
+                self.assertNotEqual(status, "complete")
+                self.assertEqual(kfuncs, [])
 
 if __name__ == "__main__":
     unittest.main()

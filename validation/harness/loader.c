@@ -10,6 +10,9 @@
  * Dump, per loaded program, while attached (needs root for raw call targets):
  *   SCXA_XLATED <prog> <n_insns> <hex of the kernel's translated instructions>
  *   SCXA_KFUNC <prog> <insn index> <resolved function> btf_id=<vmlinux BTF FUNC id or -1>
+ *   SCXA_XLATED_ERR <prog> <why>   when a loaded program's instructions cannot be read
+ * The function is "unresolved" when the kernel hides the target and "ambiguous" when
+ * kallsyms has several aliases at it and not exactly one is a BTF FUNC.
  * On x86 the verifier rewrites a kfunc call's imm to the target's offset from
  * __bpf_call_base (fixup_kfunc_call()), so the function the kernel actually calls is
  * named through /proc/kallsyms.
@@ -91,24 +94,49 @@ static int fill_scx_enums(struct bpf_object *obj)
 	return 0;
 }
 
-/* Name of the kernel text symbol at addr, from /proc/kallsyms; 0 on success. */
-static int ksym_at(unsigned long long addr, char *name, size_t len)
+#define MAX_ALIASES 8
+
+/* Kernel text symbols at addr, from /proc/kallsyms (aliases share an address); returns the count. */
+static int ksyms_at(unsigned long long addr, char names[MAX_ALIASES][256])
 {
 	FILE *f = fopen("/proc/kallsyms", "r");
 	unsigned long long a;
 	char type, sym[256];
-	int ret = -ENOENT;
+	int n = 0;
 
 	if (!f)
-		return -errno;
-	while (fscanf(f, "%llx %c %255s%*[^\n]", &a, &type, sym) == 3)
-		if (a == addr && (type == 't' || type == 'T')) {
-			snprintf(name, len, "%s", sym);
-			ret = 0;
-			break;
-		}
+		return 0;
+	while (n < MAX_ALIASES && fscanf(f, "%llx %c %255s%*[^\n]", &a, &type, sym) == 3)
+		if (a == addr && (type == 't' || type == 'T'))
+			snprintf(names[n++], sizeof(names[0]), "%s", sym);
 	fclose(f);
-	return ret;
+	return n;
+}
+
+/*
+ * The function a call target names: the one alias that is a FUNC in vmlinux BTF (a kfunc
+ * always is), or the only alias. Anything else stays "ambiguous", never a guess.
+ */
+static void resolve(unsigned long long addr, const struct btf *vmlinux, char *name, size_t len, int *id)
+{
+	char names[MAX_ALIASES][256];
+	int n = ksyms_at(addr, names), i, hits = 0, hit_id = -1;
+
+	*id = -1;
+	for (i = 0; vmlinux && i < n; i++) {
+		int fid = btf__find_by_name_kind(vmlinux, names[i], BTF_KIND_FUNC);
+
+		if (fid > 0 && hits++ == 0) {
+			hit_id = fid;
+			snprintf(name, len, "%s", names[i]);
+		}
+	}
+	if (hits == 1)
+		*id = hit_id;
+	else if (hits == 0 && n == 1)
+		snprintf(name, len, "%s", names[0]);
+	else
+		snprintf(name, len, n ? "ambiguous" : "unresolved");
 }
 
 static unsigned long long ksym_addr(const char *name)
@@ -141,17 +169,26 @@ static void dump_xlated(struct bpf_object *obj)
 		struct bpf_insn *insns;
 		int fd = bpf_program__fd(prog);
 
-		if (fd < 0 || bpf_prog_get_info_by_fd(fd, &info, &len) || !info.xlated_prog_len)
+		if (fd < 0)
+			continue; /* not loaded (autoload off) */
+		if (bpf_prog_get_info_by_fd(fd, &info, &len) || !info.xlated_prog_len ||
+		    info.xlated_prog_len % sizeof(*insns)) {
+			printf("SCXA_XLATED_ERR %s no translated instructions (len %u)\n",
+			       bpf_program__name(prog), info.xlated_prog_len);
 			continue;
+		}
 		n = info.xlated_prog_len / sizeof(*insns);
 		insns = calloc(n, sizeof(*insns));
-		if (!insns)
+		if (!insns) {
+			printf("SCXA_XLATED_ERR %s out of memory\n", bpf_program__name(prog));
 			continue;
+		}
 		memset(&info, 0, sizeof(info));
 		info.xlated_prog_len = n * sizeof(*insns);
 		info.xlated_prog_insns = (__u64)(unsigned long)insns;
 		len = sizeof(info);
-		if (bpf_prog_get_info_by_fd(fd, &info, &len)) {
+		if (bpf_prog_get_info_by_fd(fd, &info, &len) || info.xlated_prog_len != n * sizeof(*insns)) {
+			printf("SCXA_XLATED_ERR %s second info call failed or changed size\n", bpf_program__name(prog));
 			free(insns);
 			continue;
 		}
@@ -166,9 +203,9 @@ static void dump_xlated(struct bpf_object *obj)
 			if (insns[i].code != (BPF_JMP | BPF_CALL) || insns[i].src_reg != BPF_PSEUDO_KFUNC_CALL)
 				continue;
 			/* imm is 0 when the kernel hides raw addresses (not root / kptr_restrict) */
-			if (base && insns[i].imm && !ksym_at(base + (long long)insns[i].imm, name, sizeof(name)) && vmlinux)
-				id = btf__find_by_name_kind(vmlinux, name, BTF_KIND_FUNC);
-			printf("SCXA_KFUNC %s %u %s btf_id=%d\n", bpf_program__name(prog), i, name, id < 0 ? -1 : id);
+			if (base && insns[i].imm)
+				resolve(base + (long long)insns[i].imm, vmlinux, name, sizeof(name), &id);
+			printf("SCXA_KFUNC %s %u %s btf_id=%d\n", bpf_program__name(prog), i, name, id);
 		}
 		free(insns);
 	}
