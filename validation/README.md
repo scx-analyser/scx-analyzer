@@ -101,7 +101,21 @@ a verifier log, e.g. a BTF mismatch; lockdep already off from a boot-time splat;
 
 Output: one `PASS/FAIL` line per test, exit 1 on any mismatch, `results/outcomes.jsonl` (one record per test,
 written as each finishes, always the same keys: `test, invariant, kfunc, rule, expect, outcome, reason, loader_rc,
-scx_state, pass`) and the full guest log in `results/logs/`.
+scx_state, kfuncs_called, run, pass`) and the full guest log in `results/logs/`.
+
+While attached, the loader dumps what the kernel actually runs, into the log:
+- `SCXA_XLATED <prog> <n> <hex>`: the translated instructions;
+- `SCXA_KFUNC <prog> <insn> <function> btf_id=<id>`: for each kfunc call, the function the kernel resolved it to
+  (on x86 the verifier turns the call's `imm` into an offset from `__bpf_call_base`; named through
+  `/proc/kallsyms`) and that function's id in vmlinux BTF.
+
+`kfuncs_called` collects the second kind as `prog:function#btf_id`. Programs that fail to load or attach get no dump.
+
+Replay: `harness.py --replay DIR [TEST ...]` runs the objects and loader of a `kernel-build` capture (see Test VM)
+on its own kernel image, with nothing rebuilt, after checking every file against its manifest. `run` then says which
+run was replayed (empty for a normal run). In CI: run the workflow manually with `replay_run_id` set to the run
+whose `kernel-build` artifact to replay; it skips the kernel build. A capture carries its own loader, so a capture
+made before the loader learned to dump replays without a dump.
 Unit tests for the classifier: `python3 -m unittest discover -s validation/harness`.
 
 Test naming: `tests/{pass,fail}/<invariant>_<short_name>.bpf.c`, e.g. `fail/I3_local_on_invalid_cpu.bpf.c`.

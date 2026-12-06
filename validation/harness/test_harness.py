@@ -1,8 +1,10 @@
+import hashlib
+import json
 import tempfile
 import unittest
 from pathlib import Path
 
-from harness import TESTS, classify, parse_header
+from harness import REPO, TESTS, classify, kfuncs_called, parse_header, verify_capture
 
 VERIFIER_OUT = """libbpf: prog 't_enqueue': BPF program load failed: Permission denied
 libbpf: prog 't_enqueue': -- BEGIN PROG LOAD LOG --
@@ -86,6 +88,44 @@ class Headers(unittest.TestCase):
         for text in ("int x;\n", "/* scxa: invariant=I1 expect=ok typo=1 */\n",
                      "/* scxa: invariant=I1 expect=timeout */\n"):
             self.assertRaises(ValueError, self.header, text)
+
+
+class Capture(unittest.TestCase):
+    def capture(self, d, commit=None):
+        files = {"bzImage": b"img", "loader": b"ld", "objects/t.bpf.o": b"obj"}
+        for n, b in files.items():
+            (d / n).parent.mkdir(parents=True, exist_ok=True)
+            (d / n).write_bytes(b)
+        (d / "manifest.json").write_text(json.dumps({
+            "format": "scxa-kernel-build-v1", "run_id": "1", "image": "bzImage",
+            "kernel_commit": commit or (REPO / "KERNEL_COMMIT").read_text().strip(),
+            "files": {n: {"sha256": hashlib.sha256(b).hexdigest(), "size": len(b)} for n, b in files.items()}}))
+
+    def test_intact_capture(self):
+        with tempfile.TemporaryDirectory() as t:
+            self.capture(Path(t))
+            self.assertEqual(verify_capture(Path(t))["run_id"], "1")
+
+    def test_changed_extra_or_other_kernel_rejected(self):
+        for change in ("edit", "extra", "commit"):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as t:
+                d = Path(t)
+                self.capture(d, "0" * 40 if change == "commit" else None)
+                if change == "edit":
+                    (d / "objects/t.bpf.o").write_bytes(b"objX")
+                if change == "extra":
+                    (d / "objects/u.bpf.o").write_bytes(b"other")
+                self.assertRaises(ValueError, verify_capture, d)
+
+
+class Kfuncs(unittest.TestCase):
+    def test_resolved_calls(self):
+        log = ("SCXA_XLATED t_dispatch 9 b7...\n"
+               "SCXA_KFUNC t_dispatch 4 scx_bpf_dsq_move_to_local btf_id=109858\n"
+               "SCXA_KFUNC t_dispatch 7 unresolved btf_id=-1\n"
+               "SCXA_KFUNC t_dispatch 4 scx_bpf_dsq_move_to_local btf_id=109858\n")
+        self.assertEqual(kfuncs_called(log), ["t_dispatch:scx_bpf_dsq_move_to_local#109858",
+                                              "t_dispatch:unresolved#-1"])
 
 
 if __name__ == "__main__":

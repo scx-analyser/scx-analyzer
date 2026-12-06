@@ -2,6 +2,9 @@
 """Build each validation test, run it in a fresh VM and classify what the kernel did.
 
   harness.py [TEST.bpf.c ...]         host side; default: every validation/tests/{pass,fail}/*.bpf.c
+  harness.py --replay DIR [TEST ...]  no build: run the objects and loader of a kernel-build capture
+                                      (validation/vm/capture.py) on its kernel image, after checking
+                                      every file against its manifest
   harness.py guest OBJ LOADER SECS    inside the VM (started by the host side)
 
 Each test declares `scxa: invariant=<id> expect=<outcome> [kfunc=<name>] [rule=<catalog rule id>]
@@ -10,6 +13,7 @@ Needs the kernel and the sched_ext selftests already built in $KERNEL_SRC (valid
 Env: KERNEL_SRC (default ~/linux), CPUS, MEM, SECS (seconds of load per test, default 5),
 TIMEOUT (seconds per VM run including boot, default 120 + SECS).
 """
+import hashlib
 import json
 import os
 import re
@@ -29,6 +33,7 @@ FIELDS = ("invariant", "expect", "kfunc", "rule", "reason")
 HEADER = re.compile(r"scxa:((?:\s+\w+=(?:\"[^\"]*\"|\S+))+)")
 FIELD = re.compile(r"(\w+)=(?:\"([^\"]*)\"|(\S+))")
 MARK = "SCXA_RESULT "
+KFUNC = re.compile(r"^SCXA_KFUNC (\S+) \d+ (\S+) btf_id=(-?\d+)$", re.M)
 LOAD_LOG = "-- BEGIN PROG LOAD LOG --"
 
 LOCKDEP = re.compile(
@@ -50,6 +55,11 @@ def parse_header(path):
         raise ValueError(f"{path}: needs a `scxa: invariant=<id> expect=<{'|'.join(OUTCOMES)}> "
                          f"[kfunc=<name>] [rule=<id>] [reason=\"...\"]` comment")
     return h
+
+
+def kfuncs_called(log):
+    """Kfuncs the attached programs call, as the kernel resolved them: "prog:function#btf_id"."""
+    return sorted({f"{p}:{f}#{i}" for p, f, i in KFUNC.findall(log)})
 
 
 def last_line(text):
@@ -158,22 +168,46 @@ def run_vm(cmd, cwd, timeout):
         return p.communicate()[0], True
 
 
-def host(tests):
-    ksrc = Path(os.environ.get("KERNEL_SRC", Path.home() / "linux"))
-    sel = ksrc / "tools/testing/selftests/sched_ext"
+def verify_capture(cap):
+    """manifest.json of a kernel-build capture, after checking every file it lists (and only those)."""
+    m = json.loads((cap / "manifest.json").read_text())
+    files = {str(p.relative_to(cap)) for p in cap.rglob("*") if p.is_file()} - {"manifest.json"}
+    if m.get("format") != "scxa-kernel-build-v1" or files != set(m["files"]):
+        raise ValueError(f"{cap}: not a kernel-build capture, or files differ from its manifest")
+    for name, rec in m["files"].items():
+        data = (cap / name).read_bytes()
+        if len(data) != rec["size"] or hashlib.sha256(data).hexdigest() != rec["sha256"]:
+            raise ValueError(f"{cap}/{name}: does not match its manifest")
+    if m["kernel_commit"] != (REPO / "KERNEL_COMMIT").read_text().strip():
+        raise ValueError(f"{cap}: built from {m['kernel_commit']}, not the pinned KERNEL_COMMIT")
+    return m
+
+
+def host(tests, replay=None):
     build, logs = RESULTS / "build", RESULTS / "logs"
     build.mkdir(parents=True, exist_ok=True)
     logs.mkdir(parents=True, exist_ok=True)
-    loader = build / "loader"
-    subprocess.run(["cc", "-O2", "-g", f"-I{sel}/build/include", f"-I{ksrc}/tools/include/uapi",
-                    str(Path(__file__).parent / "loader.c"), f"{sel}/build/obj/libbpf/libbpf.a",
-                    "-lelf", "-lz", "-lzstd", "-o", str(loader)], check=True)
-    clang = make_var(sel, "CLANG") or "clang"
-    cflags = shlex.split(make_var(sel, "BPF_CFLAGS"))
     secs = os.environ.get("SECS", "5")
     timeout = float(os.environ.get("TIMEOUT", 120 + float(secs)))
     vng = ["vng", "--user", "root", "--cpus", os.environ.get("CPUS", "4"),
-           "--memory", os.environ.get("MEM", "4G"), "--"]
+           "--memory", os.environ.get("MEM", "4G")]
+    if replay:  # same image, objects and loader as the captured run: nothing is rebuilt
+        cap = Path(replay).resolve()
+        manifest = verify_capture(cap)
+        run = f"replay of run {manifest['run_id']}"
+        loader, vm_cwd = cap / "loader", cap
+        os.chmod(loader, 0o755)  # artifact downloads drop the exec bit
+        vng += ["--run", str(cap / manifest["image"]), "--"]
+    else:
+        ksrc = Path(os.environ.get("KERNEL_SRC", Path.home() / "linux"))
+        sel = ksrc / "tools/testing/selftests/sched_ext"
+        run, loader, vm_cwd = "", build / "loader", ksrc
+        subprocess.run(["cc", "-O2", "-g", f"-I{sel}/build/include", f"-I{ksrc}/tools/include/uapi",
+                        str(Path(__file__).parent / "loader.c"), f"{sel}/build/obj/libbpf/libbpf.a",
+                        "-lelf", "-lz", "-lzstd", "-o", str(loader)], check=True)
+        clang = make_var(sel, "CLANG") or "clang"
+        cflags = shlex.split(make_var(sel, "BPF_CFLAGS"))
+        vng += ["--"]
 
     outcomes = RESULTS / "outcomes.jsonl"
     outcomes.write_text("")
@@ -182,19 +216,23 @@ def host(tests):
         test = Path(test).resolve()
         name = test.name.removesuffix(".bpf.c")
         h = parse_header(test)
-        obj = build / f"{name}.bpf.o"
+        obj = (cap / "objects" if replay else build) / f"{name}.bpf.o"
         # every record has the same keys, so consumers can parse outcomes.jsonl blindly
         r = {"test": str(test.relative_to(REPO)) if test.is_relative_to(REPO) else str(test),
              **{k: h[k] for k in ("invariant", "kfunc", "rule", "expect")},
-             "outcome": "", "reason": "", "loader_rc": None, "scx_state": ""}
-        cc = subprocess.run([clang, *cflags, "-target", "bpf", "-c", str(test), "-o", str(obj)],
-                            capture_output=True, text=True)
+             "outcome": "", "reason": "", "loader_rc": None, "scx_state": "", "kfuncs_called": [], "run": run}
+        if replay:
+            cc = subprocess.CompletedProcess([], 0 if obj.is_file() else 1, "", f"no captured object {obj.name}")
+        else:
+            cc = subprocess.run([clang, *cflags, "-target", "bpf", "-c", str(test), "-o", str(obj)],
+                                capture_output=True, text=True)
         if cc.returncode:
             r |= {"outcome": "build_error", "reason": last_line(cc.stderr)}
             log = cc.stderr
         else:
             log, timed_out = run_vm(vng + ["python3", __file__, "guest", str(obj), str(loader), secs],
-                                    ksrc, timeout)
+                                    vm_cwd, timeout)
+            r["kfuncs_called"] = kfuncs_called(log)
             line = next((l for l in log.splitlines() if l.startswith(MARK)), None)
             if line:
                 r |= json.loads(line[len(MARK):])
@@ -219,4 +257,6 @@ if __name__ == "__main__":
     if sys.argv[1:2] == ["guest"]:
         guest(sys.argv[2], sys.argv[3], float(sys.argv[4]))
     else:
-        sys.exit(host(sys.argv[1:] or sorted(TESTS.glob("*/*.bpf.c"))))
+        replay = sys.argv[2] if sys.argv[1:2] == ["--replay"] and len(sys.argv) > 2 else None
+        tests = sys.argv[3:] if replay else sys.argv[1:]
+        sys.exit(host(tests or sorted(TESTS.glob("*/*.bpf.c")), replay))

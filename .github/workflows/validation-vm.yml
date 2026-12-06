@@ -6,10 +6,20 @@ on:
   pull_request:
     paths: [validation/vm/**, validation/harness/**, validation/tests/**, KERNEL_COMMIT, .github/workflows/validation-vm.yml]
   workflow_dispatch:
+    inputs:
+      replay_run_id:
+        description: "Replay the kernel-build capture of this run (no kernel or test build)"
+        required: false
+        default: ""
 jobs:
   selftests:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    permissions:
+      actions: read  # download another run's kernel-build artifact
+      contents: read
+    env:
+      REPLAY: ${{ inputs.replay_run_id }}
     steps:
       - uses: actions/checkout@v4
       - name: Harness unit tests
@@ -21,6 +31,7 @@ jobs:
             clang llvm lld qemu-system-x86 busybox-static cmake libdw-dev
           pip install virtme-ng
       - name: Build pahole 1.30 (Ubuntu's 1.25 lacks kfunc decl tags)
+        if: env.REPLAY == ''
         run: |
           git clone -q --depth 1 -b v1.30 https://git.kernel.org/pub/scm/devel/pahole/pahole.git "$RUNNER_TEMP/pahole"
           cmake -S "$RUNNER_TEMP/pahole" -B "$RUNNER_TEMP/pahole/build" -DCMAKE_INSTALL_PREFIX=/usr -D__LIB=lib
@@ -32,25 +43,37 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - name: Build kernel, boot VM, run sched_ext selftests
+        if: env.REPLAY == ''
         env:
           KERNEL_SRC: ${{ runner.temp }}/linux
         run: validation/vm/run-selftests.sh
       - name: Run validation tests through the harness
+        if: env.REPLAY == ''
         env:
           KERNEL_SRC: ${{ runner.temp }}/linux
         run: python3 validation/harness/harness.py
+      - uses: actions/download-artifact@v4
+        if: env.REPLAY != ''
+        with:
+          name: kernel-build
+          run-id: ${{ env.REPLAY }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/replay
+      - name: Replay the captured objects on the captured kernel
+        if: env.REPLAY != ''
+        run: python3 validation/harness/harness.py --replay "$RUNNER_TEMP/replay"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: harness-results
           path: validation/results/
       - name: Capture the kernel build and test binaries
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.REPLAY == '' }}
         env:
           KERNEL_SRC: ${{ runner.temp }}/linux
         run: python3 validation/vm/capture.py
       - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && env.REPLAY == '' }}
         with:
           name: kernel-build
           path: validation/kernel-build/
