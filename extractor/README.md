@@ -186,6 +186,14 @@ outermost guard whose branch contains them, with the conditions of those guards 
 (`unlock dsq` at 2544 comes before the `rq == task_rq` guard at 2541, with that `cond`). A nested guard moves with
 its branch and keeps its own `cond`. Events on the `if` line itself (calls in the condition) stay where they are.
 
+Canonical two-line LLVM `callbr` instructions retain the successor line and its `!dbg` attachment.
+Inline asm with a fallthrough and one distinct indirect successor can anchor source-guard recovery;
+multiway, non-asm and unsupported successor shapes do not. Source and inline debug frames still supply
+the condition and action: `callbr` alone supplies no Boolean value or terminating behavior. When an
+inlined call and caller guard have identical ordering coordinates, the call is listed first. This is a
+textual tie-break, not independently established call-result dataflow, CFG dominance or path coverage.
+The callbr regressions use synthetic IR; they are not a real-kernel extraction or safety proof.
+
 Not modelled: `cond` for `if`s that are not guards (an event inside a plain `if`/`else` has no `cond`), loops, and
 conditions computed by `switch` statements. Every `writes` entry has a `write`/`atomic` event and every callee a
 `call` event; two calls to the same target on one line are two sites. On v7.1: 187 guards, 22 locks, 30 unlocks,

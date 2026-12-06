@@ -145,6 +145,31 @@ def _define_args(line: str, open_paren: int) -> list[str]:
     return []
 
 
+def _logical_lines(lines):
+    """Keep canonical two-line callbr instructions, including tail !dbg, together.
+
+    LLVM prints the fallthrough/indirect successors on a continuation line.
+    Join only that specific continuation; a truncated instruction must not eat
+    an unrelated instruction or a metadata definition.
+    """
+    pending = None
+    for line in lines:
+        if pending is not None:
+            if re.match(r"\s+to label\s+%", line):
+                line = pending.rstrip() + " " + line.lstrip()
+            else:
+                yield pending
+            pending = None
+        code = re.sub(r'"(?:[^"\\]|\\.)*"', '""', line)
+        if (re.match(r'\s+(?:%.*? = )?callbr\b', line)
+                and not re.search(r"\bto label\s+%", code)):
+            pending = line
+        else:
+            yield line
+    if pending is not None:
+        yield pending
+
+
 def parse_module(path: Path) -> Module:
     functions: dict[str, Function] = {}
     declarations: set[str] = set()
@@ -156,7 +181,7 @@ def parse_module(path: Path) -> Module:
     current: Function | None = None
     block = "entry"
     with open(path, encoding="utf-8", errors="replace") as fh:
-        for line in fh:
+        for line in _logical_lines(fh):
             if current is not None:
                 if line.startswith("}"):
                     current = None
