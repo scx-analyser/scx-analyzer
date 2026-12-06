@@ -88,6 +88,7 @@ class ContextSubject:
 class ContextPrediction:
     requested_root: str
     program: ElfProgram
+    catalog_sha256: str
     subject: ContextSubject | None
     permission: context.Permission
     model_permission: context.Permission
@@ -101,6 +102,8 @@ class ContextPrediction:
     source_references: tuple[context.SourceReference, ...] = SOURCE_REFERENCES
     registration_permission: context.Permission = context.Permission.UNKNOWN
     filter_permission: context.Permission = context.Permission.UNKNOWN
+    rule: str = RULE
+    family: str = 'I1'
 
     def to_dict(self):
         return asdict(self)
@@ -355,7 +358,7 @@ def predict_context(program: ElfProgram, catalog: dict, root: str, *,
                 classification = Classification.STATIC
     mechanisms = (Mechanism.KFUNC_SET,) if subject is not None else ()
     filters = (Mechanism.VERIFIER,) if subject is not None else ()
-    return ContextPrediction(root, program, subject, permission, model, classification,
+    return ContextPrediction(root, program, catalog_hash, subject, permission, model, classification,
                              mechanisms, filters, FACET, origin, tuple(sorted(set(gaps))), resolutions,
                              registration_permission=(context.Permission.ALLOWED
                                  if permission != context.Permission.UNKNOWN else context.Permission.UNKNOWN),
@@ -374,7 +377,7 @@ def checker_factory(predictions: tuple[ContextPrediction, ...]):
         values = {}
         for prediction in sorted(predictions, key=lambda p: (p.requested_root, p.program.object_sha256, p.program.name, p.to_json())):
             chash, _ = _bind_catalog(catalog, prediction.requested_root)
-            if prediction.subject is not None and prediction.subject.catalog_sha256 != chash:
+            if prediction.catalog_sha256 != chash:
                 raise ValueError('context catalog changed since prediction')
             if (prediction.requested_root not in graph['roots'] or prediction.requested_root not in graph['nodes']
                     or graph['nodes'][prediction.requested_root]['kind'] != 'kfunc'):

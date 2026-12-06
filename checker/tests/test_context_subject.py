@@ -139,6 +139,9 @@ class ContextSubjectTests(unittest.TestCase):
         self.assertIsNone(result.subject)
         self.assertIn('same_build_kernel_btf_missing', result.gaps)
         self.assertEqual(result.model_permission, context.Permission.UNKNOWN)
+        self.assertEqual(result.to_dict()['rule'], RULE)
+        self.assertEqual(result.to_dict()['family'], 'I1')
+        self.assertEqual(len(result.catalog_sha256), 64)
 
     def test_missing_kernel_target_cannot_be_called_denied(self):
         ll, kk = fixture_types()
@@ -347,6 +350,16 @@ class ContextSubjectTests(unittest.TestCase):
                    for e in values[0]['evidence'] if e['detail'].startswith('{')]
         self.assertEqual(sorted(details), ['allowed', 'denied'])
         self.assertEqual(values[0]['static_or_runtime'], 'unknown')
+
+    def test_c1_unknown_subject_still_checks_catalog_fingerprint(self):
+        graph = {'kernel_version': context.SOURCE_VERSION, 'kernel_commit': context.SOURCE_COMMIT,
+                 'generator': 'synthetic-envelope', 'roots': [ROOTS[0]],
+                 'nodes': {ROOTS[0]: {'kind': 'kfunc', 'callees': []}}}
+        prediction = predict_context(fixture_program(), self.catalog, ROOTS[0])
+        changed = copy.deepcopy(self.catalog)
+        changed['invariants'][0]['rules'][0]['title'] += ' changed'
+        with self.assertRaisesRegex(ValueError, 'changed'):
+            checker_factory((prediction,))(graph, changed)
 
     def test_decoder_error_is_explicit(self):
         with tempfile.TemporaryDirectory() as td, patch('checker.context_binary.subprocess.run', side_effect=FileNotFoundError('bpftool')):
