@@ -27,11 +27,13 @@ class ContextRoutingTests(unittest.TestCase):
         self.parts = [load_data(ROOT/'catalog/invariants/I1.yaml')]
         self.request = ((Path('MOCK.bpf.o'), self.fixture.program.name),)
 
-    def run_context(self, **kwargs):
+    def run_context(self, *, programs=None, **kwargs):
+        def extracted(path, name):
+            return programs[name] if programs else self.fixture.program
         with patch('checker.checkers._REGISTRY', {}), \
-             patch('checker.context_binary.extract_program', return_value=self.fixture.program), \
+             patch('checker.context_binary.extract_program', side_effect=extracted), \
              patch('checker.context_binary.decode_btf', return_value=self.fixture.local), \
-             patch.object(context_build, 'extract_program', return_value=self.fixture.program), \
+             patch.object(context_build, 'extract_program', side_effect=extracted), \
              patch.object(context_build, 'decode_btf', return_value=self.fixture.local):
             return execution.execute(self.graph,self.parts,context_programs=self.request,
                                      context_build=self.build,**kwargs)
@@ -49,7 +51,7 @@ class ContextRoutingTests(unittest.TestCase):
         self.assertFalse(result['family_verdicts_claimed'])
 
     def test_unresolved_selection_is_accounted_without_inventing_root_or_prediction(self):
-        with patch('checker.context_subject._selected_call',return_value=(None,(),('fixture_gap',))):
+        with patch('checker.context_subject.select_context_call',return_value=(None,(),('fixture_gap',))):
             result=self.run_context()
         self.assertEqual(result['context_predictions'],[])
         self.assertEqual(result['context_accounting'],{'analyzed_unresolved':1})
@@ -95,6 +97,45 @@ class ContextRoutingTests(unittest.TestCase):
         self.fixture.program=replace(self.fixture.program,object_sha256='0'*64)
         with self.assertRaisesRegex(ValueError,'not present in authenticated'):
             self.run_context()
+
+    def test_outside_rule_subject_does_not_abort_a_distinct_valid_program(self):
+        from checker import context_subject
+        valid = self.fixture.program
+        outside = replace(valid, name='outside', section='struct_ops/outside')
+        self.request = ((Path('outside.o'), 'outside'), (Path('valid.o'), valid.name))
+        rule = next(r for r in self.parts[0]['invariants'][0]['rules'] if r['id'] == context_subject.RULE)
+        rule['applies_to'] = [context_subject.ROOTS[0]]
+        select = context_subject.select_context_call
+        def choices(program, local, kernel, budget):
+            chosen, resolutions, gaps = select(program, local, kernel, budget)
+            if program.name == 'outside':
+                chosen = (chosen[0], replace(chosen[1], kernel_name=context_subject.ROOTS[1]))
+            return chosen, resolutions, gaps
+        with patch.object(context_subject, 'select_context_call', side_effect=choices):
+            result = self.run_context(programs={'outside': outside, valid.name: valid})
+        self.assertEqual(result['context_accounting'], {'analyzed_scoped': 1, 'not_applicable_to_rule': 1})
+        self.assertEqual(len(result['context_predictions']), 1)
+        row = next(r for r in result['scopes'] if r['rule'] == context_subject.RULE
+                   and r['root'] == context_subject.ROOTS[1])
+        self.assertEqual(row['status'], 'not_applicable_to_rule')
+        self.assertEqual(row['reason'], 'root outside rule applies_to')
+        self.assertNotIn('program_subjects_analyzed', row)
+        self.assertEqual(len(result['dispatchers']), 1)
+
+    def test_absent_execution_root_is_unresolved_not_an_invented_graph_entry(self):
+        from checker.context_subject import ROOTS
+        self.graph['roots'].remove(ROOTS[0])
+        result = self.run_context()
+        self.assertEqual(result['context_predictions'], [])
+        self.assertIn('resolved_context_root_absent_from_execution_graph', result['context_scopes'][0]['gaps'])
+
+    def test_unsupported_target_selection_remains_explicit(self):
+        from checker.context_binary import Unsupported
+        with patch('checker.context_subject.select_context_call', side_effect=Unsupported('unsupported fixture opcode')):
+            result = self.run_context()
+        self.assertEqual(result['context_predictions'], [])
+        self.assertEqual(result['context_scopes'][0]['gaps'], ['unsupported fixture opcode'])
+        self.assertEqual(result['context_scopes'][0]['status'], 'analyzed_unresolved')
 
 
 class ContextDependencyTests(unittest.TestCase):

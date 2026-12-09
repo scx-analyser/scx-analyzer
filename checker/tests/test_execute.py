@@ -89,5 +89,14 @@ class ExecutionTests(unittest.TestCase):
         self.parts[0]['invariants'][0]['rules'].append(copy.deepcopy(self.parts[0]['invariants'][0]['rules'][0]))
         with self.assertRaises(ValueError):self.run_isolated()
 
+    def test_missing_I2_producer_preserves_reachability_and_ownership_gaps(self):
+        with patch.object(execution, '_available', return_value=False):
+            result = self.run_isolated()
+        rows = [r for r in result['scopes'] if r['family'] == 'I2' and r['status'] == 'applicability_unresolved']
+        self.assertTrue(rows)
+        for row in rows:
+            self.assertIn('root/evaluated_at/access reachability not independently established', row['reason'])
+            self.assertIn('C5 event paths, object/ownership/QSEQ bindings unavailable', row['reason'])
+
 
 if __name__=='__main__':unittest.main()
