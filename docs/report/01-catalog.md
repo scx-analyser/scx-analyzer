@@ -279,8 +279,10 @@ These are observations from reading the v7.1 source; each is a test candidate fo
 | `scx_kick_cpu` 8909-8910 | no PREEMPT/WAIT with KICK_IDLE | `scx_error`, then the kick is still recorded (8919) |
 | `dispatch_enqueue` 1562-1564, 1588-1590 | no FIFO/PRIQ mixing on one DSQ | `scx_error`, then the task is inserted |
 
-In the `scx_error` cases the scheduler is ejected, so the state does not persist; in the WARN cases nothing undoes
-the write.
+In the `scx_error` cases the error only schedules the ejection of the BPF scheduler: it does not prevent or undo the
+write in the current call. Whether the written state is later reset (for example when tasks are moved back to the
+fair class on disable) is a separate per-site property that the catalog does not claim. In the WARN cases nothing
+undoes the write.
 
 **Other weak spots.**
 
