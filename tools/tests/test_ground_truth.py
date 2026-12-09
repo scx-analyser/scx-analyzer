@@ -106,16 +106,10 @@ class GroundTruthTable(unittest.TestCase):
 
     def test_expected_matches_mechanisms(self):
         # Same semantics as contracts/catalog.schema.json enforcement.expected.
-        # scx_error that enforces somewhere in the pair (not only a report without a return)
-        enforcing = {(r["kfunc"], r["invariant"]) for r in self.rows
-                     if r["level"] == "rule" and r["verdict"] == "holds"
-                     and "scx_error" in mechs(r) and REPORT_NOTE not in r["notes"]}
         for i, r in enumerate(self.rows, start=2):
             m, e = mechs(r), r["expected"]
-            if r["level"] == "rule" and REPORT_NOTE in r["notes"] or (
-                    r["level"] == "family" and r["kfunc"] != "*"
-                    and (r["kfunc"], r["invariant"]) not in enforcing):
-                m.discard("scx_error")
+            if r["level"] == "rule" and REPORT_NOTE in r["notes"]:
+                m.discard("scx_error")  # a report without a return does not enforce
             with self.subTest(line=i, expected=e, mechanisms=sorted(m)):
                 if e == "n/a":
                     self.assertEqual(r["verdict"], "not_applicable")
@@ -135,6 +129,16 @@ class GroundTruthTable(unittest.TestCase):
                 self.assertNotIn("none", m)
                 self.assertEqual(bool(m & STATIC), e in {"static", "static+runtime"})
                 self.assertEqual(bool(m & RUNTIME), e in {"runtime", "static+runtime"})
+
+    def test_family_scx_error_only_when_a_rule_enforces_it(self):
+        # D7 scores family mechanisms as prevention: a report-only scx_error stays on the rule row
+        enforcing = {(r["kfunc"], r["invariant"]) for r in self.rows
+                     if r["level"] == "rule" and r["verdict"] == "holds"
+                     and "scx_error" in mechs(r) and REPORT_NOTE not in r["notes"]}
+        for r in self.rows:
+            if r["level"] == "family" and r["kfunc"] != "*" and "scx_error" in mechs(r):
+                with self.subTest(pair=(r["kfunc"], r["invariant"])):
+                    self.assertIn((r["kfunc"], r["invariant"]), enforcing)
 
     def test_warn_or_lockdep_alone_is_never_runtime(self):
         for i, r in enumerate(self.rows, start=2):
@@ -325,8 +329,12 @@ class GeneratorDerivation(unittest.TestCase):
         self.assertEqual(self.gen.REPORT_NOTE, REPORT_NOTE)
         # next to a real guard the row is runtime from the guard, still without a WARN
         obl["evidence"].append(self.ev("runtime_check", 10, 12, "kf_a"))
-        row = self.row(self.run_gen(self.rule([obl], ["kf_a"]), manual), "rule", "kf_a")
+        rows = self.run_gen(self.rule([obl], ["kf_a"]), manual)
+        row = self.row(rows, "rule", "kf_a")
         self.assertEqual((row["expected"], row["mechanisms"]), ("runtime", "scx_error|guard"))
+        # the family row lists only what counts: the guard, not the reporting scx_error
+        fam = self.row(rows, "family", "kf_a")
+        self.assertEqual((fam["expected"], fam["mechanisms"]), ("runtime", "guard"))
 
 
 class GroundTruthIsGenerated(unittest.TestCase):

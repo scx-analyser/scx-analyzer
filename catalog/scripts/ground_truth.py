@@ -357,7 +357,10 @@ def generate(kfuncs, rules, manual):
                     notes.append("only with " + config)
                 v = verdict(r) if reached else "unknown"
                 if v == "holds":
-                    counted.append((r, expected, mechs))
+                    # the family union lists only what counts: a report-only scx_error stays
+                    # on the rule row
+                    reports_only = any(n.startswith(REPORT_NOTE) for n in notes)
+                    counted.append((r, expected, mechs - {"scx_error"} if reports_only else mechs))
                 detail.append(dict(level="rule", kfunc=k, invariant=f, rule_id=r["id"],
                                    rule_status=r["status"], verdict=v, expected=expected,
                                    mechanisms=mech_str(mechs),
