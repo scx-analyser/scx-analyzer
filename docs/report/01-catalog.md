@@ -82,8 +82,10 @@ and stop the violation:
 
 At evidence level the same split is `runtime_check` (stops the access: `scx_error()` or WARN followed by a `return`,
 or `BUG`) versus `warn_only` (a WARN, or an `scx_error()` without a return, after which the access still runs in the
-current call). `warn_only` can back `documented`, never `checked`. `scx_error()` still counts as a run-time mechanism
-at rule level, because it ejects the BPF scheduler and the violation cannot persist.
+current call). `warn_only` can back `documented`, never `checked`. An `scx_error()` that returns before the access
+counts as a run-time mechanism. One that only reports is still listed as `scx_error`, so that a failing test can be
+matched to it, but it is not counted as enforcement: it ejects the BPF scheduler later, but the access in this call
+still happens.
 
 **Path-scoped predicates** (`paths[].requires`, #73). When each caller of a shared helper does its own check, the
 check belongs to one path, not to the helper. The I3 `migrate_task_cpu` obligation writes `p->thread_info.cpu` in
@@ -92,6 +94,17 @@ check belongs to one path, not to the helper. The I3 `migrate_task_cpu` obligati
 (2548), `dispatch_to_local_dsq` falls back and returns (2601-2605). Each path carries its predicate with an
 `evaluated_at` step on that path, before the access. `tools/validate_contracts.py` checks these constraints and
 the rest of the contract in CI.
+
+**When a predicate holds.** A check is *historical*: it holds for an access when, on every path from the root, the
+check runs at `evaluated_at`, takes its success branch, and the checked value is the one used at the access. The
+catalog does not claim that the predicate is still true at the access. For a by-value CPU argument checked against
+boot-time constants this makes no difference. For mutable state it does: the built-in idle static key checked by the
+idle kfuncs can be switched off between the check and the store (scheduler disable), and the rule's notes say so.
+An obligation applies to a root that reaches its `evaluated_at` function, not to every root in the rule's
+`applies_to`. When the checks for a shared site live in different functions per root, the catalog uses one rule per
+check function: `I3.idle.cpu_arg` (`scx_bpf_test_and_clear_cpu_idle`, checks at ext_idle.c:1272 / 1275) and
+`I3.idle.prev_cpu` (the three select_cpu kfuncs, checks at 920 / 923 in `select_cpu_from_kfunc`) clear the same idle
+mask bits (ext_idle.c:103 / 105 / 109).
 
 | Family | Rules (verified / draft) | Content |
 |---|---|---|
@@ -213,39 +226,43 @@ if the committed table differs from the generator output. Each row has `level`, 
 none / unknown / n/a), `mechanisms` and `evidence` (`file:line`).
 
 * **family** rows: one per (kfunc, family), 59 x 3 = 177, the unit Epic D joins findings on;
-* **rule** rows: one per catalog rule and kfunc in its `applies_to` (127), built from the obligations that actually
+* **rule** rows: one per catalog rule and kfunc in its `applies_to` (131), built from the obligations that actually
   reach that kfunc, not from the rule-level union;
-* **gap** rows: 14 paths seen in the source that no rule covers yet.
+* **gap** rows: 10 accesses seen in the source that no rule covers yet.
 
-The table has 318 rows and cites 184 distinct `file:line` references, each checked at the pinned commit. Counts of
-the family rows by `expected` (computed from the CSV on #72):
+The table has 318 rows and cites 186 distinct `file:line` references, each checked at the pinned commit. Counts of
+the family rows by `expected`, on the final catalogs (main with #74 and #94):
 
 | Family | static | runtime | static+runtime | unknown | n/a | holds |
 |---|---|---|---|---|---|---|
-| I1 | 44 | 0 | 15 | 0 | 0 | 59 |
-| I2 | 0 | 4 | 0 | 8 | 47 | 4 |
+| I1 | 42 | 0 | 15 | 2 | 0 | 57 |
+| I2 | 0 | 8 | 0 | 4 | 47 | 8 |
 | I3 | 0 | 15 | 0 | 4 | 40 | 15 |
 
-Every kfunc is statically context-checked, so every I1 row is at least `static`; the 15 `static+runtime` rows are the
-kfuncs whose own path takes or checks a lock (`dsq_move*`, `dsq_move_to_local*`, `cpuperf_set`, the select_cpu
-kfuncs) or aborts on a violation (`dsq_insert*` commit guards, `locked_rq`, `dump_bstr`, `task_cgroup`). The four
-runtime I2 rows are `scx_bpf_dsq_move{,_vtime}` and `scx_bpf_dsq_move_to_local{,___v2}`. Among family rows, `warn`
-appears in 14 (4 / 4 / 6) and `lockdep` in 16 (12 / 4 / 0), always next to a mechanism that counts. Rule rows split
-into 118 verified and 9 draft; the drafts are `unknown` and excluded from scoring.
+Every kfunc is statically context-checked. The 15 `static+runtime` I1 rows are the kfuncs whose own path takes or
+checks a lock (`dsq_move*`, `dsq_move_to_local*`, `cpuperf_set`, the select_cpu kfuncs) or aborts on a violation
+(`dsq_insert*` commit guards, `locked_rq`, `dump_bstr`, `task_cgroup`). The eight runtime I2 rows are the four
+`scx_bpf_dsq_insert*` kfuncs (ownership gate and direct-dispatch request, `I2.ops_state.transitions`) and
+`scx_bpf_dsq_move{,_vtime}` / `scx_bpf_dsq_move_to_local{,___v2}`. Family `mechanisms` list only what counts plus
+detection-only `warn` / `lockdep`: `warn` appears in 12 family rows (I1 / I2 / I3: 4 / 8 / 0) and `lockdep` in 15
+(11 / 4 / 0), always next to a mechanism that counts. An `scx_error` that only reports (no return before the
+access, e.g. the FIFO/PRIQ mixing checks at 1564 / 1589) stays on its rule row with a note and is not a family
+mechanism. Rule rows split into 122 verified and 9 draft; the drafts are `unknown` and excluded from scoring.
 
-**Gaps.** The 12 `unknown` family rows all come from the 14 gap rows:
+**Unknown pairs.** A pair with a remaining gap row is `unknown` at family level even when some rules hold: the
+holding rule rows keep their facts, but the pair is not complete, so it is not a definite oracle. The 10 `unknown`
+family rows are exactly the 10 gap rows:
 
 * I1 (2): `scx_bpf_reenqueue_local` (`reenq_local()` with the rq lock only lockdep-asserted, ext.c:8738) and
-  `scx_bpf_destroy_dsq` (`dsq->id` written under `dsq->lock`). Both I1 family rows stay `static` from the BTF set.
-* I2 (8): the four `scx_bpf_dsq_insert*` kfuncs (`scx_task_on_sched()` gate at 8115, direct-dispatch check at
-  1779-1787 before the stores at 1793-1794), `scx_bpf_reenqueue_local` (dequeue and re-enqueue),
-  `scx_bpf_destroy_dsq` (refuses a non-empty DSQ, 4661-4664), `scx_bpf_task_set_slice` / `_dsq_vtime` (authority
-  check at 8851 / 8874).
+  `scx_bpf_destroy_dsq` (`dsq->id` written under `dsq->lock`, 4659 / 4677).
+* I2 (4): `scx_bpf_reenqueue_local` (dequeue and re-enqueue), `scx_bpf_destroy_dsq` (refuses a non-empty DSQ,
+  4661-4664), `scx_bpf_task_set_slice` / `_dsq_vtime` (authority check at 8851 / 8874).
 * I3 (4): `scx_bpf_create_dsq` (node and built-in id), `scx_bpf_destroy_dsq` (an unknown id is ignored, 4655-4657)
   and the two `*_cpu_node` idle kfuncs (`validate_node()`).
 
-The table on #72 was generated before #74 adds the `scx_bpf_dsq_insert*` kfuncs to `I2.ops_state.transitions`;
-regenerating it after the merge replaces those four gap rows with rule rows, and these counts will be updated then.
+A gap row is dropped only when every line it cites lies inside a site that the kfunc reaches in a verified rule; the
+four `scx_bpf_dsq_insert*` I2 gaps also cited checks (8115-8117, 1779-1788), so they were removed by hand once #74's
+`I2.ops_state.transitions` covered those checks and the 1793 / 1794 stores.
 
 ## 1.6 Kernel findings
 
