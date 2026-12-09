@@ -455,6 +455,18 @@ invariants:
                 steps:
                   - {function: scx_bpf_select_cpu_dfl, file: kernel/sched/ext_idle.c, line: 1027, call: "select_cpu_from_kfunc(sch, p, prev_cpu, wake_flags, NULL, 0)", held: []}
                   - {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 965, call: "scx_select_cpu_dfl(p, prev_cpu, wake_flags, allowed ?: p->cpus_ptr, flags)", held: [], note: "pi_lock (in ops.select_cpu, or taken at 948) or task_rq(p)'s lock (944-945)"}
+                  - {function: scx_select_cpu_dfl, file: kernel/sched/ext_idle.c, line: 534, call: "scx_idle_test_and_clear_cpu(prev_cpu)", held: [], note: "WAKE_SYNC, waker CPU shares the cache with prev_cpu (533)"}
+                  - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 103, held: []}
+              - root: scx_bpf_select_cpu_dfl
+                steps:
+                  - {function: scx_bpf_select_cpu_dfl, file: kernel/sched/ext_idle.c, line: 1027, call: "select_cpu_from_kfunc(sch, p, prev_cpu, wake_flags, NULL, 0)", held: []}
+                  - {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 965, call: "scx_select_cpu_dfl(p, prev_cpu, wake_flags, allowed ?: p->cpus_ptr, flags)", held: [], note: "pi_lock (in ops.select_cpu, or taken at 948) or task_rq(p)'s lock (944-945)"}
+                  - {function: scx_select_cpu_dfl, file: kernel/sched/ext_idle.c, line: 572, call: "scx_idle_test_and_clear_cpu(prev_cpu)", held: [], note: "prev_cpu part of a fully idle core (570-571), inside sched_smt_active() (566)"}
+                  - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 103, held: []}
+              - root: scx_bpf_select_cpu_dfl
+                steps:
+                  - {function: scx_bpf_select_cpu_dfl, file: kernel/sched/ext_idle.c, line: 1027, call: "select_cpu_from_kfunc(sch, p, prev_cpu, wake_flags, NULL, 0)", held: []}
+                  - {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 965, call: "scx_select_cpu_dfl(p, prev_cpu, wake_flags, allowed ?: p->cpus_ptr, flags)", held: [], note: "pi_lock (in ops.select_cpu, or taken at 948) or task_rq(p)'s lock (944-945)"}
                   - {function: scx_select_cpu_dfl, file: kernel/sched/ext_idle.c, line: 620, call: "scx_idle_test_and_clear_cpu(prev_cpu)", held: [], note: "prev_cpu idle (620)"}
                   - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 103, held: []}
           - id: select_cpu_prev_smt_cpu
@@ -492,6 +504,18 @@ invariants:
                 steps:
                   - {function: scx_bpf_select_cpu_and, file: kernel/sched/ext_idle.c, line: 1110, call: "select_cpu_from_kfunc(sch, p, prev_cpu, wake_flags, cpus_allowed, flags)", held: []}
                   - {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 960, call: "scx_idle_test_and_clear_cpu(prev_cpu)", held: [], note: "per-CPU / migration-disabled branch (958); pi_lock (in ops.select_cpu, or taken at 948) or task_rq(p)'s lock (944-945)"}
+                  - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 105, held: []}
+              - root: scx_bpf_select_cpu_dfl
+                steps:
+                  - {function: scx_bpf_select_cpu_dfl, file: kernel/sched/ext_idle.c, line: 1027, call: "select_cpu_from_kfunc(sch, p, prev_cpu, wake_flags, NULL, 0)", held: []}
+                  - {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 965, call: "scx_select_cpu_dfl(p, prev_cpu, wake_flags, allowed ?: p->cpus_ptr, flags)", held: [], note: "pi_lock (in ops.select_cpu, or taken at 948) or task_rq(p)'s lock (944-945)"}
+                  - {function: scx_select_cpu_dfl, file: kernel/sched/ext_idle.c, line: 534, call: "scx_idle_test_and_clear_cpu(prev_cpu)", held: [], note: "WAKE_SYNC, waker CPU shares the cache with prev_cpu (533)"}
+                  - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 105, held: []}
+              - root: scx_bpf_select_cpu_dfl
+                steps:
+                  - {function: scx_bpf_select_cpu_dfl, file: kernel/sched/ext_idle.c, line: 1027, call: "select_cpu_from_kfunc(sch, p, prev_cpu, wake_flags, NULL, 0)", held: []}
+                  - {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 965, call: "scx_select_cpu_dfl(p, prev_cpu, wake_flags, allowed ?: p->cpus_ptr, flags)", held: [], note: "pi_lock (in ops.select_cpu, or taken at 948) or task_rq(p)'s lock (944-945)"}
+                  - {function: scx_select_cpu_dfl, file: kernel/sched/ext_idle.c, line: 572, call: "scx_idle_test_and_clear_cpu(prev_cpu)", held: [], note: "prev_cpu part of a fully idle core (570-571), inside sched_smt_active() (566)"}
                   - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 105, held: []}
               - root: scx_bpf_select_cpu_dfl
                 steps:
