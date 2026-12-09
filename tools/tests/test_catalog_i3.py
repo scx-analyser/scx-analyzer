@@ -300,6 +300,23 @@ class I3AllSites(unittest.TestCase):
                     self.assertIn(("move_remote_task_to_local_dsq", 2292), steps)
                     self.assertIn(("set_task_cpu", 3350), steps)
 
+    def test_caller_checks_are_path_scoped(self):
+        # Each caller of move_remote_task_to_local_dsq checks task_can_run_on_remote_rq()
+        # itself (2471 / 2548 / 2601): one check per path, none at obligation level.
+        for ob in rules()["I3.affinity.remote_local_dsq"]["obligations"]:
+            if not ob["id"].startswith("migrate_task"):
+                continue
+            with self.subTest(ob=ob["id"]):
+                self.assertNotIn("requires", ob)
+                lines = set()
+                for p in ob["paths"]:
+                    preds = p["requires"]["predicates"]
+                    self.assertEqual(len(preds), 1)
+                    at = preds[0]["evaluated_at"]
+                    self.assertIn(at["function"], {s["function"] for s in p["steps"]})
+                    lines.add(at["line"])
+                self.assertEqual(lines, {2471, 2548, 2601})
+
     def test_draft_idle_access_kinds(self):
         obs = rules()["I3.idle.kfunc_allowed_mask"]["obligations"]
         got = {(f, s["line"], ob["access"]["op"]) for ob in obs

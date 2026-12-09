@@ -547,23 +547,6 @@ invariants:
             sites:
               - {function: __set_task_cpu, file: kernel/sched/sched.h, line: 2318, note: "WRITE_ONCE(task_thread_info(p)->cpu, cpu); task_thread_info(p) is &p->thread_info with CONFIG_THREAD_INFO_IN_TASK (x86). Reached from move_remote_task_to_local_dsq 2292 via set_task_cpu (core.c:3350)"}
             when: "IS_ENABLED(CONFIG_SMP)"
-            requires:
-              predicates:
-                - expr: "task_can_run_on_remote_rq(sch, p, dst_rq, true)"
-                  evaluated_at: {function: move_task_between_dsqs, file: kernel/sched/ext.c, line: 2471}
-                  checked_by: [move_task_between_dsqs, task_can_run_on_remote_rq]
-                  on_failure: fallback
-                  note: "guard 2471-2472 (only if src_rq != dst_rq) -> dst_dsq = global, dst_rq = src_rq, SCX_ENQ_GDSQ_FALLBACK (2473-2475) -> the remote branch 2495 is not taken, the task goes to the global DSQ via dispatch_enqueue"
-                - expr: "task_can_run_on_remote_rq(sch, p, dst_rq, true)"
-                  evaluated_at: {function: dispatch_to_local_dsq, file: kernel/sched/ext.c, line: 2601}
-                  checked_by: [dispatch_to_local_dsq, task_can_run_on_remote_rq]
-                  on_failure: fallback
-                  note: "guard 2601-2602 -> dispatch_enqueue(global) 2603-2604 + explicit return 2605 -> write via move_remote_task_to_local_dsq at 2644. Valid across the lock switch because DISPATCHING pins task_rq and cpus_allowed (comment 2590-2591) and holding_cpu is re-checked at 2632."
-                - expr: "task_can_run_on_remote_rq(sch, p, rq, false)"
-                  evaluated_at: {function: consume_dispatch_q, file: kernel/sched/ext.c, line: 2548}
-                  checked_by: [consume_dispatch_q, task_can_run_on_remote_rq]
-                  on_failure: continue
-                  note: "guard 2548 -> false: next task of the DSQ, no error -> true: consume_remote_task 2549 -> move_remote_task_to_local_dsq 2433"
             basis: checked
             evidence:
               - {kind: runtime_check, file: kernel/sched/ext.c, line: 2348, end_line: 2374, symbol: task_can_run_on_remote_rq}
@@ -579,6 +562,13 @@ invariants:
                   - {function: move_remote_task_to_local_dsq, file: kernel/sched/ext.c, line: 2292, call: "set_task_cpu(p, cpu_of(dst_rq))", held: [{lock: rq, instance: src_rq}]}
                   - {function: set_task_cpu, file: kernel/sched/core.c, line: 3350, call: "__set_task_cpu(p, new_cpu)", held: [{lock: rq, instance: src_rq}]}
                   - {function: __set_task_cpu, file: kernel/sched/sched.h, line: 2318, held: [{lock: rq, instance: src_rq}]}
+                requires:
+                  predicates:
+                    - expr: "task_can_run_on_remote_rq(sch, p, dst_rq, true)"
+                      evaluated_at: {function: move_task_between_dsqs, file: kernel/sched/ext.c, line: 2471}
+                      checked_by: [move_task_between_dsqs, task_can_run_on_remote_rq]
+                      on_failure: fallback
+                      note: "guard 2471-2472 (only if src_rq != dst_rq) -> dst_dsq = global, dst_rq = src_rq, SCX_ENQ_GDSQ_FALLBACK (2473-2475) -> the remote branch 2495 is not taken, the task goes to the global DSQ via dispatch_enqueue"
               - root: scx_bpf_dsq_move_to_local___v2
                 steps:
                   - {function: scx_bpf_dsq_move_to_local___v2, file: kernel/sched/ext.c, line: 8538, call: "consume_dispatch_q(sch, dspc->rq, dsq, enq_flags)", held: [{lock: rq, instance: dspc->rq}]}
@@ -587,6 +577,13 @@ invariants:
                   - {function: move_remote_task_to_local_dsq, file: kernel/sched/ext.c, line: 2292, call: "set_task_cpu(p, cpu_of(dst_rq))", held: [{lock: rq, instance: src_rq}]}
                   - {function: set_task_cpu, file: kernel/sched/core.c, line: 3350, call: "__set_task_cpu(p, new_cpu)", held: [{lock: rq, instance: src_rq}]}
                   - {function: __set_task_cpu, file: kernel/sched/sched.h, line: 2318, held: [{lock: rq, instance: src_rq}]}
+                requires:
+                  predicates:
+                    - expr: "task_can_run_on_remote_rq(sch, p, rq, false)"
+                      evaluated_at: {function: consume_dispatch_q, file: kernel/sched/ext.c, line: 2548}
+                      checked_by: [consume_dispatch_q, task_can_run_on_remote_rq]
+                      on_failure: continue
+                      note: "guard 2548 -> false: next task of the DSQ, no error -> true: consume_remote_task 2549 -> move_remote_task_to_local_dsq 2433"
               - root: scx_bpf_dsq_move_to_local___v2
                 steps:
                   - {function: scx_bpf_dsq_move_to_local___v2, file: kernel/sched/ext.c, line: 8530, call: "flush_dispatch_buf(sch, dspc->rq)", held: [{lock: rq, instance: dspc->rq}]}
@@ -596,28 +593,18 @@ invariants:
                   - {function: move_remote_task_to_local_dsq, file: kernel/sched/ext.c, line: 2292, call: "set_task_cpu(p, cpu_of(dst_rq))", held: [{lock: rq, instance: src_rq}]}
                   - {function: set_task_cpu, file: kernel/sched/core.c, line: 3350, call: "__set_task_cpu(p, new_cpu)", held: [{lock: rq, instance: src_rq}]}
                   - {function: __set_task_cpu, file: kernel/sched/sched.h, line: 2318, held: [{lock: rq, instance: src_rq}]}
+                requires:
+                  predicates:
+                    - expr: "task_can_run_on_remote_rq(sch, p, dst_rq, true)"
+                      evaluated_at: {function: dispatch_to_local_dsq, file: kernel/sched/ext.c, line: 2601}
+                      checked_by: [dispatch_to_local_dsq, task_can_run_on_remote_rq]
+                      on_failure: fallback
+                      note: "guard 2601-2602 -> dispatch_enqueue(global) 2603-2604 + explicit return 2605 -> write via move_remote_task_to_local_dsq at 2644. Valid across the lock switch because DISPATCHING pins task_rq and cpus_allowed (comment 2590-2591) and holding_cpu is re-checked at 2632."
           - id: migrate_task_wake_cpu
             access: {struct: task_struct, fields: [wake_cpu], op: write, instance: p}
             sites:
               - {function: __set_task_cpu, file: kernel/sched/sched.h, line: 2319, note: "p->wake_cpu = cpu. Reached from move_remote_task_to_local_dsq 2292 via set_task_cpu (core.c:3350)"}
             when: "IS_ENABLED(CONFIG_SMP)"
-            requires:
-              predicates:
-                - expr: "task_can_run_on_remote_rq(sch, p, dst_rq, true)"
-                  evaluated_at: {function: move_task_between_dsqs, file: kernel/sched/ext.c, line: 2471}
-                  checked_by: [move_task_between_dsqs, task_can_run_on_remote_rq]
-                  on_failure: fallback
-                  note: "guard 2471-2472 (only if src_rq != dst_rq) -> dst_dsq = global, dst_rq = src_rq, SCX_ENQ_GDSQ_FALLBACK (2473-2475) -> the remote branch 2495 is not taken, the task goes to the global DSQ via dispatch_enqueue"
-                - expr: "task_can_run_on_remote_rq(sch, p, dst_rq, true)"
-                  evaluated_at: {function: dispatch_to_local_dsq, file: kernel/sched/ext.c, line: 2601}
-                  checked_by: [dispatch_to_local_dsq, task_can_run_on_remote_rq]
-                  on_failure: fallback
-                  note: "guard 2601-2602 -> dispatch_enqueue(global) 2603-2604 + explicit return 2605 -> write via move_remote_task_to_local_dsq at 2644. Valid across the lock switch because DISPATCHING pins task_rq and cpus_allowed (comment 2590-2591) and holding_cpu is re-checked at 2632."
-                - expr: "task_can_run_on_remote_rq(sch, p, rq, false)"
-                  evaluated_at: {function: consume_dispatch_q, file: kernel/sched/ext.c, line: 2548}
-                  checked_by: [consume_dispatch_q, task_can_run_on_remote_rq]
-                  on_failure: continue
-                  note: "guard 2548 -> false: next task of the DSQ, no error -> true: consume_remote_task 2549 -> move_remote_task_to_local_dsq 2433"
             basis: checked
             evidence:
               - {kind: runtime_check, file: kernel/sched/ext.c, line: 2348, end_line: 2374, symbol: task_can_run_on_remote_rq}
@@ -633,6 +620,13 @@ invariants:
                   - {function: move_remote_task_to_local_dsq, file: kernel/sched/ext.c, line: 2292, call: "set_task_cpu(p, cpu_of(dst_rq))", held: [{lock: rq, instance: src_rq}]}
                   - {function: set_task_cpu, file: kernel/sched/core.c, line: 3350, call: "__set_task_cpu(p, new_cpu)", held: [{lock: rq, instance: src_rq}]}
                   - {function: __set_task_cpu, file: kernel/sched/sched.h, line: 2319, held: [{lock: rq, instance: src_rq}]}
+                requires:
+                  predicates:
+                    - expr: "task_can_run_on_remote_rq(sch, p, dst_rq, true)"
+                      evaluated_at: {function: move_task_between_dsqs, file: kernel/sched/ext.c, line: 2471}
+                      checked_by: [move_task_between_dsqs, task_can_run_on_remote_rq]
+                      on_failure: fallback
+                      note: "guard 2471-2472 (only if src_rq != dst_rq) -> dst_dsq = global, dst_rq = src_rq, SCX_ENQ_GDSQ_FALLBACK (2473-2475) -> the remote branch 2495 is not taken, the task goes to the global DSQ via dispatch_enqueue"
               - root: scx_bpf_dsq_move_to_local___v2
                 steps:
                   - {function: scx_bpf_dsq_move_to_local___v2, file: kernel/sched/ext.c, line: 8538, call: "consume_dispatch_q(sch, dspc->rq, dsq, enq_flags)", held: [{lock: rq, instance: dspc->rq}]}
@@ -641,6 +635,13 @@ invariants:
                   - {function: move_remote_task_to_local_dsq, file: kernel/sched/ext.c, line: 2292, call: "set_task_cpu(p, cpu_of(dst_rq))", held: [{lock: rq, instance: src_rq}]}
                   - {function: set_task_cpu, file: kernel/sched/core.c, line: 3350, call: "__set_task_cpu(p, new_cpu)", held: [{lock: rq, instance: src_rq}]}
                   - {function: __set_task_cpu, file: kernel/sched/sched.h, line: 2319, held: [{lock: rq, instance: src_rq}]}
+                requires:
+                  predicates:
+                    - expr: "task_can_run_on_remote_rq(sch, p, rq, false)"
+                      evaluated_at: {function: consume_dispatch_q, file: kernel/sched/ext.c, line: 2548}
+                      checked_by: [consume_dispatch_q, task_can_run_on_remote_rq]
+                      on_failure: continue
+                      note: "guard 2548 -> false: next task of the DSQ, no error -> true: consume_remote_task 2549 -> move_remote_task_to_local_dsq 2433"
               - root: scx_bpf_dsq_move_to_local___v2
                 steps:
                   - {function: scx_bpf_dsq_move_to_local___v2, file: kernel/sched/ext.c, line: 8530, call: "flush_dispatch_buf(sch, dspc->rq)", held: [{lock: rq, instance: dspc->rq}]}
@@ -650,6 +651,13 @@ invariants:
                   - {function: move_remote_task_to_local_dsq, file: kernel/sched/ext.c, line: 2292, call: "set_task_cpu(p, cpu_of(dst_rq))", held: [{lock: rq, instance: src_rq}]}
                   - {function: set_task_cpu, file: kernel/sched/core.c, line: 3350, call: "__set_task_cpu(p, new_cpu)", held: [{lock: rq, instance: src_rq}]}
                   - {function: __set_task_cpu, file: kernel/sched/sched.h, line: 2319, held: [{lock: rq, instance: src_rq}]}
+                requires:
+                  predicates:
+                    - expr: "task_can_run_on_remote_rq(sch, p, dst_rq, true)"
+                      evaluated_at: {function: dispatch_to_local_dsq, file: kernel/sched/ext.c, line: 2601}
+                      checked_by: [dispatch_to_local_dsq, task_can_run_on_remote_rq]
+                      on_failure: fallback
+                      note: "guard 2601-2602 -> dispatch_enqueue(global) 2603-2604 + explicit return 2605 -> write via move_remote_task_to_local_dsq at 2644. Valid across the lock switch because DISPATCHING pins task_rq and cpus_allowed (comment 2590-2591) and holding_cpu is re-checked at 2632."
         applies_to: [scx_bpf_dsq_move, scx_bpf_dsq_move_vtime, scx_bpf_dsq_move_to_local, scx_bpf_dsq_move_to_local___v2]
         enforcement:
           expected: runtime
