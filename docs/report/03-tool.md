@@ -7,7 +7,7 @@ a shared-state invariant. Conversely, an unproved condition is not automatically
 
 All source-backed policies below are scoped to Linux v7.1, full commit
 `8cd9520d35a6c38db6567e97dd93b1f11f185dc6`. We do not assume that they transfer to another kernel or configuration.
-`ext.c` means `kernel/sched/ext.c`. This chapter is a **draft with an implementation snapshot of December 6, 2026**;
+`ext.c` means `kernel/sched/ext.c`. This chapter is a **draft with a reproduction snapshot of December 10, 2026**;
 implementation status and prospective experimental results are deliberately separate. It follows the catalog
 chapter proposed in [#82](https://github.com/scx-analyser/scx-analyzer/pull/82) and the existing
 [extractor chapter](02-extractor.md); it describes the consumer algorithms rather than restating those producers.
@@ -36,16 +36,18 @@ The diagram describes interfaces, not an assertion that every arrow has an autom
 producer. In particular, the published graph does not supply the complete CFG, object aliases or ownership
 outcomes required by all the analyses.
 
-| Component | Implementation | Status at the inspected heads |
+| Component | Implementation | Status in the pinned main snapshot |
 |---|---|---|
 | C1 | `checker/runner.py`, `checkers/__init__.py`, `__main__.py` | merged; schema-checked engine and CLI |
-| C2 | `checker/context.py` | merged; source-backed context facts for 37 callbacks |
-| C3 | `checker/lock_policy.py`, `lockset.py` | merged; interprocedural lockset foundation |
-| C4 | `checker/guards.py` | merged; guard/control-flow foundation |
-| C5 | `checker/state_policy.py`, `state_transitions.py` | pending [#78](https://github.com/scx-analyser/scx-analyzer/pull/78), `813a35b` |
-| C6 | `checker/enforcement.py`, `enforcement_inputs.py` | pending [#77](https://github.com/scx-analyser/scx-analyzer/pull/77), `629a339` |
-| Real-access bridge | `checker/access_bridge.py` | pending [#83](https://github.com/scx-analyser/scx-analyzer/pull/83), `5572c75`, stacked on #77 |
-| Binary context subject | `context_binary.py`, `context_subject.py`, `context_build.py` | pending [#84](https://github.com/scx-analyser/scx-analyzer/pull/84), `07c9ad2`, stacked on #77 |
+| C2 | `checker/context.py` | merged; source-backed facts for 37 callbacks |
+| C3 | `checker/lock_policy.py`, `lockset.py` | merged; interprocedural model |
+| C4 | `checker/guards.py` | merged; bounded guard/control-flow model |
+| C5 | `checker/state_policy.py`, `state_transitions.py` | merged #78, `813a35b`; no admitted real path |
+| C6 | `checker/enforcement.py`, `enforcement_inputs.py` | merged #77, `629a339`; scoped classification |
+| Real-access bridge | `checker/access_bridge.py` | merged #83, `5572c75`; CPUperf remains UNKNOWN |
+| Binary context subject | `context_binary.py`, `context_subject.py`, `context_build.py` | merged #84, `3fe1f9cf`; explicit build admission |
+| Historical IR producer | `idle_ir.py`, `idle_enforcement.py` | merged #90, `29165795`; historical checks distinct from aggregate UNKNOWN |
+| Scoped dispatcher | `execute.py` | merged #91/#93, `fa32339b` / `103b1d76`; one dispatcher per family |
 
 **C1.** The public contract remains `check(callgraph: dict, catalog: dict) -> list[Finding]`. The runner validates
 the input schemas, version agreement, root existence, checker identity and the actual output envelope. Catalog
@@ -59,8 +61,8 @@ an empty findings list with a notice, not a successful safety assessment. The sc
 **Completion criteria.** [Epic C #13](https://github.com/scx-analyser/scx-analyzer/issues/13) requires I1–I3
 checkers to run on the full graph and emit per-kfunc HOLDS / VIOLATED / UNKNOWN findings with evidence and
 enforcement classes. That end-to-end criterion is **not yet met**: the merged components are analysis
-foundations, the access bridge is one UNKNOWN-only slice, and C5/C6 plus binary context integration remain
-pending. Schema-valid output and the 37-callback inventory do not satisfy that full-graph criterion by themselves.
+foundations with bounded real-input slices. Engines and bridges are merged, but admitted real I2 paths
+and complete family-wide evaluation remain missing. Schema-valid output and the 37-callback inventory do not satisfy that full-graph criterion by themselves.
 [C7 #38](https://github.com/scx-analyser/scx-analyzer/issues/38) additionally requires a precision pass against
 Epic D's comparison. This chapter supplies its requested `03-tool.md` documentation; the comparison and
 measured false-positive/false-negative work remain pending. Neither issue is considered complete here.
@@ -292,152 +294,187 @@ enforcement even though the current access proceeds. C6's access subject asks th
 C7 must align those scopes before treating a label difference as a false positive or false negative; the
 mechanism's name alone does not resolve it.
 
-The existing C2/C3/C4 adapters produce unverified candidates, not independently certified ANALYSIS evidence.
-The memory-subject interface is a trusted Python-producer boundary, not a proof checker or an authentication
-system. Its production evidence producer is still missing. Synthetic positive classifications exercise
-combination logic only, and manual annotations do not acquire real-analysis assurance through flags.
+General model adapters do not automatically certify ANALYSIS evidence. The memory-subject interface is a
+trusted Python-producer boundary, not a proof checker or an authentication system. The bounded historical
+IR producer adds real witnesses while aggregate producer admission and static alternatives remain unresolved.
+Synthetic positive classifications exercise combination logic only; manual annotations do not acquire
+real-analysis assurance through flags.
 
-## 3.6 Two bounded integration slices
+## 3.6 Published inputs and what a clean clone actually executes
 
-**Real access (#83).** The opt-in bridge binds `scx_bpf_cpuperf_set` to
-`I1.rq_scx.rq_lock / cpuperf_target`, the extracted write of `rq.scx.cpuperf_target` at ext.c:9458, and object
-expression `rq`. It checks the actual graph/catalog binding and feeds explicit policy/evidence candidates to
-C3/C6. It does not treat the conditional acquisition at 9453–9455 as an unconditional lock. Captured
-`locked_rq`, target-rq aliases, early-return paths, intervening effects and complete build/CFG evidence remain
-unresolved. On the real B8 graph it emits **one UNKNOWN finding**, exit 3. This is a real-data integration
-result, not a protected-access proof.
+The reproduction snapshot is main `064a16e8b1714a1b065084c09715b55741e67e66`,
+after the I2 follow-up #74. The kernel pin is v7.1,
+`8cd9520d35a6c38db6567e97dd93b1f11f185dc6`. C1–C6, the access/context bridges,
+bounded historical producer and explicit dispatcher are merged. This does not
+establish complete real paths or whole-family verdicts for all three invariants.
 
-**Binary context (#84).** This independent subject covers only the `requires.contexts` facet of
-`I1.dispatch_only.context`, for the two supported move-to-local roots. It does not invent a field access to
-fit C6's memory subject. The pipeline is:
+The published reference graph has 825 events / 187 guards, canonical SHA-256
+`577411fc93a876a14cbc09d1eacbdf214ee4a8ff2dca21520eac48339546ac56`.
+The combined I1/I2/I3 catalog digest is
+`d261e9d27c48f82899fc9d8ef5ef131b4bc26942975dff5872697165cfa749aa`.
+Canonical digests describe parsed data; file SHA-256 separately identifies bytes.
+Neither authenticates a producer by itself.
 
-```
-compiled BPF ELF → program/extern relocations/intended SCX member
-                 → object and same-build kernel BTF/prototype matching
-                 → bounded reachable-call/weak-alternative resolution
-                 → C2 registration and final context-filter prediction
-```
+A fresh clone, fresh Python environment and only the documented requirements
+can validate contracts, inspect C2's source table, render the committed graph,
+run synthetic/hand-annotated demonstrations and execute the bundled CPUperf
+access bridge. They do not contain the raw IR or authenticated kernel-build
+payloads needed for the other real-input scopes.
 
-pyelftools supplies ELF/DWARF support and bpftool supplies BTF decoding. The engine checks the exact supported
-STRUCT_OPS section, unique relocated `sched_ext_ops` member, object BTF DATASEC/VAR binding and compatible
-kernel callback prototype. It derives kernel member offsets from kernel BTF. Extern flavor names and weak
-compatibility alternatives are resolved using the supported libbpf prototype rules; a wrapper's C name does
-not identify the selected kernel target. Unsupported instructions, relocations, prototypes, ambiguous targets
-and exhausted instruction budgets remain UNKNOWN.
-
-The retained real D3 objects from
-[Actions run 47509180880](https://github.com/scx-analyser/scx-analyzer/actions/runs/47509180880) independently
-yield these **object-side** facts:
-
-| Program | Intended member / object byte offset | Alternative call byte offsets |
-|---|---|---|
-| t_enqueue | t_ops.enqueue / 8 | 192, 240, 264 |
-| t_dispatch | t_ops.dispatch / 24 | 40, 88, 112 |
-
-These offsets are not verifier-log instruction numbers. They identify unresolved extern alternatives, not a
-selected kernel BTF ID. Synthetic BTF fixtures exercise enqueue DENIED and dispatch ALLOWED, but the real
-objects have not yet produced authenticated real-kernel predictions. We do not hardcode a historical target ID
-or assume that both objects resolve identically.
-
-A definite real prediction requires the independently associated kernel build, raw BTF/configuration and
-object/loader identities. #84's proposed CI producer checks the reviewed workflow/collector and artifact
-association and re-derives facts from authenticated input bytes. It is an inactive collection template pending
-Epic D coordination, not a change already made to the validation workflow. No matching authenticated D3
-artifact was available for this report. The failed-load program's intended member is derived before load;
-successful attachment is required only for the positive experiment, not as an input to its prediction.
-
-The explicit context result separates registration permission (`kfunc_set`) from final callback filtering
-(`verifier`). ALLOWED concerns only this permission facet, not whole-program verifier acceptance or memory
-protection. The flat C1 adapter preserves the richer subject in evidence and leaves family verdict/class/
-enforcement UNKNOWN. #83 and #84 must coexist under **one explicit I1 dispatcher**: two separate I1 registrations
-are rejected. Composing the two neutral adapters does not justify unioning access/runtime and context/static
-results into a whole-family BOTH label.
-
-Catalog changes also invalidate bindings: the direct-dispatch obligation split in #81 changes the I1 catalog
-digest even though the context facet and cpuperf obligation are unchanged. Reports bound to an older catalog
-must be recomputed against the reviewed baseline; replacing their digest fields is not evidence preservation.
-
-## 3.7 Implementation validation and prospective evaluation
-
-We validate transfer functions, binding checks and loss-aware exports independently of verifier outcomes.
-Synthetic tests cover positive, negative and missing-evidence cases: incorrect lock objects, disagreeing exits,
-scoped cleanup, opaque calls, recursion and budgets; wrong guard polarity and stale predicates; failed CAS,
-wrong QSEQ and legal relinks; mixed conjuncts; reporting-only diagnostics; and forged or mismatched provenance.
-Real-object tests check extraction without reading expected outcomes or verifier logs.
-
-**Known imprecision and corrected model errors.** These examples identify concrete precision work without
-claiming measured false-positive or false-negative rates:
-
-* B8's `expr: rq` at `dsq_inc_nr:1394` / `dsq_dec_nr:1417` does not by spelling alone establish the catalog's
-  `container_of(dsq, struct rq, scx.local_dsq)` instance. C6 now records an unresolved alias and stays UNKNOWN
-  instead of raising; resolving the alias still requires independent evidence.
-* C5 originally omitted legal NONE → NONE releases at 1643 and 2622. The current pending policy includes both,
-  with task-rq/QSEQ premises and regressions. Rejecting those legal model paths was a policy error, not a
-  demonstrated kernel violation.
-* A shorter guard candidate is `I3.idle.cpu_arg / test_and_clear`: source checks built-in idle tracking at
-  ext_idle.c:1272–1273 and CPU validity at 1275–1276 before calling the helper whose CPU-mask update is at 109.
-  Main's B8 graph records both check calls and the CPU-validity return guard, but not the built-in-idle return
-  guard at 1272. The exact atomic event at 109 is present. A consumer still needs the missing branch/return-value
-  relation, argument binding and helper preservation evidence; it cannot certify both predicate conjuncts from
-  these events. This is incomplete analysis evidence, not an absent kernel check.
-
-The published IR manifest contains configuration and IR hashes, but raw IR and a matching generated `.config`
-were not available in the inspected local artifacts. The idle candidate does not require D3's BTF/attachment
-evidence. It requires a reviewed producer for this bounded source/control-flow relation (or suitable existing
-IR evidence), rather than another manually asserted completeness flag. No new definite shared-state result
-is claimed from this inspection.
-
-The December 6 disposable integration starts from main `543d6cd` and combines the exact pending catalog,
-extractor and checker heads, including I1 split #81. The catalog/extractor/scoring inputs are
-#73 `1a6cd3b`, #74 `f4df7ba`, #56 `d39e2b7`, #81 `2842eb1`, #72 `f2aa932`, #79 `a4294d4` and #80 `aab9f47`;
-the C5/C6/bridge heads are listed in Section 3.1. These are recorded results from that integration, not test
-counts for the documentation-only branch or proof that all dependencies are merged. Results:
-
-| Check | Observed result |
-|---|---|
-| combined checker suite, including retained D3 ELF cases | 674 passed |
-| tools tests, including stricter catalog endpoint checks | 148 passed |
-| inventory tests | 19 passed |
-| current D7 unit tests | 6 passed |
-| shared contract validation | 7 inputs, 0 failures |
-| C1 CLI | exit 0; no semantic plugins installed, zero findings |
-| real B8 access bridge | exit 3; one UNKNOWN |
-| M1 preflight on real B8 | exit 3; six UNKNOWN, analysis_performed false, no analyzers called |
-
-These are implementation checks, not measured precision, recall, kernel coverage or runtime safety. The six
-D7 tests passing do not resolve its independently reproduced truth-UNKNOWN scoring bug. A7 must be regenerated
-against the final #73/#74/#56/#81 catalog baseline, and remaining UNKNOWN gaps must not be scored as decided
-ground truth. Scope also matters: the context facet is compared with its rule/program/callback subject, not
-the whole-I1 family oracle. Final mechanism scoring needs to retain reporting-versus-prevention semantics.
-
-Reproduction commands in the integrated checkout are:
+The new artifact-free audit executed:
 
 ```sh
-python -m unittest discover -s checker/tests -v
-python -m unittest discover -s tools/tests -v
-python -m unittest discover -s catalog/scripts -p 'test_*.py' -v
-python tools/validate_contracts.py
-python -m checker check
-python -m checker.access_bridge
-python -m checker.m1 --callgraph extractor/out/v7.1.callgraph.json
+python -m checker.execute --callgraph extractor/out/v7.1.callgraph.json \
+  --catalog catalog/invariants/I1.yaml --catalog catalog/invariants/I2.yaml \
+  --catalog catalog/invariants/I3.yaml --output .dist/scoped-clean.json
 ```
 
-The optional real-object tests additionally require `SCXA_CONTEXT_OBJECTS` pointing to the retained objects.
-No new kernel/LLVM build, VM, verifier load or attachment was performed for this validation. Historical D3
-logs are not prediction inputs or prospective results.
+It returned exit 3, invoked **I1.access_bridge once**, and emitted **one UNKNOWN
+finding** for CPUperf. It did not execute binary context analysis or historical
+idle analysis. The 6,667 routing rows comprise 5,974 outside rule, 515 unresolved
+applicability, 177 unsupported and one analyzed/unresolved scope. These counts
+are not proof coverage. C5 has zero admitted real paths.
 
-**[D3 results placeholder.]** Record the authenticated build/image/config/BTF/loader/object identities, resolved
-targets and frozen prediction hashes **before** fresh guest validation. Then report raw verifier diagnostics,
-whether rejection is for the predicted context reason, and positive load/attachment/control behavior. Keep
-historical, synthetic and prospective results in separate tables; ALLOWED alone predicts no whole-program
-acceptance.
+The default `python -m checker check` remains a separate framework CLI: exit 0,
+zero installed semantic plugins, empty findings and a no-safety-claim notice.
+M1 similarly remains preflight: six flat UNKNOWN findings, three root coverage
+entries and `analysis_performed: false`; it is not semantic execution.
 
-**[Final D7 evaluation placeholder.]** After reviewed oracle/scoring corrections and scope-aware C7/D integration,
-report the exact oracle/catalog/graph revisions, scored subjects, unknown/unscored counts and agreed metrics.
-No diagnostic coverage number is reported here as validated experimental performance.
+## 3.7 Versioned real-input records: keep code, data and builds separate
 
-The main limitations are the absence of automatic trusted CFG/alias/ownership producers for memory analysis,
-incomplete interprocedural effects and concurrency reasoning, version/configuration-specific policies, and the
-remaining authenticated-build dependency for the context experiment. The conservative outcome is to retain
-these as explicit UNKNOWNs while exposing the facts that were actually derived. Passing model tests or a
-schema is not completion of C6, C7, D7, or a proof of kernel-wide safety.
+Existing records were preserved rather than relabeled as newly executed results:
+
+| Record | Analyzer code | Graph/catalog data | Observed scope |
+|---|---|---|---|
+| Fully supplied published-main execution | main 57160a3585c66b9fc4b92a229af222ecb8a4b349 | that published main | four semantic subjects, eight invocation records, 6077 routing rows, two context predictions, three flat UNKNOWNs |
+| Clean-clone audit with no external inputs | main 064a16e8b1714a1b065084c09715b55741e67e66 | same published main | one bridge invocation, one UNKNOWN, 6667 routing rows; no context/IR execution |
+| Complete-input compatibility run | proposed #95 cd6ff0a81bc805e3379435554f9f81b5640ad69b | published main 064a16e8 | four subjects/eight invocations/two context predictions/three flat UNKNOWNs, 6667 routing rows |
+
+The third row uses published input data but **pending analyzer code**. It is not
+presented as an execution of pure published main. Its report SHA-256 is
+`c09dfedd23c86b6ea91a89aea81d06b68581c1a01c9b88815ae5d3808a7b76ba`.
+The earlier fully supplied main-571 record has graph digest `577411fc...`,
+catalog digest `f8f6e83ca240f4d3d5963cb0392565dbdb615077352c8e645187ab36645d2dff`
+and report SHA-256
+`30f96ca2e26b094d5dbcb83e24159d8157a1c922d8c827584bdf40210877db4e`.
+Do not replace these digests when later catalogs or graphs change.
+
+**Authenticated context predictions.** The original run is 47705550842,
+artifact 16011662453, built at repository commit
+`74febc6f16afe3eed5072a7d00212013eafd1779`. Original archive SHA-256 is
+`28737109cdd42f62ad860024dbe2ff4999ee64c9594ddab9f8a0b1f11350f264`.
+Real ELF/DWARF/BTF resolution selects `scx_bpf_dsq_move_to_local` for each
+program in that particular build; the target is not selected from wrapper names
+or historical verifier logs. Registration is available to the STRUCT_OPS
+profile, while the final context filter gives enqueue **DENIED** and dispatch
+**ALLOWED**, both scoped **STATIC** enforcement predictions.
+
+The immutable enqueue/dispatch prediction SHA-256 values are
+`4d3948fba72766aa9c7d7ed4f75384054fdae32c8f5a101d402bce6702bf3fb2`
+and `dda70a1c0406668d49224992310037de8528071bc8122799d35971fbe615ca46`.
+A provenance qualification: these original frozen files do not embed the analyzer
+Git commit. Their unchanged #84 audit attribution is external; the separate
+published-main reproduction record is explicitly versioned in the table above.
+This does not change build admission or justify retroactively editing a receipt.
+A new valid run may have a different catalog or trusted-main snapshot and hence
+a different report hash. The old records remain unchanged. Permission is not
+whole-program verifier acceptance, successful attachment or memory protection.
+This old capture cannot be used with a swapped loader/source inventory for #92
+replay. No fresh replay outcome is reported here.
+
+**Historical idle witness.** The real received-IR producer covers
+`scx_bpf_test_and_clear_cpu_idle / I3.idle.cpu_arg / test_and_clear`, one physical
+CPU-mask atomic in `scx_idle_test_and_clear_cpu`, ext_idle.c:109. It recomputes a
+28-block CFG and 105 structural access-reaching prefixes, successful built-in-idle
+and CPU-validity branches, failure returns, checked CPU/bit-index identity and
+selected scheduler/mask bindings. Structural prefixes are not runtime samples.
+Source order or textual B8 guards are not used as dominance evidence.
+
+Both historical predicates are established for the exact supported IR. Persistent
+mutable static-key truth remains UNKNOWN. C6's static alternatives and aggregate
+producer/path admission remain unresolved; aggregate enforcement is UNKNOWN,
+without an ANALYSIS assurance upgrade. The positive witnesses are nevertheless
+retained. The IR profile is clang 18.1.3, x86-64, NR_CPUS=64, SMT/NUMA/JUMP_LABEL
+enabled, with configuration SHA-256
+`eff72ca65cb9d386713c2a4fc5a3b16e764c1f2fcf96593cec17269f126ceae4`.
+The D3 capture has a different configuration, `a8e6103fb47e12704ec6d108e271ff4c24b7f282557009985f29ecaecbedd2f7`;
+they share a source pin, not one unified experimental build.
+
+Haytam independently reproduced the original 38 historical-analysis regression
+tests, including 27 actual-artifact cases, in his
+[#90 review](https://github.com/scx-analyser/scx-analyzer/pull/90#pullrequestreview-6267376802).
+That is independent implementation/evidence reproduction, not 38 kernel runs
+or a reproduction of later #95 changes. Source-to-IR association is attested
+and byte-checked, not authenticated by an independent rebuild.
+
+**Unresolved scope.** CPUperf retains missing lock/alias/call-effect and path
+premises. C5's local CAS evidence does not establish mandatory task/CPU identity,
+QSEQ snapshot coherence, ownership/interference and complete path bindings.
+No successful CAS is invented to instantiate a real model: real C5 execution
+remains zero. Conditional model validity is not a Linux safety verdict.
+
+Pending #94 and Haytam's ec9b0964 graph have separate compatibility records
+(840 events / 202 guards; graph digest
+`5b7d43a8d0563b981bf51ca37963dc6e10aa9522d1d2e10112914ba3994be4f9`).
+They are excluded from the published-main result rows. #94's exact-root split
+removes a foreign idle scope but does not settle aggregate enforcement. Under
+#95, reconstructing an unsplit fixture from the new predicates/routes is a
+**synthetic applicability control**, not an exact historical pre-split catalog.
+The approved #95 head is preserved; this terminology does not change its results.
+
+## 3.8 Reproduction, validation and artifact handoff
+
+The [portable reproduction guide](../reproduce-checker.md) provides exact venv,
+dependency, self-contained model/reference-graph, authenticated-context and
+historical-IR commands without the author's Windows paths or private helper
+worktrees. Raw kernel/IR artifacts and credentials are not committed.
+
+The December 10 clean-clone audit used a new GitHub clone at 064a16e8 and a fresh
+isolated Python 3.13.7 environment. Installing only checker/requirements.txt and
+`pip check` passed (jsonschema 4.26.0, PyYAML 6.0.4, pyelftools 0.33). All **22
+documented-command smoke checks** returned expected codes. Contracts checked
+7 files/0 failures. Models and reference-graph inspection ran without external
+inputs; `extract --no-build` correctly returned 2 for missing IR. No full existing
+regression suite, kernel/IR build or VM experiment was repeated for this audit.
+These are reproducibility/implementation checks, not measured kernel performance.
+
+The local DEMO.ps1/package is a presentation recording aid, not a clean-clone
+installer: it relies on ignored worktrees, artifacts and old frozen records.
+The portable guide uses the public Python CLIs and newly created relative output
+directories instead. Default C1 accepts one catalog; scoped execution explicitly
+merges repeated complete envelopes. Scoped outputs are exclusive; create their
+parents and use fresh filenames. Model-demo exit 0 and unresolved-analysis exit
+3 are both distinguished from safety verdicts.
+
+For context reproduction, the retained Actions artifact is available as checked
+on December 10 and reports expiry March 6, 2027. Production use still requires
+authenticated live Actions association, trusted-main ancestry and every payload
+check; a local archive alone cannot grant trust. Complete replay needs a new
+post-#92 trusted-main capture and D's runtime identity evidence.
+
+For historical analysis, the original checksum-indexed IR/source bundle exists
+locally, SHA-256
+`cd35a2fc2d7f08b08f9594a726105a292eb38a549bb89ae37c888d17e86d7e30`,
+but no durable public download location is recorded. Publication/access of those
+exact bytes is a submission-reproducibility gate owned jointly with Epic B.
+Archived-IR extractor regeneration also needs appropriate original source-path
+relocation; an audit-only mapper is not silently treated as a shipped CLI.
+The bounded historical checker has its own supported source mapping and checks.
+
+D6 receives the exact `scoped_findings` envelope. Program predictions and
+historical witnesses remain alongside it in the richer execution report. Neither
+two STATIC context subjects nor one historical witness becomes whole-family HOLDS.
+No expected catalog mechanism is copied into the tool's observed classification.
+
+**[Prospective D3 results placeholder.]** After #92 owner merge and new capture:
+authenticate, independently resolve, freeze all input/prediction hashes, then
+hand the exact capture to D for same-build replay. Check booted BTF/notes,
+translated targets, intended rejection reason and successful positive attachment.
+No such outcome is filled in from old logs or expected test headers.
+
+**[Final D7 evaluation placeholder.]** Publish the final reviewed catalog/graph,
+regenerate/review A7 and align the subject join before evaluation. UNKNOWN truth,
+reporting-only diagnostics and program/access/family scopes must remain distinct.
+No precision/recall or family safety result is reported before that work executes.
+December 10 is the internal experimental target; official slides are due
+December 14, presentations December 15–16, and final submission December 18.
