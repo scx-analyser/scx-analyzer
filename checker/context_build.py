@@ -41,7 +41,7 @@ def _run(args, **kwargs):
 
 
 def _json_api(path):
-    return json.loads(_run(['gh', 'api', '--hostname', 'github.com', path], text=True))
+    return json.loads(_run(['gh', 'api', '--hostname', 'github.com', path], text=True, encoding='utf-8'))
 
 
 def _source_at(commit, file):

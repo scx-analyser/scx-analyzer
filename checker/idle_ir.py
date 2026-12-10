@@ -14,10 +14,13 @@ import json
 from pathlib import Path
 import re
 import sys
+import jsonschema
+import yaml
 
 from extractor.scxa_extract.ir import Instruction, call_target, parse_module, ref_id
 from extractor.scxa_extract.debuginfo import DebugInfo
 from extractor.scxa_extract.fields import FieldResolver
+from extractor.scxa_extract.events import EventExtractor
 from .context import SOURCE_COMMIT, SOURCE_VERSION
 from .runner import ROOT as REPO, load_data, validate
 
@@ -91,24 +94,6 @@ class CFG:
         return False
 
 
-def normalized(function):
-    """Accept both main's split records and #86's complete callbr records.
-
-    No extractor global patching or invented successors/debug attachments.
-    """
-    result = []
-    for inst in function.instructions:
-        if inst.text.startswith('to label '):
-            require(bool(result) and result[-1].opcode == 'callbr'
-                    and result[-1].block == inst.block and ' to label ' not in result[-1].text,
-                    'orphan_callbr_successor_record')
-            previous = result.pop()
-            result.append(replace(previous, text=previous.text + ' ' + inst.text, dbg=inst.dbg))
-        else:
-            result.append(inst)
-    return replace(function, instructions=result, defs={i.result: i for i in result if i.result})
-
-
 def cfg_from(function, budget):
     blocks, closed = {}, set()
     for inst in function.instructions:
@@ -138,7 +123,11 @@ def cfg_from(function, budget):
                     and '"i,i,!i,~{dirflag},~{fpsr},~{flags}"' in code
                     and re.search(r'\(ptr nonnull @(scx_builtin_idle_enabled|scx_builtin_idle_per_node|sched_smt_present), i1 true\)', code),
                     'unsupported_callbr_semantics')
-            match = re.search(r' to label %([\w.$-]+) \[label %([\w.$-]+)\]', code)
+            # Reuse B's guard-shape recognizer, not its textual conditions as
+            # a CFG proof. The pinned lowering/polarity checks above still apply.
+            require(EventExtractor.conditional_branch(last), 'unsupported_callbr_successors')
+            unquoted = re.sub(r'"(?:[^"\\]|\\.)*"', '""', code)
+            match = re.search(r' to label %([\w.$-]+) \[label %([\w.$-]+)\]', unquoted)
             require(match is not None, 'unsupported_callbr_successors')
             targets = match.groups()
         else:
@@ -208,7 +197,9 @@ def derive(module, di, *, work_budget=100000):
     """
     require(type(work_budget) is int and work_budget > 0, 'invalid_work_budget')
     require(ROOT in module.functions, 'root_definition_missing')
-    fn = normalized(module.functions[ROOT])
+    original = module.functions[ROOT]  # B already joins complete callbr records.
+    # Derive SSA definitions from this instruction stream, not a stale cache.
+    fn = replace(original, defs={i.result: i for i in original.instructions if i.result})
     require(fn.args == ['%cpu', '%aux'], 'unsupported_root_arguments')
     budget = Budget(work_budget)
     cfg, insts = cfg_from(fn, budget), fn.instructions
@@ -440,7 +431,7 @@ def analyze(build_dir: Path, source_dir: Path, catalog: dict, graph: dict, *,
     try:
         manifest = (build_dir / 'ir-manifest.txt').read_bytes()
         # Git may apply CRLF to the reference text checkout on Windows. The
-        # received original bytes still must match the published Git-blob hash.
+        # received original bytes still must match the published file SHA-256.
         require(sha(manifest) == '6c793049da2ea0cebbdf3c6dabe1b76b7795027036aeccbf31cec2b7d18975f7'
                 and manifest == (REPO / 'extractor/out/v7.1.ir-manifest.txt').read_bytes().replace(b'\r\n', b'\n'),
                 'reference_manifest_identity_mismatch')
@@ -488,6 +479,8 @@ def analyze(build_dir: Path, source_dir: Path, catalog: dict, graph: dict, *,
                         'established_in_exact_IR' if semantics == Semantics.HISTORICAL else 'unknown'))
         if semantics == Semantics.PERSISTENT:
             data['gaps'].append('historical_validation_does_not_prove_persistent_truth')
+    except jsonschema.ValidationError as exc:
+        data['gaps'].append(f'schema: {exc.json_path}: {exc.message}')
     except (ValueError, OSError, KeyError) as exc:
         data['gaps'].append(str(exc))
     return _issue(data)
@@ -500,31 +493,31 @@ def main(argv=None):
     parser.add_argument('--catalog', type=Path, required=True)
     parser.add_argument('--callgraph', type=Path, default=REPO / 'extractor/out/v7.1.callgraph.json')
     parser.add_argument('--semantics', choices=list(Semantics), type=Semantics, default=Semantics.HISTORICAL)
-    parser.add_argument('--c6', action='store_true', help='invoke the separate C6 adapter if installed (dependency #77)')
+    parser.add_argument('--c6', action='store_true', help='invoke the merged C6 adapter')
     parser.add_argument('--output', type=Path)
     args = parser.parse_args(argv)
     try:
         catalog, graph = load_data(args.catalog), load_data(args.callgraph)
+        validate('catalog', catalog)
+        validate('callgraph', graph)
         result = analyze(args.build_dir, args.source_dir, catalog, graph, semantics=args.semantics)
         report = result.to_dict()
         if args.c6:
             if report['historical_check'] != 'established' or args.semantics != Semantics.HISTORICAL:
                 report['c6'] = {'classification': 'unknown', 'reasons': report['gaps']}
             else:
-                try:
-                    from .idle_enforcement import integrate
-                    report['c6'] = integrate(result, catalog, graph).to_dict()
-                except ModuleNotFoundError as exc:
-                    if exc.name != 'checker.enforcement':
-                        raise
-                    report['c6'] = {'classification': 'unknown', 'reasons': ['C6_dependency_PR77_not_installed']}
+                from .idle_enforcement import integrate
+                report['c6'] = integrate(result, catalog, graph).to_dict()
         text = json.dumps(report, sort_keys=True, indent=2, allow_nan=False) + '\n'
         if args.output:
             with args.output.open('x', encoding='utf-8', newline='\n') as stream:
                 stream.write(text)
         else:
             print(text, end='')
-    except (ValueError, OSError, KeyError, TypeError) as exc:
+    except jsonschema.ValidationError as exc:
+        print(f'idle historical input error: {exc.json_path}: {exc.message}', file=sys.stderr)
+        return 2
+    except (ValueError, OSError, KeyError, TypeError, yaml.YAMLError) as exc:
         print('idle historical input error: ' + str(exc), file=sys.stderr)
         return 2
     return 3  # Aggregate enforcement is still UNKNOWN; positive proof is explicit.

@@ -19,6 +19,18 @@ from checker.tests.test_context_subject import fixture_types, fixture_program
 
 
 class ContextBuildTests(unittest.TestCase):
+    def test_version_evolution_does_not_silently_admit_new_manifest_semantics(self):
+        self.meta['format'] = 'scxa-kernel-build-v2'
+        with self.assertRaisesRegex(ValueError, 'format'):
+            self.acquire()
+
+    def test_replay_sources_extend_the_inventory_without_granting_PR_trust(self):
+        self.rebind('tests/fail/context.bpf.c', b'MOCK captured source')
+        self.run.update(event='pull_request', head_branch='review-branch')
+        self.artifact['workflow_run']['head_branch'] = 'review-branch'
+        with self.assertRaisesRegex(ValueError, 'main|event|branch'):
+            self.acquire()
+
     def setUp(self):
         self.local, self.kernel = fixture_types()
         self.raw = b'MOCK BTF, NOT REAL KERNEL EVIDENCE'

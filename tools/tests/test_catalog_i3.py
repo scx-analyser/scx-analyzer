@@ -173,7 +173,7 @@ class I3IdleAccessKinds(unittest.TestCase):
     EXPECTED = {("cpu", 109, "atomic"), ("smt", 103, "write"), ("smt", 105, "write")}
 
     def obligations(self):
-        return rules()["I3.idle.cpu_arg"]["obligations"]
+        return rules()["I3.idle.cpu_arg"]["obligations"] + rules()["I3.idle.prev_cpu"]["obligations"]
 
     def test_field_site_kind(self):
         # One set per guarded entry: scx_bpf_test_and_clear_cpu_idle (guard
@@ -187,6 +187,26 @@ class I3IdleAccessKinds(unittest.TestCase):
                     self.assertNotIn("end_line", s)
                     seen.setdefault(guard, set()).add((f, s["line"], ob["access"]["op"]))
         self.assertEqual(seen, {1275: self.EXPECTED, 920: self.EXPECTED})
+
+    def test_split_by_guard_function(self):
+        # One rule per function that holds the checks, so applies_to is exact.
+        split = {"I3.idle.cpu_arg": ("scx_bpf_test_and_clear_cpu_idle", {1275, 1272},
+                                     ["scx_bpf_test_and_clear_cpu_idle"]),
+                 "I3.idle.prev_cpu": ("select_cpu_from_kfunc", {920, 923},
+                                      ["scx_bpf_select_cpu_dfl", "__scx_bpf_select_cpu_and",
+                                       "scx_bpf_select_cpu_and"])}
+        for rid, (guard_fn, lines, roots) in split.items():
+            rule = rules()[rid]
+            self.assertEqual(rule["applies_to"], roots)
+            levels = [rule["requires"]] + [ob["requires"] for ob in rule["obligations"]]
+            for req in levels:
+                with self.subTest(rule=rid):
+                    at = {(p["evaluated_at"]["function"], p["evaluated_at"]["line"])
+                          for p in req["predicates"]}
+                    self.assertEqual(at, {(guard_fn, n) for n in lines})
+            for ob in rule["obligations"]:
+                with self.subTest(rule=rid, ob=ob["id"]):
+                    self.assertEqual({p["root"] for p in ob["paths"]}, set(roots))
 
     def test_smt_writes_are_conditional(self):
         smt = [ob for ob in self.obligations() if ob["access"]["fields"] == ["smt"]]
@@ -279,6 +299,23 @@ class I3AllSites(unittest.TestCase):
                     steps = [(s["function"], s["line"]) for s in p["steps"]]
                     self.assertIn(("move_remote_task_to_local_dsq", 2292), steps)
                     self.assertIn(("set_task_cpu", 3350), steps)
+
+    def test_caller_checks_are_path_scoped(self):
+        # Each caller of move_remote_task_to_local_dsq checks task_can_run_on_remote_rq()
+        # itself (2471 / 2548 / 2601): one check per path, none at obligation level.
+        for ob in rules()["I3.affinity.remote_local_dsq"]["obligations"]:
+            if not ob["id"].startswith("migrate_task"):
+                continue
+            with self.subTest(ob=ob["id"]):
+                self.assertNotIn("requires", ob)
+                lines = set()
+                for p in ob["paths"]:
+                    preds = p["requires"]["predicates"]
+                    self.assertEqual(len(preds), 1)
+                    at = preds[0]["evaluated_at"]
+                    self.assertIn(at["function"], {s["function"] for s in p["steps"]})
+                    lines.add(at["line"])
+                self.assertEqual(lines, {2471, 2548, 2601})
 
     def test_draft_idle_access_kinds(self):
         obs = rules()["I3.idle.kfunc_allowed_mask"]["obligations"]

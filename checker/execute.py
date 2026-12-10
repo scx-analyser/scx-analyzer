@@ -7,6 +7,8 @@ import importlib.util
 import json
 from pathlib import Path
 import sys
+import jsonschema
+import yaml
 
 from .checkers import register, registered
 from .context import SOURCE_COMMIT, SOURCE_VERSION, Permission, permission_table
@@ -100,8 +102,8 @@ def execute(graph, catalogs, *, idle_build=None, idle_source=None,
     def dispatch_context(g, c):
         if not context_programs:
             return []
-        from .context_binary import extract_program, decode_btf
-        from .context_subject import _selected_call, predict_context, checker_factory
+        from .context_binary import Unsupported, extract_program, decode_btf
+        from .context_subject import RULE, ROOTS, select_context_call, predict_context, checker_factory
         predictions, subjects = [], set()
         for path, name in context_programs:
             program = extract_program(path, name)
@@ -111,20 +113,43 @@ def execute(graph, catalogs, *, idle_build=None, idle_source=None,
             subjects.add(key)
             local = decode_btf(path)
             context_build.check(program, local, context_build.btf, context_build.btf_sha256)
-            selected, resolutions, gaps = _selected_call(program, local, context_build.btf, 10000)
             calls.append('I1.context_binary.target_resolution')
             scope = dict(program=name, object_sha256=program.object_sha256,
                          section=program.section, section_byte_offset=program.section_byte_offset,
-                         resolutions=[asdict(r) for r in resolutions],
+                         resolutions=[],
                          rule='I1.dispatch_only.context', facet='requires.contexts', root=None,
                          status='analyzed_unresolved', applicability='unresolved')
+            try:
+                selected, resolutions, gaps = select_context_call(program, local, context_build.btf, 10000)
+            except Unsupported as exc:
+                scope['gaps'] = [str(exc)]
+                context_scopes.append(scope)
+                continue
+            scope['resolutions'] = [asdict(r) for r in resolutions]
             if gaps or selected is None or selected[1].status != 'resolved':
                 scope['gaps'] = sorted(set(gaps) | set(program.gaps) | {'selected_target_unresolved'})
                 context_scopes.append(scope)
                 continue
             root = selected[1].kernel_name  # resolve independently BEFORE catalog-root selection
+            scope['root'] = root
+            rules = [r for family in c['invariants'] if family['id'] == 'I1'
+                     for r in family['rules'] if r['id'] == RULE]
+            if len(rules) != 1:
+                raise ValueError('context rule missing or ambiguous')
+            if root not in rules[0]['applies_to'] and '*' not in rules[0]['applies_to']:
+                scope.update(status='not_applicable_to_rule', applicability='outside_rule',
+                             reason='resolved root outside context rule applies_to')
+                context_scopes.append(scope)
+                continue
             if root not in g['roots'] or root not in g['nodes'] or g['nodes'][root]['kind'] != 'kfunc':
-                raise ValueError('resolved context root absent from execution graph')
+                scope['gaps'] = ['resolved_context_root_absent_from_execution_graph']
+                context_scopes.append(scope)
+                continue
+            if root not in ROOTS:
+                scope.update(status='unsupported', applicability='rule_applicable',
+                             reason='resolved target outside supported context profile')
+                context_scopes.append(scope)
+                continue
             prediction = predict_context(program, c, root, object_btf=local,
                 kernel_btf=context_build.btf, kernel_btf_sha256=context_build.btf_sha256,
                 kernel_build=context_build)
@@ -137,8 +162,9 @@ def execute(graph, catalogs, *, idle_build=None, idle_source=None,
                          applicability='established' if prediction.subject is not None else 'unresolved')
             context_scopes.append(scope)
         for row in rows:
-            count = sum(s['root'] == row['root'] and s['rule'] == row['rule'] for s in context_scopes)
-            if count and row['obligation'] is None:
+            count = sum(s['root'] == row['root'] and s['rule'] == row['rule']
+                        and s['status'] in ('analyzed_scoped', 'analyzed_unresolved') for s in context_scopes)
+            if count and row['obligation'] is None and row['status'] != 'not_applicable_to_rule':
                 row['program_subjects_analyzed'] = count
                 row['reason'] = 'specific context facets analyzed separately; other programs/facets unassessed'
         if not predictions:
@@ -165,7 +191,7 @@ def execute(graph, catalogs, *, idle_build=None, idle_source=None,
         # cannot supply them. Do not invoke an empty Model and count it as work.
         for row in rows:
             if row['family'] == 'I2' and row['status'] in ('unsupported','applicability_unresolved'):
-                row['reason'] = 'reachability and verified C5 event paths, object/ownership/QSEQ bindings unavailable'
+                row['reason'] += '; verified C5 event paths, object/ownership/QSEQ bindings unavailable'
         return []
 
     def dispatch_i3(g, c):
@@ -231,11 +257,14 @@ def main(argv=None):
             build = acquire_ci_build(args.context_ci_run, args.context_ci_artifact)
         result=execute(load_data(args.callgraph),[load_data(p) for p in args.catalog],idle_build=args.idle_build,idle_source=args.idle_source,
                        context_programs=tuple((Path(p),n) for p,n in args.context_program),context_build=build)
+        text = json.dumps(result, indent=2, sort_keys=True, allow_nan=False) + '\n'
         with args.output.open('x',encoding='utf-8',newline='\n') as stream:
-            json.dump(result,stream,indent=2,sort_keys=True,allow_nan=False)
-            stream.write('\n')
+            stream.write(text)
         return 3  # unresolved/unsupported scopes are explicit; no safety-success code
-    except (ValueError,OSError,TypeError) as exc:
+    except jsonschema.ValidationError as exc:
+        print(f'scoped execution: {exc.json_path}: {exc.message}', file=sys.stderr)
+        return 2
+    except (ValueError,OSError,TypeError,yaml.YAMLError) as exc:
         print('scoped execution: '+str(exc),file=sys.stderr)
         return 2
 

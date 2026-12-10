@@ -14,26 +14,36 @@ python -m checker.execute --callgraph extractor/out/v7.1.callgraph.json \
   --idle-source /path/pinned-source --output execution.json
 ```
 
-I1 invokes #83's existing CPUperf bridge when installed and applicable. I3
-invokes #90's existing IR producer and C6 adapter when installed and supplied
-with the original supported inputs. These PRs are optional dependencies: their
-implementation is not copied into this PR. Input hashes identify data; the
+I1 invokes the merged CPUperf bridge when applicable. I3 invokes the merged
+historical IR producer and C6 adapter with the original supported inputs.
+Missing components in a partial deployment still fail conservatively; there is
+no fallback that manufactures a producer. Input hashes identify data; the
 entry point confers no assurance or new proof authority. Re-run against a final
 catalog/regenerated graph to obtain new fingerprints and source-site bindings.
 
 I2 reports unsupported scopes separately: C5 requires verified event paths,
 object/lock identities, initial ownership and QSEQ/branch outcomes. B8 alone
 does not provide these. No empty C5 model is executed or counted as analysis.
-Context #84 composition is pending; it must join the I1 dispatcher rather than
-register a second I1 checker. This entry point neither authenticates captures
-nor replays D3 programs.
+Binary context analysis joins the same I1 dispatcher. Supply paired
+`--context-ci-run RUN --context-ci-artifact ARTIFACT` and repeat
+`--context-program OBJECT PROGRAM`. The entry point calls the production
+`acquire_ci_build` interface, then public `select_context_call` to resolve the
+actual target before choosing its catalog root. No caller credential, prediction
+JSON, expected outcome or verifier log substitutes for admission. It never
+replays programs. Build identity and booted replay identity remain distinct.
+
+Program-specific context accounting is separate from rule routing. An explicit
+outside-rule target stays outside applicability and does not stop another valid
+program; unsupported selection or an absent graph root stays unresolved. Hard
+ELF/build contradictions still fail. Only analyzed subjects annotate applicable
+null-obligation routing rows; those rows do not establish all programs or facets.
 
 Statuses are unsupported, applicability_unresolved, analyzed_unresolved,
 analyzed_historical and not_applicable_to_rule. The last is solely explicit rule
 root applicability, never whole-family nonapplicability. Each root/rule has one
 row per obligation, or exactly one row with `obligation: null` when it has none.
 Null-obligation rows retain requirement facets such as `requires.contexts`;
-they do not invent memory accesses or execute #84. Wildcard applicability is
+they do not invent memory accesses or imply program execution. Wildcard applicability is
 handled identically for both row types. Duplicate subjects are rejected.
 
 Rule applicability alone does not establish obligation applicability. Without
@@ -57,9 +67,12 @@ not copied into observed mechanisms.
 
 Exit 3 means execution completed with unresolved/unsupported scope. Exit 2
 means invalid inputs, duplicate registration or output collision. Outputs are
-exclusive, deterministic UTF-8 JSON. No default auto-registration, workflow,
-shared schema or analyzer implementation changes are included.
+exclusive, deterministic UTF-8 JSON, serialized before opening the output so
+serialization failure creates no partial file. Schema errors show a concise JSON
+path. All current executions leave unassessed scopes/flat UNKNOWN findings, so
+the CLI conservatively retains exit 3; no completed whole-family state or safety
+success exit is introduced by routing cleanup.
 
-Tests: `python -m unittest checker.tests.test_execute -v`. Disposable combination
-with #83/#90/#56 exercises real C3/C4/C6 execution and validates the resulting
-findings. This is integration routing, not completion of C7 or validated D7.
+Tests: `python -m unittest checker.tests.test_execute checker.tests.test_execute_context checker.tests.test_post_merge_cli -v`.
+Actual original-IR and admitted-build executions retain their own input identities.
+Integration routing is not completion of C7 or validated D7.

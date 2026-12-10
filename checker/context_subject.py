@@ -10,6 +10,7 @@ from dataclasses import asdict, dataclass
 import json
 from pathlib import Path
 import yaml
+import jsonschema
 
 from . import context
 from .context_binary import (
@@ -131,7 +132,8 @@ def _bind_catalog(catalog, root):
         raise ValueError('context catalog source version/full commit mismatch')
     matches = [r for family in catalog['invariants'] if family['id'] == 'I1'
                for r in family['rules'] if r['id'] == RULE]
-    if len(matches) != 1 or root not in ROOTS or root not in matches[0]['applies_to']:
+    if (len(matches) != 1 or root not in ROOTS
+            or not (root in matches[0]['applies_to'] or '*' in matches[0]['applies_to'])):
         raise ValueError('context rule/root applicability missing or ambiguous')
     rule = matches[0]
     # Do not silently reinterpret a different future catalog contract.
@@ -292,6 +294,17 @@ def _selected_call(program, local, kernel, budget):
     return chosen, tuple(sorted(resolutions.values(), key=lambda r: r.extern)), gaps
 
 
+def select_context_call(program: ElfProgram, object_btf: BtfTypes, kernel_btf: BtfTypes,
+                        budget: int = 4096):
+    """Resolve the bounded weak-extern choice BEFORE selecting a catalog root.
+
+    Returns (selected (byte offset, resolution) or None, resolutions, gaps).
+    This is binary target evidence only, never permission or build admission.
+    Unsupported profiles fail closed through Unsupported or explicit gaps.
+    """
+    return _selected_call(program, object_btf, kernel_btf, budget)
+
+
 def predict_context(program: ElfProgram, catalog: dict, root: str, *,
                     object_btf: BtfTypes | None = None, kernel_btf: BtfTypes | None = None,
                     kernel_btf_sha256: str | None = None, kernel_build=None,
@@ -314,7 +327,7 @@ def predict_context(program: ElfProgram, catalog: dict, root: str, *,
             raise ValueError('invalid kernel BTF digest')
         try:
             caller = _caller(program, object_btf, kernel_btf)
-            chosen, resolutions, more = _selected_call(program, object_btf, kernel_btf, budget)
+            chosen, resolutions, more = select_context_call(program, object_btf, kernel_btf, budget)
             gaps.extend(more)
             if chosen is not None:
                 offset, result = chosen
@@ -462,6 +475,9 @@ def main(argv=None):
         else:
             print(text, end='')
         return 3 if prediction.permission == context.Permission.UNKNOWN else 0
+    except jsonschema.ValidationError as exc:
+        print(f'context input error: {exc.json_path}: {exc.message}', file=__import__('sys').stderr)
+        return 2
     except (ValueError, OSError, KeyError, TypeError, yaml.YAMLError) as exc:
         print(f'context input error: {exc}', file=__import__('sys').stderr)
         return 2
