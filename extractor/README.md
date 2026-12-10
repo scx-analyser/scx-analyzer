@@ -199,8 +199,9 @@ The callbr regressions use synthetic IR; they are not a real-kernel extraction o
 
 Not modelled: `cond` for `if`s that are not guards (an event inside a plain `if`/`else` has no `cond`), loops, and
 conditions computed by `switch` statements. Every `writes` entry has a `write`/`atomic` event and every callee a
-`call` event; two calls to the same target on one line are two sites. On v7.1: 187 guards, 22 locks, 30 unlocks,
-24 assertions, 44 errors, 36 warns, 98 writes, 17 atomics; 71 events carry the `cond` of the guard they belong to.
+`call` event; two calls to the same target on one line are two sites. On v7.1: 202 guards (15 of them on jump-label
+`asm goto`s), 22 locks, 30 unlocks, 24 assertions, 44 errors, 36 warns, 98 writes, 17 atomics; 79 events carry the
+`cond` of the guard they belong to.
 
 ### Indirect calls (B7)
 
