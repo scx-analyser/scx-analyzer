@@ -549,10 +549,10 @@ invariants:
           locks:
             - {lock: irqs_disabled, state: held, where: access_site, note: "lockdep_assert_irqs_disabled() in scx_dsq_insert_preamble() (8102); context condition"}
         obligations:
-          - id: direct
-            access: {struct: task_struct, fields: [scx.ddsp_dsq_id, scx.ddsp_enq_flags], op: write, instance: p}
+          - id: direct_dsq_id
+            access: {struct: task_struct, fields: [scx.ddsp_dsq_id], op: write, instance: p}
             sites:
-              - {function: mark_direct_dispatch, file: kernel/sched/ext.c, line: 1793, end_line: 1794}
+              - {function: mark_direct_dispatch, file: kernel/sched/ext.c, line: 1793, note: "p->scx.ddsp_dsq_id = dsq_id"}
             when: "ddsp_task != NULL"
             requires:
               predicates:
@@ -567,6 +567,25 @@ invariants:
             evidence:
               - {kind: runtime_check, file: kernel/sched/ext.c, line: 1779, end_line: 1787, symbol: mark_direct_dispatch}
               - {kind: warn_only, file: kernel/sched/ext.c, line: 1790, end_line: 1791, symbol: mark_direct_dispatch, note: "WARN_ON_ONCE unless the fields are still clear; the write proceeds"}
+          - id: direct_enq_flags
+            access: {struct: task_struct, fields: [scx.ddsp_enq_flags], op: write, instance: p}
+            sites:
+              - {function: mark_direct_dispatch, file: kernel/sched/ext.c, line: 1794, note: "p->scx.ddsp_enq_flags = enq_flags"}
+            when: "ddsp_task != NULL"
+            requires:
+              predicates:
+                - expr: "p == ddsp_task"
+                  captures:
+                    - {var: ddsp_task, expr: "__this_cpu_read(direct_dispatch_task)", function: scx_dsq_insert_commit, file: kernel/sched/ext.c, line: 8132, note: "passed to mark_direct_dispatch() at 8134; the per-CPU variable is overwritten at 1776 before the compare"}
+                  evaluated_at: {function: mark_direct_dispatch, file: kernel/sched/ext.c, line: 1779}
+                  checked_by: [mark_direct_dispatch]
+                  on_failure: return
+                  note: "scx_error at 1781/1784, explicit return at 1787; IS_ERR(ddsp_task) = already direct-dispatched"
+            basis: checked
+            evidence:
+              - {kind: runtime_check, file: kernel/sched/ext.c, line: 1779, end_line: 1787, symbol: mark_direct_dispatch}
+              - {kind: warn_only, file: kernel/sched/ext.c, line: 1790, end_line: 1791, symbol: mark_direct_dispatch, note: "WARN_ON_ONCE unless the fields are still clear; the write proceeds"}
+            note: "Second store of the direct-dispatch request, right after direct_dsq_id (1793): same guard and evidence."
           - id: buffered
             access: {struct: scx_dsp_ctx, fields: [buf, cursor], op: write, instance: dspc}
             sites:

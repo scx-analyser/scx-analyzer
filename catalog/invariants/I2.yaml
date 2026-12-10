@@ -66,10 +66,28 @@ invariants:
           locks:
             - {lock: bpf_spin_lock, state: not_held, where: access_site, note: "kfunc-wide context condition (I1), not ownership"}
         obligations:
-          - id: link_once
-            access: {struct: task_struct, fields: [scx.dsq, scx.dsq_list.node, scx.dsq_priq], op: write, instance: p}
+          - id: link_once_priq
+            access: {struct: task_struct, fields: [scx.dsq_priq], op: write, instance: p}
             sites:
-              - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1568, end_line: 1614, note: "rb_add / list_add*, dsq_inc_nr 1613, p->scx.dsq = dsq 1614"}
+              - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1568, note: "rb_add(&p->scx.dsq_priq, &dsq->priq, ...), priq DSQs only"}
+            requires:
+              predicates:
+                - expr: "!p->scx.dsq && list_empty(&p->scx.dsq_list.node) && RB_EMPTY_NODE(&p->scx.dsq_priq)"
+                  evaluated_at: {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1524, end_line: 1526}
+                  checked_by: [dispatch_enqueue]
+                  on_failure: continue
+                  note: "WARN_ON_ONCE only; the enqueue proceeds and would corrupt the rbtree."
+            basis: documented
+            evidence:
+              - {kind: warn_only, file: kernel/sched/ext.c, line: 1524, end_line: 1526, symbol: dispatch_enqueue, note: "WARN_ON_ONCE(p->scx.dsq || !list_empty(...)); WARN_ON_ONCE(ON_PRIQ || !RB_EMPTY_NODE(...))"}
+            note: "One of three link_once_* obligations, one per field, for the same insertion (1568-1614); all three carry the same precondition."
+          - id: link_once_node
+            access: {struct: task_struct, fields: [scx.dsq_list.node], op: write, instance: p}
+            sites:
+              - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1579, note: "list_add after the previous priq task; the same line also writes the neighbours' links (prev's dsq_list.node.next, and the next task's node or the head), not only p's"}
+              - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1582, note: "list_add at the head, priq DSQ"}
+              - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1593, note: "list_add, SCX_ENQ_HEAD / SCX_ENQ_PREEMPT"}
+              - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1603, note: "list_add_tail"}
             requires:
               predicates:
                 - expr: "!p->scx.dsq && list_empty(&p->scx.dsq_list.node) && RB_EMPTY_NODE(&p->scx.dsq_priq)"
@@ -80,11 +98,62 @@ invariants:
             basis: documented
             evidence:
               - {kind: warn_only, file: kernel/sched/ext.c, line: 1524, end_line: 1526, symbol: dispatch_enqueue, note: "WARN_ON_ONCE(p->scx.dsq || !list_empty(...)); WARN_ON_ONCE(ON_PRIQ || !RB_EMPTY_NODE(...))"}
-              - {kind: warn_only, file: kernel/sched/ext.c, line: 1858, symbol: direct_dispatch, note: "same WARN before linking into ddsp_deferred_locals"}
-          - id: relink_local
-            access: {struct: task_struct, fields: [scx.dsq, scx.dsq_list.node], op: write, instance: p}
+          - id: link_once_deferred_node
+            access: {struct: task_struct, fields: [scx.dsq_list.node], op: write, instance: p}
             sites:
-              - {function: move_local_task_to_local_dsq, file: kernel/sched/ext.c, line: 2261, end_line: 2267, note: "list_add[_tail], dsq_inc_nr 2266, p->scx.dsq = dst_dsq 2267 overwrites the retained src_dsq"}
+              - {function: direct_dispatch, file: kernel/sched/ext.c, line: 1859, note: "list_add_tail(&p->scx.dsq_list.node, &rq->scx.ddsp_deferred_locals) (1859-1860)"}
+            requires:
+              predicates:
+                - expr: "!p->scx.dsq && list_empty(&p->scx.dsq_list.node)"
+                  evaluated_at: {function: direct_dispatch, file: kernel/sched/ext.c, line: 1858}
+                  checked_by: [direct_dispatch]
+                  on_failure: continue
+                  note: "WARN_ON_ONCE only; the link proceeds and would corrupt the list."
+            basis: documented
+            evidence:
+              - {kind: warn_only, file: kernel/sched/ext.c, line: 1858, symbol: direct_dispatch, note: "WARN_ON_ONCE(p->scx.dsq || !list_empty(&p->scx.dsq_list.node)) before linking into ddsp_deferred_locals"}
+            note: "A SCX_DSQ_LOCAL_ON direct dispatch to another CPU's local DSQ is parked on this rq's ddsp_deferred_locals list (1830-1836, under task_rq(p)'s lock), not on a DSQ, so p->scx.dsq stays NULL and only the node is linked. process_ddsp_deferred_locals() unlinks it (list_del_init 3985) before dispatch_to_local_dsq() links p into the target DSQ. Kept apart from link_once_node because the precondition is checked here (1858), not at dispatch_enqueue 1524-1526, and has no priq part."
+          - id: link_once_dsq
+            access: {struct: task_struct, fields: [scx.dsq], op: write, instance: p}
+            sites:
+              - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1614, note: "p->scx.dsq = dsq, right after dsq_inc_nr 1613"}
+            requires:
+              predicates:
+                - expr: "!p->scx.dsq && list_empty(&p->scx.dsq_list.node) && RB_EMPTY_NODE(&p->scx.dsq_priq)"
+                  evaluated_at: {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1524, end_line: 1526}
+                  checked_by: [dispatch_enqueue]
+                  on_failure: continue
+                  note: "WARN_ON_ONCE only; the enqueue proceeds and overwrites p->scx.dsq."
+            basis: documented
+            evidence:
+              - {kind: warn_only, file: kernel/sched/ext.c, line: 1524, end_line: 1526, symbol: dispatch_enqueue, note: "WARN_ON_ONCE(p->scx.dsq || !list_empty(...)); WARN_ON_ONCE(ON_PRIQ || !RB_EMPTY_NODE(...))"}
+          - id: relink_local_node
+            access: {struct: task_struct, fields: [scx.dsq_list.node], op: write, instance: p}
+            sites:
+              - {function: move_local_task_to_local_dsq, file: kernel/sched/ext.c, line: 2262, note: "list_add, SCX_ENQ_HEAD / SCX_ENQ_PREEMPT"}
+              - {function: move_local_task_to_local_dsq, file: kernel/sched/ext.c, line: 2264, note: "list_add_tail"}
+            requires:
+              locks:
+                - {lock: dsq, instance: src_dsq, state: held, note: "keeps p owned between the unlink and the relink"}
+                - {lock: rq, instance: dst_rq, state: held}
+              predicates:
+                - expr: "p->scx.dsq == src_dsq && list_empty(&p->scx.dsq_list.node) && RB_EMPTY_NODE(&p->scx.dsq_priq)"
+                  note: "Established, not checked: see relink_local_dsq."
+            basis: checked
+            evidence:
+              - {kind: lockdep_assert, file: kernel/sched/ext.c, line: 2256, end_line: 2257, symbol: move_local_task_to_local_dsq, note: "src_dsq->lock and dst_rq"}
+              - {kind: kernel_comment, file: kernel/sched/ext.c, line: 2255, symbol: move_local_task_to_local_dsq, note: "@dsq is locked and @p is on @dst_rq"}
+            paths:
+              - root: scx_bpf_dsq_move_to_local___v2
+                steps:
+                  - {function: scx_bpf_dsq_move_to_local___v2, file: kernel/sched/ext.c, line: 8538, call: "consume_dispatch_q(sch, dspc->rq, dsq, enq_flags)", held: [{lock: rq, instance: dspc->rq}]}
+                  - {function: consume_dispatch_q, file: kernel/sched/ext.c, line: 2543, call: "move_local_task_to_local_dsq(sch, p, enq_flags, dsq, rq)", held: [{lock: rq, instance: rq}, {lock: dsq, instance: dsq}], note: "task_unlink_from_dsq(p, dsq) at 2542: nodes empty, p->scx.dsq == dsq retained"}
+                  - {function: move_local_task_to_local_dsq, file: kernel/sched/ext.c, line: 2264, held: [{lock: rq, instance: dst_rq}, {lock: dsq, instance: src_dsq}], note: "2262 instead with SCX_ENQ_HEAD / SCX_ENQ_PREEMPT"}
+            note: "Expected-accept case (as relink_local_dsq): the node is linked while p->scx.dsq == src_dsq is still set. It must not be reported against link_once_node."
+          - id: relink_local_dsq
+            access: {struct: task_struct, fields: [scx.dsq], op: write, instance: p}
+            sites:
+              - {function: move_local_task_to_local_dsq, file: kernel/sched/ext.c, line: 2267, note: "p->scx.dsq = dst_dsq overwrites the retained src_dsq, after dsq_inc_nr 2266"}
             requires:
               locks:
                 - {lock: dsq, instance: src_dsq, state: held, note: "keeps p owned between the unlink and the relink"}
@@ -102,12 +171,12 @@ invariants:
                   - {function: scx_bpf_dsq_move_to_local___v2, file: kernel/sched/ext.c, line: 8538, call: "consume_dispatch_q(sch, dspc->rq, dsq, enq_flags)", held: [{lock: rq, instance: dspc->rq}]}
                   - {function: consume_dispatch_q, file: kernel/sched/ext.c, line: 2543, call: "move_local_task_to_local_dsq(sch, p, enq_flags, dsq, rq)", held: [{lock: rq, instance: rq}, {lock: dsq, instance: dsq}], note: "task_unlink_from_dsq(p, dsq) at 2542: nodes empty, p->scx.dsq == dsq retained"}
                   - {function: move_local_task_to_local_dsq, file: kernel/sched/ext.c, line: 2267, held: [{lock: rq, instance: dst_rq}, {lock: dsq, instance: src_dsq}]}
-            note: "Expected-accept case: the consume path above reaches 2261-2267 with a non-NULL p->scx.dsq (== src_dsq) and empty linkage nodes. It must not be reported against link_once."
-          - id: dsq_links
-            access: {struct: scx_dispatch_q, fields: [list, priq], op: write, instance: dsq}
+            note: "Expected-accept case: the consume path above reaches 2262-2267 with a non-NULL p->scx.dsq (== src_dsq) and empty linkage nodes. It must not be reported against link_once_dsq."
+          - id: dsq_priq_link
+            access: {struct: scx_dispatch_q, fields: [priq], op: write, instance: dsq}
             sites:
-              - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1568, end_line: 1605, note: "rb_add 1568, list_add* 1579-1603"}
-              - {function: task_unlink_from_dsq, file: kernel/sched/ext.c, line: 1652, end_line: 1657, note: "rb_erase 1652, list_del_init 1657"}
+              - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1568, note: "rb_add"}
+              - {function: task_unlink_from_dsq, file: kernel/sched/ext.c, line: 1652, note: "rb_erase"}
             when: "dsq->id != SCX_DSQ_LOCAL"
             requires:
               locks:
@@ -118,6 +187,24 @@ invariants:
               - {kind: lockdep_assert, file: kernel/sched/ext.c, line: 1729, symbol: dispatch_dequeue_locked}
               - {kind: lockdep_assert, file: kernel/sched/ext.c, line: 2412, symbol: unlink_dsq_and_lock_src_rq}
             note: "nr is updated by the same callers in the same critical section, see nr_with_list."
+          - id: dsq_list_link
+            access: {struct: scx_dispatch_q, fields: [list], op: write, instance: dsq}
+            sites:
+              - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1579, note: "list_add after prev: stores to dsq->list.prev only through the neighbour, when prev is the last entry"}
+              - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1582, note: "list_add(&p->scx.dsq_list.node, &dsq->list)"}
+              - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1593, note: "list_add(&p->scx.dsq_list.node, &dsq->list)"}
+              - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1603, note: "list_add_tail(&p->scx.dsq_list.node, &dsq->list)"}
+              - {function: task_unlink_from_dsq, file: kernel/sched/ext.c, line: 1657, note: "list_del_init: stores to dsq->list only through the neighbours, when p is the first or last entry"}
+            when: "dsq->id != SCX_DSQ_LOCAL"
+            requires:
+              locks:
+                - {lock: dsq, instance: dsq, state: held}
+            basis: observed
+            evidence:
+              - {kind: acquired_on_path, file: kernel/sched/ext.c, line: 1528, end_line: 1530, symbol: dispatch_enqueue}
+              - {kind: lockdep_assert, file: kernel/sched/ext.c, line: 1729, symbol: dispatch_dequeue_locked}
+              - {kind: lockdep_assert, file: kernel/sched/ext.c, line: 2412, symbol: unlink_dsq_and_lock_src_rq}
+            note: "1579 and 1657 write the head only through a neighbour pointer, so a field-level extractor may not attribute them to dsq->list; the task-side store on the same line is link_once_node / move_unlink_node. Both lines also write the neighbouring tasks' scx.dsq_list.node, not only p's: an instance-aware check of instance p should not expect these lines to touch p alone."
           - id: nr_with_list
             access: {struct: scx_dispatch_q, fields: [nr], op: write, instance: dsq}
             sites:
@@ -176,7 +263,7 @@ invariants:
           - {file: kernel/sched/ext.c, line: 1646, end_line: 1733, symbol: task_unlink_from_dsq}
 
       - id: I2.ops_state.transitions
-        title: "p->scx.ops_state moves only NONE->QUEUEING->QUEUED->DISPATCHING->NONE (plus QUEUEING->NONE and QUEUED->NONE), with set_release exits and cmpxchg claims"
+        title: "p->scx.ops_state moves only NONE->QUEUEING->QUEUED->DISPATCHING->NONE (plus QUEUEING->NONE, QUEUED->NONE and the NONE->NONE release of a direct dispatch), with set_release exits and cmpxchg claims"
         description: >-
           ops_state is the ownership token between the SCX core and the BPF
           scheduler (ext_internal.h:1240-1310). do_enqueue_task() enters
@@ -188,18 +275,28 @@ invariants:
           try_cmpxchg, otherwise busy-waits (wait_ops_state, load_acquire) for
           DISPATCHING to end. DISPATCHING is left with set_release to NONE once
           p is on its DSQ (dispatch_enqueue with SCX_ENQ_CLEAR_OPSS) or handed
-          to holding_cpu (dispatch_to_local_dsq).
+          to holding_cpu (dispatch_to_local_dsq). A direct dispatch from
+          ops.enqueue() / ops.select_cpu() (scx_bpf_dsq_insert*) only records
+          the request in p->scx.ddsp_*, and only for the task this CPU is
+          enqueueing or selecting a CPU for. After ops.enqueue() that request
+          sends do_enqueue_task() to direct_dispatch() instead of QUEUEING ->
+          QUEUED, and QUEUEING is left for NONE: at 1849 for a remote CPU's
+          local DSQ (1836), otherwise by dispatch_enqueue() with
+          SCX_ENQ_CLEAR_OPSS (1868 -> 1643). After ops.select_cpu() the jump
+          to direct (1918) comes before QUEUEING is set (1942), so ops_state
+          stays NONE.
         category: ownership_state
         status: source_verified
         role: protection
         objects:
-          - {struct: task_struct, fields: [scx.ops_state]}
+          - {struct: task_struct, fields: [scx.ops_state, scx.ddsp_dsq_id, scx.ddsp_enq_flags]}
         access: write
         requires:
           transitions:
             - {from: SCX_OPSS_NONE, to: SCX_OPSS_QUEUEING, op: set, lock: rq, sites: [do_enqueue_task]}
             - {from: SCX_OPSS_QUEUEING, to: SCX_OPSS_QUEUED, op: set_release, lock: rq, sites: [do_enqueue_task]}
             - {from: SCX_OPSS_QUEUEING, to: SCX_OPSS_NONE, op: set_release, lock: rq, sites: [direct_dispatch, dispatch_enqueue]}
+            - {from: SCX_OPSS_NONE, to: SCX_OPSS_NONE, op: set_release, lock: rq, sites: [dispatch_enqueue, dispatch_to_local_dsq]}
             - {from: SCX_OPSS_QUEUED, to: SCX_OPSS_DISPATCHING, op: cmpxchg, sites: [finish_dispatch]}
             - {from: SCX_OPSS_QUEUED, to: SCX_OPSS_NONE, op: cmpxchg, lock: rq, sites: [ops_dequeue]}
             - {from: SCX_OPSS_DISPATCHING, to: SCX_OPSS_NONE, op: set_release, sites: [dispatch_enqueue, dispatch_to_local_dsq]}
@@ -265,6 +362,7 @@ invariants:
             evidence:
               - {kind: runtime_check, file: kernel/sched/ext.c, line: 2127, end_line: 2128, symbol: ops_dequeue, note: "after waiting out DISPATCHING, BUG_ON(ops_state != NONE)"}
               - {kind: kernel_comment, file: kernel/sched/ext.c, line: 2094, end_line: 2103, symbol: ops_dequeue}
+            note: "Not reachable from a kfunc root by direct calls: ops_dequeue() is called only from dequeue_task_scx() (2166) and set_next_task_scx() (2974), which are ext_sched_class hooks (.dequeue_task 4548, .set_next_task 4557). Through the indirect hook a kfunc does reach ops_dequeue(): scx_bpf_dsq_move_to_local -> consume_dispatch_q -> consume_remote_task 2433 -> move_remote_task_to_local_dsq -> deactivate_task 2291 -> dequeue_task (core.c 2197, p->sched_class->dequeue_task) -> dequeue_task_scx -> ops_dequeue 2166. There p was on a DSQ. Once its publication is complete (the NONE store at 1643) ops_state is NONE; for a non-local insert dispatch_enqueue() drops dsq->lock at 1635 before that store, so p can still be DISPATCHING there, which ops_dequeue waits out (2127). This describes the completed-publication case; no value is claimed for every interleaving. 2083 is read in every case (see waiter_acquire_dequeue). No path is listed: paths are direct-call chains, and this claim races with finish_dispatch (claim_qseq) outside any kfunc."
           - id: exit_release
             access: {struct: task_struct, fields: [scx.ops_state], op: atomic, ordering: release, instance: p}
             sites:
@@ -291,22 +389,106 @@ invariants:
                   - {function: flush_dispatch_buf, file: kernel/sched/ext.c, line: 2757, call: "finish_dispatch(sch, rq, ent->task, ent->qseq, ent->dsq_id, ent->enq_flags)", held: [{lock: rq, instance: rq}]}
                   - {function: finish_dispatch, file: kernel/sched/ext.c, line: 2746, call: "dispatch_enqueue(sch, rq, dsq, p, enq_flags | SCX_ENQ_CLEAR_OPSS)", held: [{lock: rq, instance: rq}]}
                   - {function: dispatch_enqueue, file: kernel/sched/ext.c, line: 1643, held: [{lock: rq, instance: rq}], note: "non-local DSQ: linked under dsq->lock (1529-1635), DISPATCHING -> NONE after the unlock"}
+          - id: direct_dispatch_request_dsq_id
+            access: {struct: task_struct, fields: [scx.ddsp_dsq_id], op: write, instance: p}
+            sites:
+              - {function: mark_direct_dispatch, file: kernel/sched/ext.c, line: 1793, note: "p->scx.ddsp_dsq_id = dsq_id"}
+            requires:
+              predicates:
+                - expr: "scx_task_on_sched(sch, p)"
+                  evaluated_at: {function: scx_dsq_insert_preamble, file: kernel/sched/ext.c, line: 8115}
+                  checked_by: [scx_dsq_insert_preamble]
+                  on_failure: return
+                  note: "SCX_EV_INSERT_NOT_OWNED and return false (8116-8117); no scx_error"
+                - expr: "p == ddsp_task"
+                  evaluated_at: {function: mark_direct_dispatch, file: kernel/sched/ext.c, line: 1779}
+                  checked_by: [mark_direct_dispatch]
+                  on_failure: return
+                  note: "ddsp_task = this CPU's direct_dispatch_task (8132): p while ops.enqueue() runs (do_enqueue_task 1944-1950, ops_state QUEUEING since 1942) or while ops.select_cpu() runs (select_task_rq_scx 3334-3342, ops_state NONE); ERR_PTR(-ESRCH) after a first direct dispatch (1776). Otherwise scx_error (1781 / 1784) and return (1787)."
+            basis: checked
+            evidence:
+              - {kind: runtime_check, file: kernel/sched/ext.c, line: 1779, end_line: 1788, symbol: mark_direct_dispatch, note: "scx_error 'already direct-dispatched' / 'scheduling for ... but trying to direct-dispatch ...', then return"}
+              - {kind: runtime_check, file: kernel/sched/ext.c, line: 8115, end_line: 8118, symbol: scx_dsq_insert_preamble}
+              - {kind: warn_only, file: kernel/sched/ext.c, line: 1790, end_line: 1791, symbol: mark_direct_dispatch, note: "WARN_ON_ONCE if a request is already recorded; the store proceeds"}
+            paths:
+              - root: scx_bpf_dsq_insert___v2
+                entry:
+                  - {function: do_enqueue_task, file: kernel/sched/ext.c, line: 1948, note: "SCX_CALL_OP_TASK(sch, enqueue, rq, p, enq_flags) with rq = task_rq(p) locked; direct_dispatch_task = p (1946)"}
+                steps:
+                  - {function: scx_bpf_dsq_insert___v2, file: kernel/sched/ext.c, line: 8212, call: "scx_dsq_insert_commit(sch, p, dsq_id, enq_flags)", held: [{lock: rq, instance: task_rq(p)}], note: "scx_dsq_insert_preamble() passed at 8204"}
+                  - {function: scx_dsq_insert_commit, file: kernel/sched/ext.c, line: 8134, call: "mark_direct_dispatch(sch, ddsp_task, p, dsq_id, enq_flags)", held: [{lock: rq, instance: task_rq(p)}], note: "ddsp_task non-NULL (8132-8133)"}
+                  - {function: mark_direct_dispatch, file: kernel/sched/ext.c, line: 1793, held: [{lock: rq, instance: task_rq(p)}]}
+              - root: __scx_bpf_dsq_insert_vtime
+                entry:
+                  - {function: do_enqueue_task, file: kernel/sched/ext.c, line: 1948, note: "SCX_CALL_OP_TASK(sch, enqueue, rq, p, enq_flags) with rq = task_rq(p) locked; direct_dispatch_task = p (1946)"}
+                steps:
+                  - {function: __scx_bpf_dsq_insert_vtime, file: kernel/sched/ext.c, line: 8297, call: "scx_dsq_insert_vtime(sch, p, args->dsq_id, args->slice, args->vtime, args->enq_flags)", held: [{lock: rq, instance: task_rq(p)}]}
+                  - {function: scx_dsq_insert_vtime, file: kernel/sched/ext.c, line: 8240, call: "scx_dsq_insert_commit(sch, p, dsq_id, enq_flags | SCX_ENQ_DSQ_PRIQ)", held: [{lock: rq, instance: task_rq(p)}], note: "scx_dsq_insert_preamble() passed at 8230"}
+                  - {function: scx_dsq_insert_commit, file: kernel/sched/ext.c, line: 8134, call: "mark_direct_dispatch(sch, ddsp_task, p, dsq_id, enq_flags)", held: [{lock: rq, instance: task_rq(p)}]}
+                  - {function: mark_direct_dispatch, file: kernel/sched/ext.c, line: 1793, held: [{lock: rq, instance: task_rq(p)}]}
+            note: "The insert kfuncs' own write in the ops_state protocol: the recorded request makes do_enqueue_task() go to direct_dispatch() (1918-1919 after ops.select_cpu(), 1951-1952 after ops.enqueue()), which leaves QUEUEING for NONE: exit_release 1849 for a remote CPU's local DSQ (1836), otherwise dispatch_enqueue() with SCX_ENQ_CLEAR_OPSS (1868 -> 1643). After ops.select_cpu() the jump to direct (1918) comes before QUEUEING is set (1942), so there ops_state stays NONE and no QUEUEING -> NONE edge is taken. scx_bpf_dsq_insert and scx_bpf_dsq_insert_vtime reach the same commit through scx_bpf_dsq_insert___v2 (8224) and scx_dsq_insert_vtime (8326). From ops.select_cpu() the rq lock is not held (only p->pi_lock), so no lock is required here; the rq lock is I1's. From ops.dispatch() (ddsp_task NULL) the kfunc only appends to the per-CPU dispatch buffer and records the QSEQ (8145, the capture of claim_qseq); the claim itself runs later in finish_dispatch()."
+          - id: direct_dispatch_request_enq_flags
+            access: {struct: task_struct, fields: [scx.ddsp_enq_flags], op: write, instance: p}
+            sites:
+              - {function: mark_direct_dispatch, file: kernel/sched/ext.c, line: 1794, note: "p->scx.ddsp_enq_flags = enq_flags"}
+            requires:
+              predicates:
+                - expr: "scx_task_on_sched(sch, p)"
+                  evaluated_at: {function: scx_dsq_insert_preamble, file: kernel/sched/ext.c, line: 8115}
+                  checked_by: [scx_dsq_insert_preamble]
+                  on_failure: return
+                  note: "SCX_EV_INSERT_NOT_OWNED and return false (8116-8117); no scx_error"
+                - expr: "p == ddsp_task"
+                  evaluated_at: {function: mark_direct_dispatch, file: kernel/sched/ext.c, line: 1779}
+                  checked_by: [mark_direct_dispatch]
+                  on_failure: return
+                  note: "ddsp_task = this CPU's direct_dispatch_task (8132): p while ops.enqueue() runs (do_enqueue_task 1944-1950, ops_state QUEUEING since 1942) or while ops.select_cpu() runs (select_task_rq_scx 3334-3342, ops_state NONE); ERR_PTR(-ESRCH) after a first direct dispatch (1776). Otherwise scx_error (1781 / 1784) and return (1787)."
+            basis: checked
+            evidence:
+              - {kind: runtime_check, file: kernel/sched/ext.c, line: 1779, end_line: 1788, symbol: mark_direct_dispatch, note: "scx_error 'already direct-dispatched' / 'scheduling for ... but trying to direct-dispatch ...', then return"}
+              - {kind: runtime_check, file: kernel/sched/ext.c, line: 8115, end_line: 8118, symbol: scx_dsq_insert_preamble}
+              - {kind: warn_only, file: kernel/sched/ext.c, line: 1790, end_line: 1791, symbol: mark_direct_dispatch, note: "WARN_ON_ONCE if a request is already recorded; the store proceeds"}
+            paths:
+              - root: scx_bpf_dsq_insert___v2
+                entry:
+                  - {function: do_enqueue_task, file: kernel/sched/ext.c, line: 1948, note: "SCX_CALL_OP_TASK(sch, enqueue, rq, p, enq_flags) with rq = task_rq(p) locked; direct_dispatch_task = p (1946)"}
+                steps:
+                  - {function: scx_bpf_dsq_insert___v2, file: kernel/sched/ext.c, line: 8212, call: "scx_dsq_insert_commit(sch, p, dsq_id, enq_flags)", held: [{lock: rq, instance: task_rq(p)}], note: "scx_dsq_insert_preamble() passed at 8204"}
+                  - {function: scx_dsq_insert_commit, file: kernel/sched/ext.c, line: 8134, call: "mark_direct_dispatch(sch, ddsp_task, p, dsq_id, enq_flags)", held: [{lock: rq, instance: task_rq(p)}], note: "ddsp_task non-NULL (8132-8133)"}
+                  - {function: mark_direct_dispatch, file: kernel/sched/ext.c, line: 1794, held: [{lock: rq, instance: task_rq(p)}]}
+              - root: __scx_bpf_dsq_insert_vtime
+                entry:
+                  - {function: do_enqueue_task, file: kernel/sched/ext.c, line: 1948, note: "SCX_CALL_OP_TASK(sch, enqueue, rq, p, enq_flags) with rq = task_rq(p) locked; direct_dispatch_task = p (1946)"}
+                steps:
+                  - {function: __scx_bpf_dsq_insert_vtime, file: kernel/sched/ext.c, line: 8297, call: "scx_dsq_insert_vtime(sch, p, args->dsq_id, args->slice, args->vtime, args->enq_flags)", held: [{lock: rq, instance: task_rq(p)}]}
+                  - {function: scx_dsq_insert_vtime, file: kernel/sched/ext.c, line: 8240, call: "scx_dsq_insert_commit(sch, p, dsq_id, enq_flags | SCX_ENQ_DSQ_PRIQ)", held: [{lock: rq, instance: task_rq(p)}], note: "scx_dsq_insert_preamble() passed at 8230"}
+                  - {function: scx_dsq_insert_commit, file: kernel/sched/ext.c, line: 8134, call: "mark_direct_dispatch(sch, ddsp_task, p, dsq_id, enq_flags)", held: [{lock: rq, instance: task_rq(p)}]}
+                  - {function: mark_direct_dispatch, file: kernel/sched/ext.c, line: 1794, held: [{lock: rq, instance: task_rq(p)}]}
+            note: "Second store of the direct-dispatch request (1794), right after direct_dispatch_request_dsq_id (1793): same guards, paths and role in the ops_state protocol (see that note)."
           - id: waiter_acquire
             access: {struct: task_struct, fields: [scx.ops_state], op: atomic, ordering: acquire, instance: p}
             sites:
               - {function: wait_ops_state, file: kernel/sched/ext.c, line: 1080}
-              - {function: ops_dequeue, file: kernel/sched/ext.c, line: 2083}
             basis: documented
             evidence:
               - {kind: kernel_comment, file: kernel/sched/ext.c, line: 1066, end_line: 1075, symbol: wait_ops_state, note: "load_acquire pairs with the exit set_release"}
+            note: "Only the acquire ordering is required. No value is required at this read: in wait_ops_state (1078-1080) reading == opss is a valid loop iteration and != opss is the exit. The callers (ops_dequeue 2127 on DISPATCHING, finish_dispatch 2735 on QUEUEING) only pass QUEUEING / DISPATCHING (1071-1072); that is a call-site fact, not a precondition of the read. Expected-accept case: an unchanged-state iteration of wait_ops_state."
+          - id: waiter_acquire_dequeue
+            access: {struct: task_struct, fields: [scx.ops_state], op: atomic, ordering: acquire, instance: p}
+            sites:
+              - {function: ops_dequeue, file: kernel/sched/ext.c, line: 2083}
+            basis: documented
+            evidence:
               - {kind: kernel_comment, file: kernel/sched/ext.c, line: 2082, symbol: ops_dequeue, note: "acquire ensures that we see the preceding updates on QUEUED"}
-            note: "Only the acquire ordering is required. No value is required at these reads: in wait_ops_state (1078-1080) reading == opss is a valid loop iteration and != opss is the exit; in ops_dequeue (2083) the read initializes opss and every state is then dispatched by the switch. The callers (ops_dequeue 2126 on DISPATCHING, finish_dispatch 2735 on QUEUEING) only pass QUEUEING / DISPATCHING (1071-1072); that is a call-site fact, not a precondition of the read. Expected-accept cases: an unchanged-state iteration of wait_ops_state and the initial ops_dequeue read."
-        applies_to: [scx_bpf_dsq_move_to_local, scx_bpf_dsq_move_to_local___v2]
+            note: "Not reachable from a kfunc root by direct calls: see dequeue_claim. 2083 is reached from a kfunc through the indirect sched_class->dequeue_task hook (scx_bpf_dsq_move_to_local -> ... -> deactivate_task 2291 -> dequeue_task_scx -> ops_dequeue 2166), where it reads NONE once p's publication on the DSQ is complete (1643), or DISPATCHING between the dsq->lock release at 1635 and that store, which the switch waits out (2127). Only the acquire ordering is required; the read initializes opss and every state is then handled by the switch. Expected-accept case: the initial ops_dequeue read."
+        applies_to: [scx_bpf_dsq_move_to_local, scx_bpf_dsq_move_to_local___v2, scx_bpf_dsq_insert, scx_bpf_dsq_insert___v2, scx_bpf_dsq_insert_vtime, __scx_bpf_dsq_insert_vtime]
         enforcement:
           expected: runtime
-          mechanisms: [atomic, lock, warn, guard]
+          mechanisms: [atomic, lock, warn, guard, scx_error]
           sites:
             - {file: kernel/sched/ext.c, line: 1941, symbol: do_enqueue_task, note: "WARN unless NONE"}
+            - {file: kernel/sched/ext.c, line: 1779, end_line: 1788, symbol: mark_direct_dispatch, note: "scx_error unless p is the task being enqueued / selected"}
+            - {file: kernel/sched/ext.c, line: 8115, end_line: 8118, symbol: scx_dsq_insert_preamble, note: "scx_task_on_sched guard"}
             - {file: kernel/sched/ext.c, line: 1851, end_line: 1855, symbol: direct_dispatch, note: "QUEUED/DISPATCHING seen here: WARN and force NONE"}
             - {file: kernel/sched/ext.c, line: 2093, symbol: ops_dequeue, note: "BUG() on QUEUEING"}
             - {file: kernel/sched/ext.c, line: 2128, symbol: ops_dequeue, note: "BUG_ON(!= NONE)"}
@@ -316,7 +498,8 @@ invariants:
           - {file: kernel/sched/ext_internal.h, line: 1239, end_line: 1364, note: "ownership state machine, ordering rules, QSEQ layout"}
           - {file: kernel/sched/ext.c, line: 2681, end_line: 2747, symbol: finish_dispatch}
           - {file: kernel/sched/ext.c, line: 2073, end_line: 2130, symbol: ops_dequeue}
-        notes: "Overlap with I1: queueing_entry, exit_release and claim_qseq / dequeue_claim are at the same sites as I1.ops_state.atomic (queueing_entry, exit_release, claim_cmpxchg). I1 owns the lock and memory-ordering requirement of those atomics; the I2 obligations add the ownership predicates (expected state, QSEQ). A checker should report a site's lock/ordering violation once, under I1, and use I2 only for the state predicates. direct_dispatch() 1851-1855 resets an unexpected QUEUED/DISPATCHING to NONE after a WARN, an edge outside the table; treated as error recovery, not a legal transition. ops_dequeue BUGs (2093, 2128) are the only hard stops."
+          - {file: kernel/sched/ext.c, line: 1766, end_line: 1795, symbol: mark_direct_dispatch}
+        notes: "Overlap with I1: queueing_entry, exit_release and claim_qseq / dequeue_claim are at the same sites as I1.ops_state.atomic (queueing_entry, exit_release, claim_cmpxchg). I1 owns the lock and memory-ordering requirement of those atomics; the I2 obligations add the ownership predicates (expected state, QSEQ). A checker should report a site's lock/ordering violation once, under I1, and use I2 only for the state predicates. direct_dispatch() 1851-1855 resets an unexpected QUEUED/DISPATCHING to NONE after a WARN, an edge outside the table; treated as error recovery, not a legal transition. ops_dequeue BUGs (2093, 2128) are the only hard stops. NONE -> NONE has two routes. (1) Direct dispatch after ops.select_cpu(): do_enqueue_task jumps to direct (1918) before QUEUEING is set (1942), then dispatch_enqueue with SCX_ENQ_CLEAR_OPSS (1868) stores NONE over NONE at 1643. (2) Deferred direct dispatch to another CPU's local DSQ, after ops.enqueue() or ops.select_cpu(): direct_dispatch leaves ops_state NONE (1842, or the QUEUEING -> NONE store at 1849) and parks p on ddsp_deferred_locals (1859); process_ddsp_deferred_locals (3978-3990, rq locked) calls dispatch_to_local_dsq, which stores NONE again at 2622 (remote destination) or through dispatch_enqueue with SCX_ENQ_CLEAR_OPSS at 1643 (2597 same rq, 2604 affinity fallback). The edge does not make an arbitrary entry state into dispatch_to_local_dsq legal: from finish_dispatch it enters DISPATCHING (DISPATCHING -> NONE). direct_dispatch_request_dsq_id / _enq_flags are the same stores and the same p == ddsp_task check (1779) as I1.dsq_insert.commit_guards (direct_dsq_id / direct_enq_flags): a violation there is reported once, under I1; the I2 obligations only place the request in the ops_state protocol."
 
       - id: I2.holding_cpu.handoff
         title: "A CPU that moves a task between rqs owns it through p->scx.holding_cpu and re-validates the claim after switching rq locks"
@@ -484,11 +667,10 @@ invariants:
           locks:
             - {lock: bpf_spin_lock, state: not_held, where: access_site}
         obligations:
-          - id: move
-            access: {struct: task_struct, fields: [scx.dsq, scx.dsq_list.node], op: write, instance: p}
+          - id: move_unlink_node
+            access: {struct: task_struct, fields: [scx.dsq_list.node], op: write, instance: p}
             sites:
-              - {function: task_unlink_from_dsq, file: kernel/sched/ext.c, line: 1657, note: "list_del_init(&p->scx.dsq_list.node); called from move_task_between_dsqs 2489 and dispatch_dequeue_locked 1731"}
-              - {function: dispatch_dequeue_locked, file: kernel/sched/ext.c, line: 1732, note: "p->scx.dsq = NULL; called from move_task_between_dsqs 2503"}
+              - {function: task_unlink_from_dsq, file: kernel/sched/ext.c, line: 1657, note: "list_del_init(&p->scx.dsq_list.node); called from move_task_between_dsqs 2489 and dispatch_dequeue_locked 1731. Also writes the neighbouring tasks' dsq_list.node (or the head), not only p's"}
             requires:
               locks:
                 - {lock: rq, instance: task_rq(p), state: held}
@@ -522,12 +704,72 @@ invariants:
                   - {function: scx_bpf_dsq_move, file: kernel/sched/ext.c, line: 8626, call: "scx_dsq_move((struct bpf_iter_scx_dsq_kern *)it__iter, p, dsq_id, enq_flags)", held: []}
                   - {function: scx_dsq_move, file: kernel/sched/ext.c, line: 8423, call: "move_task_between_dsqs(sch, p, enq_flags, src_dsq, dst_dsq)", held: [{lock: rq, instance: src_rq}, {lock: dsq, instance: src_dsq}]}
                   - {function: move_task_between_dsqs, file: kernel/sched/ext.c, line: 2503, call: "dispatch_dequeue_locked(p, src_dsq)", held: [{lock: rq, instance: src_rq}, {lock: dsq, instance: src_dsq}], note: "non-local destination"}
-                  - {function: dispatch_dequeue_locked, file: kernel/sched/ext.c, line: 1732, held: [{lock: rq, instance: task_rq(p)}, {lock: dsq, instance: dsq}], note: "asserted at 1728-1729; task_unlink_from_dsq (1731) before"}
-            note: "Applies on the paths through move_task_between_dsqs(); the same helpers reached from other callers (consume_dispatch_q, dispatch_dequeue) are covered by I2.dsq_membership.single_dsq. The ownership predicates are evaluated in scx_dsq_move before the call."
-          - id: move_relink
-            access: {struct: task_struct, fields: [scx.dsq, scx.dsq_list.node], op: write, instance: p}
+                  - {function: dispatch_dequeue_locked, file: kernel/sched/ext.c, line: 1731, call: "task_unlink_from_dsq(p, dsq)", held: [{lock: rq, instance: task_rq(p)}, {lock: dsq, instance: dsq}], note: "asserted at 1728-1729"}
+                  - {function: task_unlink_from_dsq, file: kernel/sched/ext.c, line: 1657, held: [{lock: rq, instance: task_rq(p)}, {lock: dsq, instance: dsq}]}
+            note: "Applies on the paths through move_task_between_dsqs(); the same helper reached from other callers (consume_dispatch_q, dispatch_dequeue) is covered by I2.dsq_membership.single_dsq. The ownership predicates are evaluated in scx_dsq_move before the call."
+          - id: move_clear_dsq
+            access: {struct: task_struct, fields: [scx.dsq], op: write, instance: p}
             sites:
-              - {function: move_local_task_to_local_dsq, file: kernel/sched/ext.c, line: 2262, end_line: 2264, note: "list_add / list_add_tail of dsq_list.node"}
+              - {function: dispatch_dequeue_locked, file: kernel/sched/ext.c, line: 1732, note: "p->scx.dsq = NULL; called from move_task_between_dsqs 2503"}
+            requires:
+              locks:
+                - {lock: rq, instance: task_rq(p), state: held}
+                - {lock: dsq, instance: dsq, state: held}
+              predicates:
+                - expr: "!nldsq_cursor_lost_task(&kit->cursor, src_rq, src_dsq, p)"
+                  evaluated_at: {function: scx_dsq_move, file: kernel/sched/ext.c, line: 8404}
+                  checked_by: [nldsq_cursor_lost_task]
+                  on_failure: return
+                  note: "unlock src_dsq, goto out (8405-8406); checks 684-691"
+                - expr: "scx_task_on_sched(sch, p)"
+                  evaluated_at: {function: scx_dsq_move, file: kernel/sched/ext.c, line: 8374}
+                  checked_by: [scx_dsq_move]
+                  on_failure: return
+                  note: "scx_error + return false (8375-8377)"
+            basis: checked
+            evidence:
+              - {kind: runtime_check, file: kernel/sched/ext.c, line: 8404, end_line: 8406, symbol: scx_dsq_move}
+              - {kind: runtime_check, file: kernel/sched/ext.c, line: 8374, end_line: 8377, symbol: scx_dsq_move}
+              - {kind: lockdep_assert, file: kernel/sched/ext.c, line: 677, end_line: 678, symbol: nldsq_cursor_lost_task}
+              - {kind: lockdep_assert, file: kernel/sched/ext.c, line: 2466, end_line: 2467, symbol: move_task_between_dsqs}
+            paths:
+              - root: scx_bpf_dsq_move
+                steps:
+                  - {function: scx_bpf_dsq_move, file: kernel/sched/ext.c, line: 8626, call: "scx_dsq_move((struct bpf_iter_scx_dsq_kern *)it__iter, p, dsq_id, enq_flags)", held: []}
+                  - {function: scx_dsq_move, file: kernel/sched/ext.c, line: 8423, call: "move_task_between_dsqs(sch, p, enq_flags, src_dsq, dst_dsq)", held: [{lock: rq, instance: src_rq}, {lock: dsq, instance: src_dsq}]}
+                  - {function: move_task_between_dsqs, file: kernel/sched/ext.c, line: 2503, call: "dispatch_dequeue_locked(p, src_dsq)", held: [{lock: rq, instance: src_rq}, {lock: dsq, instance: src_dsq}], note: "non-local destination"}
+                  - {function: dispatch_dequeue_locked, file: kernel/sched/ext.c, line: 1732, held: [{lock: rq, instance: task_rq(p)}, {lock: dsq, instance: dsq}], note: "asserted at 1728-1729; task_unlink_from_dsq (1731) before"}
+            note: "Applies on the path through move_task_between_dsqs(); the other callers of dispatch_dequeue_locked (4199, 5198) are outside this rule. The ownership predicates are evaluated in scx_dsq_move before the call."
+          - id: move_relink_node
+            access: {struct: task_struct, fields: [scx.dsq_list.node], op: write, instance: p}
+            sites:
+              - {function: move_local_task_to_local_dsq, file: kernel/sched/ext.c, line: 2262, note: "list_add, SCX_ENQ_HEAD / SCX_ENQ_PREEMPT"}
+              - {function: move_local_task_to_local_dsq, file: kernel/sched/ext.c, line: 2264, note: "list_add_tail"}
+            requires:
+              locks:
+                - {lock: rq, instance: dst_rq, state: held}
+                - {lock: dsq, instance: src_dsq, state: held}
+              predicates:
+                - expr: "!nldsq_cursor_lost_task(&kit->cursor, src_rq, src_dsq, p)"
+                  evaluated_at: {function: scx_dsq_move, file: kernel/sched/ext.c, line: 8404}
+                  checked_by: [nldsq_cursor_lost_task]
+                  on_failure: return
+                  note: "unlock src_dsq, goto out (8405-8406)"
+            basis: checked
+            evidence:
+              - {kind: runtime_check, file: kernel/sched/ext.c, line: 8404, end_line: 8406, symbol: scx_dsq_move}
+              - {kind: lockdep_assert, file: kernel/sched/ext.c, line: 2256, end_line: 2257, symbol: move_local_task_to_local_dsq}
+            paths:
+              - root: scx_bpf_dsq_move
+                steps:
+                  - {function: scx_bpf_dsq_move, file: kernel/sched/ext.c, line: 8626, call: "scx_dsq_move((struct bpf_iter_scx_dsq_kern *)it__iter, p, dsq_id, enq_flags)", held: []}
+                  - {function: scx_dsq_move, file: kernel/sched/ext.c, line: 8423, call: "move_task_between_dsqs(sch, p, enq_flags, src_dsq, dst_dsq)", held: [{lock: rq, instance: src_rq}, {lock: dsq, instance: src_dsq}]}
+                  - {function: move_task_between_dsqs, file: kernel/sched/ext.c, line: 2490, call: "move_local_task_to_local_dsq(sch, p, enq_flags, src_dsq, dst_rq)", held: [{lock: rq, instance: src_rq}, {lock: dsq, instance: src_dsq}], note: "same rq (dst_rq == src_rq), after task_unlink_from_dsq at 2489"}
+                  - {function: move_local_task_to_local_dsq, file: kernel/sched/ext.c, line: 2264, held: [{lock: rq, instance: dst_rq}, {lock: dsq, instance: src_dsq}], note: "2262 instead with SCX_ENQ_HEAD / SCX_ENQ_PREEMPT"}
+            note: "Same-rq relink on the move path, still under src_dsq->lock. The consume_dispatch_q path to the same sites is I2.dsq_membership.single_dsq/relink_local_node."
+          - id: move_relink_dsq
+            access: {struct: task_struct, fields: [scx.dsq], op: write, instance: p}
+            sites:
               - {function: move_local_task_to_local_dsq, file: kernel/sched/ext.c, line: 2267, note: "p->scx.dsq = dst_dsq"}
             requires:
               locks:
@@ -550,7 +792,7 @@ invariants:
                   - {function: scx_dsq_move, file: kernel/sched/ext.c, line: 8423, call: "move_task_between_dsqs(sch, p, enq_flags, src_dsq, dst_dsq)", held: [{lock: rq, instance: src_rq}, {lock: dsq, instance: src_dsq}]}
                   - {function: move_task_between_dsqs, file: kernel/sched/ext.c, line: 2490, call: "move_local_task_to_local_dsq(sch, p, enq_flags, src_dsq, dst_rq)", held: [{lock: rq, instance: src_rq}, {lock: dsq, instance: src_dsq}], note: "same rq (dst_rq == src_rq), after task_unlink_from_dsq at 2489"}
                   - {function: move_local_task_to_local_dsq, file: kernel/sched/ext.c, line: 2267, held: [{lock: rq, instance: dst_rq}, {lock: dsq, instance: src_dsq}]}
-            note: "Same-rq relink on the move path, still under src_dsq->lock. The consume_dispatch_q path to the same sites is I2.dsq_membership.single_dsq/relink_local."
+            note: "Same-rq relink on the move path, still under src_dsq->lock. The consume_dispatch_q path to the same site is I2.dsq_membership.single_dsq/relink_local_dsq."
         applies_to: [scx_bpf_dsq_move, scx_bpf_dsq_move_vtime]
         enforcement:
           expected: runtime
@@ -612,6 +854,7 @@ invariants:
             evidence:
               - {kind: warn_only, file: kernel/sched/ext.c, line: 724, end_line: 753, symbol: scx_set_task_state, note: "WARN_ONCE on an invalid edge; the state is still written (755-756)"}
               - {kind: kernel_comment, file: include/linux/sched/ext.h, line: 105, end_line: 114, note: "state meanings"}
+            note: "Not reachable from a kfunc root by direct calls: scx_set_task_state() is called from fork (scx_fork 3774-3780, scx_post_fork 3790), exit (scx_disable_and_exit_task 3735, sched_ext_dead 3892), scx_enable_task / scx_disable_task (3646, 3660) and the enable / sub-disable work (6995-7023, 5851-5854). No kfunc calls any of them, so no path is listed."
         applies_to: ["*"]
         enforcement:
           expected: none
@@ -661,6 +904,7 @@ invariants:
             evidence:
               - {kind: kernel_comment, file: kernel/sched/ext.c, line: 6986, end_line: 6994, note: "INIT_BEGIN set under the iter's rq lock to synchronize with sched_ext_dead"}
               - {kind: kernel_comment, file: kernel/sched/ext.c, line: 3872, end_line: 3884, symbol: sched_ext_dead}
+            note: "Not reachable from a kfunc root by direct calls: same site as I2.task_state.transitions/valid_edge."
         applies_to: ["*"]
         enforcement:
           expected: none

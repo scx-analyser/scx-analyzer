@@ -1,0 +1,478 @@
+{
+  "description": "Published-data regression projection ONLY, not a complete or regenerated extractor artifact. Nodes copied verbatim; all callee edges retained even when destinations are omitted. No annotations or completeness claims.",
+  "repository": "scx-analyser/scx-analyzer",
+  "revision": "bff5441e77515e28460f482f8b683a7cbc3e3671",
+  "artifact": "extractor/out/v7.1.callgraph.json",
+  "artifact_sha256": "2f0a0bfa07f576be71128e620108394d129d43e537edde7034a91c153ba1f10c",
+  "artifact_graph_sha256": "8bfaf07f5d32e1a4e02f750e2b4efa595601e9d3e1f61c15e38027a3f6d08171",
+  "graph": {
+    "kernel_version": "v7.1",
+    "kernel_commit": "8cd9520d35a6c38db6567e97dd93b1f11f185dc6",
+    "generator": "scxa-extract 0.1 (Ubuntu clang version 18.1.3 (1ubuntu1); config sha256 eff72ca65cb9)",
+    "roots": [
+      "scx_bpf_kick_cpu",
+      "scx_bpf_cpuperf_set",
+      "scx_bpf_test_and_clear_cpu_idle"
+    ],
+    "nodes": {
+      "scx_bpf_kick_cpu": {
+        "kind": "kfunc",
+        "file": "kernel/sched/ext.c",
+        "line": 8945,
+        "end_line": 8953,
+        "depth": 0,
+        "events": [
+          {
+            "kind": "call",
+            "target": "scx_prog_sched",
+            "line": 8950
+          },
+          {
+            "kind": "call",
+            "target": "scx_kick_cpu",
+            "line": 8952
+          }
+        ],
+        "callees": [
+          {
+            "target": "scx_prog_sched",
+            "kind": "direct",
+            "line": 8950
+          },
+          {
+            "target": "scx_kick_cpu",
+            "kind": "direct",
+            "line": 8952
+          }
+        ]
+      },
+      "scx_bpf_cpuperf_set": {
+        "kind": "kfunc",
+        "file": "kernel/sched/ext.c",
+        "line": 9421,
+        "end_line": 9464,
+        "depth": 0,
+        "reads": [
+          "rq.balance_callback",
+          "rq.clock_update_flags",
+          "rq.core",
+          "rq.core_enabled",
+          "rq.scx.flags"
+        ],
+        "writes": [
+          "rq.clock_update_flags",
+          "rq.scx.cpuperf_target",
+          "rq.scx.flags"
+        ],
+        "events": [
+          {
+            "kind": "call",
+            "target": "scx_prog_sched",
+            "line": 9427
+          },
+          {
+            "kind": "guard",
+            "cond": "unlikely(!sch)",
+            "action": "return",
+            "line": 9428
+          },
+          {
+            "kind": "error",
+            "msg": "Invalid cpuperf target %u for CPU %d",
+            "cond": "unlikely(perf > SCX_CPUPERF_ONE)",
+            "line": 9432
+          },
+          {
+            "kind": "guard",
+            "cond": "unlikely(perf > SCX_CPUPERF_ONE)",
+            "action": "error",
+            "msg": "Invalid cpuperf target %u for CPU %d",
+            "line": 9431
+          },
+          {
+            "kind": "call",
+            "target": "ops_cpu_valid",
+            "line": 9436
+          },
+          {
+            "kind": "call",
+            "target": "scx_locked_rq",
+            "line": 9437
+          },
+          {
+            "kind": "error",
+            "msg": "Invalid target CPU %d",
+            "cond": "locked_rq && rq != locked_rq",
+            "line": 9445
+          },
+          {
+            "kind": "guard",
+            "cond": "locked_rq && rq != locked_rq",
+            "action": "error",
+            "msg": "Invalid target CPU %d",
+            "line": 9444
+          },
+          {
+            "kind": "lock",
+            "lock": "rq",
+            "expr": "rq",
+            "line": 9454
+          },
+          {
+            "kind": "write",
+            "field": "rq.clock_update_flags",
+            "op": "set",
+            "line": 9454
+          },
+          {
+            "kind": "warn",
+            "line": 9454
+          },
+          {
+            "kind": "call",
+            "target": "update_rq_clock",
+            "line": 9455
+          },
+          {
+            "kind": "write",
+            "field": "rq.scx.cpuperf_target",
+            "op": "set",
+            "expr": "rq",
+            "line": 9458
+          },
+          {
+            "kind": "call",
+            "target": "cpufreq_update_util",
+            "line": 9459
+          },
+          {
+            "kind": "write",
+            "field": "rq.scx.flags",
+            "op": "write_once",
+            "line": 9462
+          },
+          {
+            "kind": "unlock",
+            "lock": "rq",
+            "expr": "rq",
+            "line": 9462
+          }
+        ],
+        "callees": [
+          {
+            "target": "scx_prog_sched",
+            "kind": "direct",
+            "line": 9427
+          },
+          {
+            "target": "ops_cpu_valid",
+            "kind": "direct",
+            "line": 9436
+          },
+          {
+            "target": "scx_locked_rq",
+            "kind": "direct",
+            "line": 9437
+          },
+          {
+            "target": "update_rq_clock",
+            "kind": "direct",
+            "line": 9455
+          },
+          {
+            "target": "cpufreq_update_util",
+            "kind": "direct",
+            "line": 9459
+          }
+        ]
+      },
+      "scx_bpf_test_and_clear_cpu_idle": {
+        "kind": "kfunc",
+        "file": "kernel/sched/ext_idle.c",
+        "line": 1262,
+        "end_line": 1279,
+        "depth": 0,
+        "events": [
+          {
+            "kind": "call",
+            "target": "scx_prog_sched",
+            "line": 1268
+          },
+          {
+            "kind": "guard",
+            "cond": "unlikely(!sch)",
+            "action": "return",
+            "line": 1269
+          },
+          {
+            "kind": "call",
+            "target": "check_builtin_idle_enabled",
+            "line": 1272
+          },
+          {
+            "kind": "call",
+            "target": "ops_cpu_valid",
+            "line": 1275
+          },
+          {
+            "kind": "guard",
+            "cond": "!ops_cpu_valid(sch, cpu, NULL)",
+            "action": "return",
+            "line": 1275
+          },
+          {
+            "kind": "call",
+            "target": "scx_idle_test_and_clear_cpu",
+            "line": 1278
+          }
+        ],
+        "callees": [
+          {
+            "target": "scx_prog_sched",
+            "kind": "direct",
+            "line": 1268
+          },
+          {
+            "target": "check_builtin_idle_enabled",
+            "kind": "direct",
+            "line": 1272
+          },
+          {
+            "target": "ops_cpu_valid",
+            "kind": "direct",
+            "line": 1275
+          },
+          {
+            "target": "scx_idle_test_and_clear_cpu",
+            "kind": "direct",
+            "line": 1278
+          }
+        ]
+      },
+      "scx_kick_cpu": {
+        "kind": "internal",
+        "file": "kernel/sched/ext.c",
+        "line": 8881,
+        "end_line": 8932,
+        "depth": 1,
+        "reads": [
+          "rq.core",
+          "rq.core_enabled",
+          "rq.scx.cpus_to_kick",
+          "rq.scx.cpus_to_kick_if_idle",
+          "rq.scx.cpus_to_preempt",
+          "rq.scx.cpus_to_wait"
+        ],
+        "writes": [
+          "rq.scx.cpus_to_kick",
+          "rq.scx.cpus_to_kick_if_idle",
+          "rq.scx.cpus_to_preempt",
+          "rq.scx.cpus_to_wait"
+        ],
+        "events": [
+          {
+            "kind": "call",
+            "target": "ops_cpu_valid",
+            "line": 8886
+          },
+          {
+            "kind": "guard",
+            "cond": "!ops_cpu_valid(sch, cpu, NULL)",
+            "action": "return",
+            "line": 8886
+          },
+          {
+            "kind": "call",
+            "target": "__this_rq",
+            "line": 8891
+          },
+          {
+            "kind": "call",
+            "target": "scx_bypassing",
+            "line": 8898
+          },
+          {
+            "kind": "guard",
+            "cond": "scx_bypassing(sch, cpu_of(this_rq))",
+            "action": "return",
+            "line": 8898
+          },
+          {
+            "kind": "call",
+            "target": "cpu_of",
+            "line": 8898
+          },
+          {
+            "kind": "error",
+            "msg": "PREEMPT/WAIT cannot be used with SCX_KICK_IDLE",
+            "line": 8910
+          },
+          {
+            "kind": "lock",
+            "lock": "rq",
+            "expr": "target_rq",
+            "op": "trylock",
+            "line": 8912
+          },
+          {
+            "kind": "call",
+            "target": "can_skip_idle_kick",
+            "line": 8913
+          },
+          {
+            "kind": "unlock",
+            "lock": "rq",
+            "expr": "target_rq",
+            "cond": "can_skip_idle_kick(target_rq)",
+            "line": 8914
+          },
+          {
+            "kind": "guard",
+            "cond": "can_skip_idle_kick(target_rq)",
+            "action": "return",
+            "line": 8913
+          },
+          {
+            "kind": "unlock",
+            "lock": "rq",
+            "expr": "target_rq",
+            "line": 8917
+          },
+          {
+            "kind": "atomic",
+            "field": "rq.scx.cpus_to_kick_if_idle",
+            "op": "set_bit",
+            "expr": "this_rq",
+            "line": 8919
+          },
+          {
+            "kind": "atomic",
+            "field": "rq.scx.cpus_to_kick",
+            "op": "set_bit",
+            "expr": "this_rq",
+            "line": 8921
+          },
+          {
+            "kind": "atomic",
+            "field": "rq.scx.cpus_to_preempt",
+            "op": "set_bit",
+            "expr": "this_rq",
+            "line": 8924
+          },
+          {
+            "kind": "atomic",
+            "field": "rq.scx.cpus_to_wait",
+            "op": "set_bit",
+            "expr": "this_rq",
+            "line": 8926
+          },
+          {
+            "kind": "call",
+            "target": "irq_work_queue",
+            "line": 8929
+          }
+        ],
+        "callees": [
+          {
+            "target": "ops_cpu_valid",
+            "kind": "direct",
+            "line": 8886
+          },
+          {
+            "target": "__this_rq",
+            "kind": "direct",
+            "line": 8891
+          },
+          {
+            "target": "cpu_of",
+            "kind": "direct",
+            "line": 8898
+          },
+          {
+            "target": "scx_bypassing",
+            "kind": "direct",
+            "line": 8898
+          },
+          {
+            "target": "can_skip_idle_kick",
+            "kind": "direct",
+            "line": 8913
+          },
+          {
+            "target": "irq_work_queue",
+            "kind": "direct",
+            "line": 8929
+          }
+        ]
+      },
+      "scx_idle_test_and_clear_cpu": {
+        "kind": "internal",
+        "file": "kernel/sched/ext_idle.c",
+        "line": 77,
+        "end_line": 110,
+        "depth": 1,
+        "reads": [
+          "scx_idle_cpus.cpu",
+          "scx_idle_cpus.smt"
+        ],
+        "writes": [
+          "scx_idle_cpus.cpu",
+          "scx_idle_cpus.smt"
+        ],
+        "events": [
+          {
+            "kind": "call",
+            "target": "scx_cpu_node_if_enabled",
+            "line": 79
+          },
+          {
+            "kind": "call",
+            "target": "idle_cpumask",
+            "line": 80
+          },
+          {
+            "kind": "call",
+            "target": "idle_cpumask",
+            "line": 90
+          },
+          {
+            "kind": "write",
+            "field": "scx_idle_cpus.smt",
+            "op": "set",
+            "line": 103
+          },
+          {
+            "kind": "atomic",
+            "field": "scx_idle_cpus.smt",
+            "op": "rmw",
+            "line": 105
+          },
+          {
+            "kind": "atomic",
+            "field": "scx_idle_cpus.cpu",
+            "op": "test_and_clear_bit",
+            "expr": "idle_cpus",
+            "line": 109
+          }
+        ],
+        "callees": [
+          {
+            "target": "scx_cpu_node_if_enabled",
+            "kind": "direct",
+            "line": 79
+          },
+          {
+            "target": "idle_cpumask",
+            "kind": "direct",
+            "line": 80
+          },
+          {
+            "target": "idle_cpumask",
+            "kind": "direct",
+            "line": 90
+          }
+        ]
+      }
+    }
+  }
+}
