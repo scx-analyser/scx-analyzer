@@ -95,5 +95,28 @@ class I1IndirectSitesHavePaths(unittest.TestCase):
                     self.assertEqual(path["steps"][-1]["function"], site)
 
 
+class I1DirectDispatchStores(unittest.TestCase):
+    # 1793 writes only ddsp_dsq_id, 1794 only ddsp_enq_flags (same fix as I2, #74).
+    def test_one_field_per_store(self):
+        pairs = set()
+        for rid, ob in obligations():
+            if rid != "I1.dsq_insert.commit_guards" or ob["access"]["struct"] != "task_struct":
+                continue
+            for s in ob["sites"]:
+                self.assertEqual(s.get("end_line", s["line"]), s["line"])
+                for f in ob["access"]["fields"]:
+                    pairs.add((f, s["line"]))
+        self.assertEqual(pairs, {("scx.ddsp_dsq_id", 1793), ("scx.ddsp_enq_flags", 1794)})
+
+    def test_both_stores_keep_the_guard(self):
+        obs = {ob["id"]: ob for rid, ob in obligations() if rid == "I1.dsq_insert.commit_guards"}
+        for ob_id in ("direct_dsq_id", "direct_enq_flags"):
+            with self.subTest(obligation=ob_id):
+                pred = obs[ob_id]["requires"]["predicates"][0]
+                self.assertEqual(pred["expr"], "p == ddsp_task")
+                self.assertEqual(pred["evaluated_at"]["line"], 1779)
+                self.assertEqual(pred["on_failure"], "return")
+
+
 if __name__ == "__main__":
     unittest.main()

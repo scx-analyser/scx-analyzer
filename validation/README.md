@@ -48,6 +48,17 @@ so the inner VM falls back to TCG emulation: slow but works. Allow ~15 GB of dis
 CI ([`validation-vm.yml`](../.github/workflows/validation-vm.yml)) runs the same script, then the harness, on every
 change under `validation/`.
 
+The CI runner is temporary, so after the harness [`vm/capture.py`](vm/capture.py) keeps the exact build the tests
+ran on, uploaded as the `kernel-build` artifact (kept 90 days). It holds:
+- the kernel image, the raw `.BTF` and `.notes` (build id) sections of `vmlinux`, `.config` and `System.map`;
+- the compiled test objects, the loader and the `libbpf.a` it links;
+- `manifest.json`: the kernel and repository commits, run id, toolchain versions (cc, clang, pahole, libbpf,
+  virtme-ng) and the sha256 and size of every file.
+
+Tools can analyse the objects against the BTF offline, and the objects can be replayed on the same image without
+recompiling. Locally: `python3 validation/vm/capture.py [OUT]` after the harness (default OUT
+`validation/kernel-build/`).
+
 ## Harness (D2)
 
 A test is a single `.bpf.c` file; no user-space code. It declares what it targets and what the kernel should do:
