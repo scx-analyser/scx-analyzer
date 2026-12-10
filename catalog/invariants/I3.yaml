@@ -221,19 +221,16 @@ invariants:
         notes: "Read-only siblings scx_bpf_cpuperf_cap/cur (9372, 9400), scx_bpf_cpu_rq (9549) and scx_bpf_cpu_curr (9606) use the same check before indexing per-CPU data; they write nothing and are not obligations here."
 
       - id: I3.idle.cpu_arg
-        title: "Idle-mask kfuncs: built-in idle tracking and the CPU argument are checked before a CPU's bit is cleared from the idle masks"
+        title: "scx_bpf_test_and_clear_cpu_idle: built-in idle tracking and the CPU argument are checked before the CPU's bit is cleared from the idle masks"
         description: >-
           scx_bpf_test_and_clear_cpu_idle() returns false unless built-in idle
           tracking is enabled (1272-1273) and ops_cpu_valid(cpu) holds
           (1275-1276), then clears the CPU from the idle cpu / smt masks in
           scx_idle_test_and_clear_cpu() (ext_idle.c:88-109). The select_cpu
-          kfuncs (scx_bpf_select_cpu_dfl, __scx_bpf_select_cpu_and,
-          scx_bpf_select_cpu_and) reach the same writer through
-          select_cpu_from_kfunc(), which validates prev_cpu (920-921, return
-          -EINVAL) and the idle-tracking switch (923-924, return -EBUSY) first.
-          scx_bpf_pick_idle_cpu*() take no CPU argument: the cleared CPU comes
-          from cpumask_any_and_distribute() and is < nr_cpu_ids by construction
-          (ext_idle.c:124-131).
+          kfuncs reach the same writer with their own checks on prev_cpu; they
+          are I3.idle.prev_cpu. scx_bpf_pick_idle_cpu*() take no CPU argument:
+          the cleared CPU comes from cpumask_any_and_distribute() and is
+          < nr_cpu_ids by construction (ext_idle.c:124-131).
         category: argument_validity
         status: source_verified
         role: protection
@@ -243,7 +240,12 @@ invariants:
         requires:
           predicates:
             - expr: "ops_cpu_valid(sch, cpu, NULL)"
-              checked_by: [ops_cpu_valid]
+              evaluated_at: {function: scx_bpf_test_and_clear_cpu_idle, file: kernel/sched/ext_idle.c, line: 1275}
+              checked_by: [scx_bpf_test_and_clear_cpu_idle, ops_cpu_valid]
+              on_failure: return
+            - expr: "check_builtin_idle_enabled(sch)"
+              evaluated_at: {function: scx_bpf_test_and_clear_cpu_idle, file: kernel/sched/ext_idle.c, line: 1272}
+              checked_by: [check_builtin_idle_enabled]
               on_failure: return
         obligations:
           - id: test_and_clear
@@ -320,6 +322,46 @@ invariants:
                 steps:
                   - {function: scx_bpf_test_and_clear_cpu_idle, file: kernel/sched/ext_idle.c, line: 1278, call: "scx_idle_test_and_clear_cpu(cpu)", held: []}
                   - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 105, held: []}
+        applies_to: [scx_bpf_test_and_clear_cpu_idle]
+        enforcement:
+          expected: runtime
+          mechanisms: [guard, scx_error]
+          sites:
+            - {file: kernel/sched/ext_idle.c, line: 1272, end_line: 1276, symbol: scx_bpf_test_and_clear_cpu_idle}
+        references:
+          - {file: kernel/sched/ext_idle.c, line: 77, end_line: 110, symbol: scx_idle_test_and_clear_cpu}
+          - {file: kernel/sched/ext_idle.c, line: 1262, end_line: 1279, symbol: scx_bpf_test_and_clear_cpu_idle}
+        notes: "Checks are historical: they run and pass before the access, with the checked cpu as the bit index. cpu is a by-value argument and nr_cpu_ids / cpu_possible_mask are fixed after boot, so the CPU check still holds at 109. The built-in idle static key can change afterwards (scx_idle_enable ext_idle.c:817-830, scx_idle_disable 832-835): that window is not claimed."
+
+      - id: I3.idle.prev_cpu
+        title: "select_cpu kfuncs: prev_cpu and built-in idle tracking are checked before prev_cpu's bit is cleared from the idle masks"
+        description: >-
+          scx_bpf_select_cpu_dfl(), __scx_bpf_select_cpu_and() and
+          scx_bpf_select_cpu_and() call select_cpu_from_kfunc(), which returns
+          -EINVAL unless ops_cpu_valid(prev_cpu) holds (920-921) and -EBUSY
+          unless built-in idle tracking is enabled (923-924). prev_cpu's bit is
+          then cleared in scx_idle_test_and_clear_cpu() (ext_idle.c:88-109),
+          either directly for a per-CPU or migration-disabled task (958-960) or
+          through scx_select_cpu_dfl() (965; 534, 572, 620). Split from
+          I3.idle.cpu_arg so that each rule's applies_to is exact: the checks
+          here are in select_cpu_from_kfunc, not in the kfunc itself.
+        category: argument_validity
+        status: source_verified
+        role: protection
+        objects:
+          - {struct: scx_idle_cpus, fields: [cpu, smt]}
+        access: write
+        requires:
+          predicates:
+            - expr: "ops_cpu_valid(sch, prev_cpu, NULL)"
+              evaluated_at: {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 920}
+              checked_by: [select_cpu_from_kfunc, ops_cpu_valid]
+              on_failure: return
+            - expr: "check_builtin_idle_enabled(sch)"
+              evaluated_at: {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 923}
+              checked_by: [select_cpu_from_kfunc, check_builtin_idle_enabled]
+              on_failure: return
+        obligations:
           - id: select_cpu_prev
             access: {struct: scx_idle_cpus, fields: [cpu], op: atomic, instance: idle_cpus}
             sites:
@@ -331,14 +373,48 @@ invariants:
                   checked_by: [select_cpu_from_kfunc, ops_cpu_valid]
                   on_failure: return
                   note: "guard 920 -> return -EINVAL 921 -> scx_idle_test_and_clear_cpu(prev_cpu) at 960 or via scx_select_cpu_dfl (965) -> atomic clear 109"
+                - expr: "check_builtin_idle_enabled(sch)"
+                  evaluated_at: {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 923}
+                  checked_by: [select_cpu_from_kfunc, check_builtin_idle_enabled]
+                  on_failure: return
+                  note: "scx_error('built-in idle tracking is disabled') 875, return -EBUSY 924"
             basis: checked
             evidence:
               - {kind: runtime_check, file: kernel/sched/ext_idle.c, line: 920, end_line: 924, symbol: select_cpu_from_kfunc}
             paths:
               - root: scx_bpf_select_cpu_dfl
                 steps:
-                  - {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 960, call: "scx_idle_test_and_clear_cpu(prev_cpu)", held: [{lock: pi_lock, instance: p}], note: "per-CPU / migration-disabled branch (958); pi_lock held from select_cpu or taken at 948"}
-                  - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 109, held: [{lock: pi_lock, instance: p}]}
+                  - {function: scx_bpf_select_cpu_dfl, file: kernel/sched/ext_idle.c, line: 1027, call: "select_cpu_from_kfunc(sch, p, prev_cpu, wake_flags, NULL, 0)", held: []}
+                  - {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 960, call: "scx_idle_test_and_clear_cpu(prev_cpu)", held: [], note: "per-CPU / migration-disabled branch (958); pi_lock (in ops.select_cpu, or taken at 948) or task_rq(p)'s lock (944-945)"}
+                  - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 109, held: []}
+              - root: __scx_bpf_select_cpu_and
+                steps:
+                  - {function: __scx_bpf_select_cpu_and, file: kernel/sched/ext_idle.c, line: 1081, call: "select_cpu_from_kfunc(sch, p, args->prev_cpu, args->wake_flags, cpus_allowed, args->flags)", held: []}
+                  - {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 960, call: "scx_idle_test_and_clear_cpu(prev_cpu)", held: [], note: "per-CPU / migration-disabled branch (958); pi_lock (in ops.select_cpu, or taken at 948) or task_rq(p)'s lock (944-945)"}
+                  - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 109, held: []}
+              - root: scx_bpf_select_cpu_and
+                steps:
+                  - {function: scx_bpf_select_cpu_and, file: kernel/sched/ext_idle.c, line: 1110, call: "select_cpu_from_kfunc(sch, p, prev_cpu, wake_flags, cpus_allowed, flags)", held: []}
+                  - {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 960, call: "scx_idle_test_and_clear_cpu(prev_cpu)", held: [], note: "per-CPU / migration-disabled branch (958); pi_lock (in ops.select_cpu, or taken at 948) or task_rq(p)'s lock (944-945)"}
+                  - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 109, held: []}
+              - root: scx_bpf_select_cpu_dfl
+                steps:
+                  - {function: scx_bpf_select_cpu_dfl, file: kernel/sched/ext_idle.c, line: 1027, call: "select_cpu_from_kfunc(sch, p, prev_cpu, wake_flags, NULL, 0)", held: []}
+                  - {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 965, call: "scx_select_cpu_dfl(p, prev_cpu, wake_flags, allowed ?: p->cpus_ptr, flags)", held: [], note: "pi_lock (in ops.select_cpu, or taken at 948) or task_rq(p)'s lock (944-945)"}
+                  - {function: scx_select_cpu_dfl, file: kernel/sched/ext_idle.c, line: 534, call: "scx_idle_test_and_clear_cpu(prev_cpu)", held: [], note: "WAKE_SYNC, waker CPU shares the cache with prev_cpu (533)"}
+                  - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 109, held: []}
+              - root: scx_bpf_select_cpu_dfl
+                steps:
+                  - {function: scx_bpf_select_cpu_dfl, file: kernel/sched/ext_idle.c, line: 1027, call: "select_cpu_from_kfunc(sch, p, prev_cpu, wake_flags, NULL, 0)", held: []}
+                  - {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 965, call: "scx_select_cpu_dfl(p, prev_cpu, wake_flags, allowed ?: p->cpus_ptr, flags)", held: [], note: "pi_lock (in ops.select_cpu, or taken at 948) or task_rq(p)'s lock (944-945)"}
+                  - {function: scx_select_cpu_dfl, file: kernel/sched/ext_idle.c, line: 572, call: "scx_idle_test_and_clear_cpu(prev_cpu)", held: [], note: "prev_cpu part of a fully idle core (570-571)"}
+                  - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 109, held: []}
+              - root: scx_bpf_select_cpu_dfl
+                steps:
+                  - {function: scx_bpf_select_cpu_dfl, file: kernel/sched/ext_idle.c, line: 1027, call: "select_cpu_from_kfunc(sch, p, prev_cpu, wake_flags, NULL, 0)", held: []}
+                  - {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 965, call: "scx_select_cpu_dfl(p, prev_cpu, wake_flags, allowed ?: p->cpus_ptr, flags)", held: [], note: "pi_lock (in ops.select_cpu, or taken at 948) or task_rq(p)'s lock (944-945)"}
+                  - {function: scx_select_cpu_dfl, file: kernel/sched/ext_idle.c, line: 620, call: "scx_idle_test_and_clear_cpu(prev_cpu)", held: [], note: "prev_cpu idle (620)"}
+                  - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 109, held: []}
           - id: select_cpu_prev_smt_siblings
             access: {struct: scx_idle_cpus, fields: [smt], op: write, instance: idle_smts}
             sites:
@@ -351,14 +427,48 @@ invariants:
                   checked_by: [select_cpu_from_kfunc, ops_cpu_valid]
                   on_failure: return
                   note: "guard 920 -> return -EINVAL 921 -> scx_idle_test_and_clear_cpu(prev_cpu) at 960 -> the write 103 (#ifdef CONFIG_SCHED_SMT 82-107, sched_smt_active() 88, intersects 102)"
+                - expr: "check_builtin_idle_enabled(sch)"
+                  evaluated_at: {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 923}
+                  checked_by: [select_cpu_from_kfunc, check_builtin_idle_enabled]
+                  on_failure: return
+                  note: "scx_error('built-in idle tracking is disabled') 875, return -EBUSY 924"
             basis: checked
             evidence:
               - {kind: runtime_check, file: kernel/sched/ext_idle.c, line: 920, end_line: 924, symbol: select_cpu_from_kfunc}
             paths:
               - root: scx_bpf_select_cpu_dfl
                 steps:
-                  - {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 960, call: "scx_idle_test_and_clear_cpu(prev_cpu)", held: [{lock: pi_lock, instance: p}], note: "per-CPU / migration-disabled branch (958)"}
-                  - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 103, held: [{lock: pi_lock, instance: p}]}
+                  - {function: scx_bpf_select_cpu_dfl, file: kernel/sched/ext_idle.c, line: 1027, call: "select_cpu_from_kfunc(sch, p, prev_cpu, wake_flags, NULL, 0)", held: []}
+                  - {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 960, call: "scx_idle_test_and_clear_cpu(prev_cpu)", held: [], note: "per-CPU / migration-disabled branch (958); pi_lock (in ops.select_cpu, or taken at 948) or task_rq(p)'s lock (944-945)"}
+                  - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 103, held: []}
+              - root: __scx_bpf_select_cpu_and
+                steps:
+                  - {function: __scx_bpf_select_cpu_and, file: kernel/sched/ext_idle.c, line: 1081, call: "select_cpu_from_kfunc(sch, p, args->prev_cpu, args->wake_flags, cpus_allowed, args->flags)", held: []}
+                  - {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 960, call: "scx_idle_test_and_clear_cpu(prev_cpu)", held: [], note: "per-CPU / migration-disabled branch (958); pi_lock (in ops.select_cpu, or taken at 948) or task_rq(p)'s lock (944-945)"}
+                  - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 103, held: []}
+              - root: scx_bpf_select_cpu_and
+                steps:
+                  - {function: scx_bpf_select_cpu_and, file: kernel/sched/ext_idle.c, line: 1110, call: "select_cpu_from_kfunc(sch, p, prev_cpu, wake_flags, cpus_allowed, flags)", held: []}
+                  - {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 960, call: "scx_idle_test_and_clear_cpu(prev_cpu)", held: [], note: "per-CPU / migration-disabled branch (958); pi_lock (in ops.select_cpu, or taken at 948) or task_rq(p)'s lock (944-945)"}
+                  - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 103, held: []}
+              - root: scx_bpf_select_cpu_dfl
+                steps:
+                  - {function: scx_bpf_select_cpu_dfl, file: kernel/sched/ext_idle.c, line: 1027, call: "select_cpu_from_kfunc(sch, p, prev_cpu, wake_flags, NULL, 0)", held: []}
+                  - {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 965, call: "scx_select_cpu_dfl(p, prev_cpu, wake_flags, allowed ?: p->cpus_ptr, flags)", held: [], note: "pi_lock (in ops.select_cpu, or taken at 948) or task_rq(p)'s lock (944-945)"}
+                  - {function: scx_select_cpu_dfl, file: kernel/sched/ext_idle.c, line: 534, call: "scx_idle_test_and_clear_cpu(prev_cpu)", held: [], note: "WAKE_SYNC, waker CPU shares the cache with prev_cpu (533)"}
+                  - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 103, held: []}
+              - root: scx_bpf_select_cpu_dfl
+                steps:
+                  - {function: scx_bpf_select_cpu_dfl, file: kernel/sched/ext_idle.c, line: 1027, call: "select_cpu_from_kfunc(sch, p, prev_cpu, wake_flags, NULL, 0)", held: []}
+                  - {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 965, call: "scx_select_cpu_dfl(p, prev_cpu, wake_flags, allowed ?: p->cpus_ptr, flags)", held: [], note: "pi_lock (in ops.select_cpu, or taken at 948) or task_rq(p)'s lock (944-945)"}
+                  - {function: scx_select_cpu_dfl, file: kernel/sched/ext_idle.c, line: 572, call: "scx_idle_test_and_clear_cpu(prev_cpu)", held: [], note: "prev_cpu part of a fully idle core (570-571), inside sched_smt_active() (566)"}
+                  - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 103, held: []}
+              - root: scx_bpf_select_cpu_dfl
+                steps:
+                  - {function: scx_bpf_select_cpu_dfl, file: kernel/sched/ext_idle.c, line: 1027, call: "select_cpu_from_kfunc(sch, p, prev_cpu, wake_flags, NULL, 0)", held: []}
+                  - {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 965, call: "scx_select_cpu_dfl(p, prev_cpu, wake_flags, allowed ?: p->cpus_ptr, flags)", held: [], note: "pi_lock (in ops.select_cpu, or taken at 948) or task_rq(p)'s lock (944-945)"}
+                  - {function: scx_select_cpu_dfl, file: kernel/sched/ext_idle.c, line: 620, call: "scx_idle_test_and_clear_cpu(prev_cpu)", held: [], note: "prev_cpu idle (620)"}
+                  - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 103, held: []}
           - id: select_cpu_prev_smt_cpu
             access: {struct: scx_idle_cpus, fields: [smt], op: write, instance: idle_smts}
             sites:
@@ -371,25 +481,62 @@ invariants:
                   checked_by: [select_cpu_from_kfunc, ops_cpu_valid]
                   on_failure: return
                   note: "guard 920 -> return -EINVAL 921 -> scx_idle_test_and_clear_cpu(prev_cpu) at 960 -> the write 105 (#ifdef CONFIG_SCHED_SMT 82-107, sched_smt_active() 88, else-if 104)"
+                - expr: "check_builtin_idle_enabled(sch)"
+                  evaluated_at: {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 923}
+                  checked_by: [select_cpu_from_kfunc, check_builtin_idle_enabled]
+                  on_failure: return
+                  note: "scx_error('built-in idle tracking is disabled') 875, return -EBUSY 924"
             basis: checked
             evidence:
               - {kind: runtime_check, file: kernel/sched/ext_idle.c, line: 920, end_line: 924, symbol: select_cpu_from_kfunc}
             paths:
               - root: scx_bpf_select_cpu_dfl
                 steps:
-                  - {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 960, call: "scx_idle_test_and_clear_cpu(prev_cpu)", held: [{lock: pi_lock, instance: p}], note: "per-CPU / migration-disabled branch (958)"}
-                  - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 105, held: [{lock: pi_lock, instance: p}]}
-        applies_to: [scx_bpf_test_and_clear_cpu_idle, scx_bpf_select_cpu_dfl, __scx_bpf_select_cpu_and, scx_bpf_select_cpu_and]
+                  - {function: scx_bpf_select_cpu_dfl, file: kernel/sched/ext_idle.c, line: 1027, call: "select_cpu_from_kfunc(sch, p, prev_cpu, wake_flags, NULL, 0)", held: []}
+                  - {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 960, call: "scx_idle_test_and_clear_cpu(prev_cpu)", held: [], note: "per-CPU / migration-disabled branch (958); pi_lock (in ops.select_cpu, or taken at 948) or task_rq(p)'s lock (944-945)"}
+                  - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 105, held: []}
+              - root: __scx_bpf_select_cpu_and
+                steps:
+                  - {function: __scx_bpf_select_cpu_and, file: kernel/sched/ext_idle.c, line: 1081, call: "select_cpu_from_kfunc(sch, p, args->prev_cpu, args->wake_flags, cpus_allowed, args->flags)", held: []}
+                  - {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 960, call: "scx_idle_test_and_clear_cpu(prev_cpu)", held: [], note: "per-CPU / migration-disabled branch (958); pi_lock (in ops.select_cpu, or taken at 948) or task_rq(p)'s lock (944-945)"}
+                  - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 105, held: []}
+              - root: scx_bpf_select_cpu_and
+                steps:
+                  - {function: scx_bpf_select_cpu_and, file: kernel/sched/ext_idle.c, line: 1110, call: "select_cpu_from_kfunc(sch, p, prev_cpu, wake_flags, cpus_allowed, flags)", held: []}
+                  - {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 960, call: "scx_idle_test_and_clear_cpu(prev_cpu)", held: [], note: "per-CPU / migration-disabled branch (958); pi_lock (in ops.select_cpu, or taken at 948) or task_rq(p)'s lock (944-945)"}
+                  - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 105, held: []}
+              - root: scx_bpf_select_cpu_dfl
+                steps:
+                  - {function: scx_bpf_select_cpu_dfl, file: kernel/sched/ext_idle.c, line: 1027, call: "select_cpu_from_kfunc(sch, p, prev_cpu, wake_flags, NULL, 0)", held: []}
+                  - {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 965, call: "scx_select_cpu_dfl(p, prev_cpu, wake_flags, allowed ?: p->cpus_ptr, flags)", held: [], note: "pi_lock (in ops.select_cpu, or taken at 948) or task_rq(p)'s lock (944-945)"}
+                  - {function: scx_select_cpu_dfl, file: kernel/sched/ext_idle.c, line: 534, call: "scx_idle_test_and_clear_cpu(prev_cpu)", held: [], note: "WAKE_SYNC, waker CPU shares the cache with prev_cpu (533)"}
+                  - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 105, held: []}
+              - root: scx_bpf_select_cpu_dfl
+                steps:
+                  - {function: scx_bpf_select_cpu_dfl, file: kernel/sched/ext_idle.c, line: 1027, call: "select_cpu_from_kfunc(sch, p, prev_cpu, wake_flags, NULL, 0)", held: []}
+                  - {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 965, call: "scx_select_cpu_dfl(p, prev_cpu, wake_flags, allowed ?: p->cpus_ptr, flags)", held: [], note: "pi_lock (in ops.select_cpu, or taken at 948) or task_rq(p)'s lock (944-945)"}
+                  - {function: scx_select_cpu_dfl, file: kernel/sched/ext_idle.c, line: 572, call: "scx_idle_test_and_clear_cpu(prev_cpu)", held: [], note: "prev_cpu part of a fully idle core (570-571), inside sched_smt_active() (566)"}
+                  - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 105, held: []}
+              - root: scx_bpf_select_cpu_dfl
+                steps:
+                  - {function: scx_bpf_select_cpu_dfl, file: kernel/sched/ext_idle.c, line: 1027, call: "select_cpu_from_kfunc(sch, p, prev_cpu, wake_flags, NULL, 0)", held: []}
+                  - {function: select_cpu_from_kfunc, file: kernel/sched/ext_idle.c, line: 965, call: "scx_select_cpu_dfl(p, prev_cpu, wake_flags, allowed ?: p->cpus_ptr, flags)", held: [], note: "pi_lock (in ops.select_cpu, or taken at 948) or task_rq(p)'s lock (944-945)"}
+                  - {function: scx_select_cpu_dfl, file: kernel/sched/ext_idle.c, line: 620, call: "scx_idle_test_and_clear_cpu(prev_cpu)", held: [], note: "prev_cpu idle (620)"}
+                  - {function: scx_idle_test_and_clear_cpu, file: kernel/sched/ext_idle.c, line: 105, held: []}
+        applies_to: [scx_bpf_select_cpu_dfl, __scx_bpf_select_cpu_and, scx_bpf_select_cpu_and]
         enforcement:
           expected: runtime
           mechanisms: [guard, scx_error]
           sites:
-            - {file: kernel/sched/ext_idle.c, line: 1272, end_line: 1276, symbol: scx_bpf_test_and_clear_cpu_idle}
             - {file: kernel/sched/ext_idle.c, line: 920, end_line: 924, symbol: select_cpu_from_kfunc}
         references:
           - {file: kernel/sched/ext_idle.c, line: 77, end_line: 110, symbol: scx_idle_test_and_clear_cpu}
+          - {file: kernel/sched/ext_idle.c, line: 457, end_line: 673, symbol: scx_select_cpu_dfl}
           - {file: kernel/sched/ext_idle.c, line: 912, end_line: 978, symbol: select_cpu_from_kfunc}
-          - {file: kernel/sched/ext_idle.c, line: 1262, end_line: 1279, symbol: scx_bpf_test_and_clear_cpu_idle}
+          - {file: kernel/sched/ext_idle.c, line: 1014, end_line: 1034, symbol: scx_bpf_select_cpu_dfl}
+          - {file: kernel/sched/ext_idle.c, line: 1068, end_line: 1083, symbol: __scx_bpf_select_cpu_and}
+          - {file: kernel/sched/ext_idle.c, line: 1088, end_line: 1112, symbol: scx_bpf_select_cpu_and}
+        notes: "Checks are historical, as for I3.idle.cpu_arg: prev_cpu is a by-value argument, so the CPU check still holds at the access; the built-in idle static key can change afterwards and that window is not claimed. The draft I3.idle.kfunc_allowed_mask covers the separate p->cpus_ptr question at 959."
 
       - id: I3.affinity.remote_local_dsq
         title: "A task is migrated to another CPU's local DSQ only if task_can_run_on_remote_rq() accepts the destination; otherwise it falls back to the global DSQ"
@@ -424,23 +571,6 @@ invariants:
             sites:
               - {function: __set_task_cpu, file: kernel/sched/sched.h, line: 2318, note: "WRITE_ONCE(task_thread_info(p)->cpu, cpu); task_thread_info(p) is &p->thread_info with CONFIG_THREAD_INFO_IN_TASK (x86). Reached from move_remote_task_to_local_dsq 2292 via set_task_cpu (core.c:3350)"}
             when: "IS_ENABLED(CONFIG_SMP)"
-            requires:
-              predicates:
-                - expr: "task_can_run_on_remote_rq(sch, p, dst_rq, true)"
-                  evaluated_at: {function: move_task_between_dsqs, file: kernel/sched/ext.c, line: 2471}
-                  checked_by: [move_task_between_dsqs, task_can_run_on_remote_rq]
-                  on_failure: fallback
-                  note: "guard 2471-2472 (only if src_rq != dst_rq) -> dst_dsq = global, dst_rq = src_rq, SCX_ENQ_GDSQ_FALLBACK (2473-2475) -> the remote branch 2495 is not taken, the task goes to the global DSQ via dispatch_enqueue"
-                - expr: "task_can_run_on_remote_rq(sch, p, dst_rq, true)"
-                  evaluated_at: {function: dispatch_to_local_dsq, file: kernel/sched/ext.c, line: 2601}
-                  checked_by: [dispatch_to_local_dsq, task_can_run_on_remote_rq]
-                  on_failure: fallback
-                  note: "guard 2601-2602 -> dispatch_enqueue(global) 2603-2604 + explicit return 2605 -> write via move_remote_task_to_local_dsq at 2644. Valid across the lock switch because DISPATCHING pins task_rq and cpus_allowed (comment 2590-2591) and holding_cpu is re-checked at 2632."
-                - expr: "task_can_run_on_remote_rq(sch, p, rq, false)"
-                  evaluated_at: {function: consume_dispatch_q, file: kernel/sched/ext.c, line: 2548}
-                  checked_by: [consume_dispatch_q, task_can_run_on_remote_rq]
-                  on_failure: continue
-                  note: "guard 2548 -> false: next task of the DSQ, no error -> true: consume_remote_task 2549 -> move_remote_task_to_local_dsq 2433"
             basis: checked
             evidence:
               - {kind: runtime_check, file: kernel/sched/ext.c, line: 2348, end_line: 2374, symbol: task_can_run_on_remote_rq}
@@ -456,6 +586,13 @@ invariants:
                   - {function: move_remote_task_to_local_dsq, file: kernel/sched/ext.c, line: 2292, call: "set_task_cpu(p, cpu_of(dst_rq))", held: [{lock: rq, instance: src_rq}]}
                   - {function: set_task_cpu, file: kernel/sched/core.c, line: 3350, call: "__set_task_cpu(p, new_cpu)", held: [{lock: rq, instance: src_rq}]}
                   - {function: __set_task_cpu, file: kernel/sched/sched.h, line: 2318, held: [{lock: rq, instance: src_rq}]}
+                requires:
+                  predicates:
+                    - expr: "task_can_run_on_remote_rq(sch, p, dst_rq, true)"
+                      evaluated_at: {function: move_task_between_dsqs, file: kernel/sched/ext.c, line: 2471}
+                      checked_by: [move_task_between_dsqs, task_can_run_on_remote_rq]
+                      on_failure: fallback
+                      note: "guard 2471-2472 (only if src_rq != dst_rq) -> dst_dsq = global, dst_rq = src_rq, SCX_ENQ_GDSQ_FALLBACK (2473-2475) -> the remote branch 2495 is not taken, the task goes to the global DSQ via dispatch_enqueue"
               - root: scx_bpf_dsq_move_to_local___v2
                 steps:
                   - {function: scx_bpf_dsq_move_to_local___v2, file: kernel/sched/ext.c, line: 8538, call: "consume_dispatch_q(sch, dspc->rq, dsq, enq_flags)", held: [{lock: rq, instance: dspc->rq}]}
@@ -464,6 +601,13 @@ invariants:
                   - {function: move_remote_task_to_local_dsq, file: kernel/sched/ext.c, line: 2292, call: "set_task_cpu(p, cpu_of(dst_rq))", held: [{lock: rq, instance: src_rq}]}
                   - {function: set_task_cpu, file: kernel/sched/core.c, line: 3350, call: "__set_task_cpu(p, new_cpu)", held: [{lock: rq, instance: src_rq}]}
                   - {function: __set_task_cpu, file: kernel/sched/sched.h, line: 2318, held: [{lock: rq, instance: src_rq}]}
+                requires:
+                  predicates:
+                    - expr: "task_can_run_on_remote_rq(sch, p, rq, false)"
+                      evaluated_at: {function: consume_dispatch_q, file: kernel/sched/ext.c, line: 2548}
+                      checked_by: [consume_dispatch_q, task_can_run_on_remote_rq]
+                      on_failure: continue
+                      note: "guard 2548 -> false: next task of the DSQ, no error -> true: consume_remote_task 2549 -> move_remote_task_to_local_dsq 2433"
               - root: scx_bpf_dsq_move_to_local___v2
                 steps:
                   - {function: scx_bpf_dsq_move_to_local___v2, file: kernel/sched/ext.c, line: 8530, call: "flush_dispatch_buf(sch, dspc->rq)", held: [{lock: rq, instance: dspc->rq}]}
@@ -473,28 +617,18 @@ invariants:
                   - {function: move_remote_task_to_local_dsq, file: kernel/sched/ext.c, line: 2292, call: "set_task_cpu(p, cpu_of(dst_rq))", held: [{lock: rq, instance: src_rq}]}
                   - {function: set_task_cpu, file: kernel/sched/core.c, line: 3350, call: "__set_task_cpu(p, new_cpu)", held: [{lock: rq, instance: src_rq}]}
                   - {function: __set_task_cpu, file: kernel/sched/sched.h, line: 2318, held: [{lock: rq, instance: src_rq}]}
+                requires:
+                  predicates:
+                    - expr: "task_can_run_on_remote_rq(sch, p, dst_rq, true)"
+                      evaluated_at: {function: dispatch_to_local_dsq, file: kernel/sched/ext.c, line: 2601}
+                      checked_by: [dispatch_to_local_dsq, task_can_run_on_remote_rq]
+                      on_failure: fallback
+                      note: "guard 2601-2602 -> dispatch_enqueue(global) 2603-2604 + explicit return 2605 -> write via move_remote_task_to_local_dsq at 2644. Valid across the lock switch because DISPATCHING pins task_rq and cpus_allowed (comment 2590-2591) and holding_cpu is re-checked at 2632."
           - id: migrate_task_wake_cpu
             access: {struct: task_struct, fields: [wake_cpu], op: write, instance: p}
             sites:
               - {function: __set_task_cpu, file: kernel/sched/sched.h, line: 2319, note: "p->wake_cpu = cpu. Reached from move_remote_task_to_local_dsq 2292 via set_task_cpu (core.c:3350)"}
             when: "IS_ENABLED(CONFIG_SMP)"
-            requires:
-              predicates:
-                - expr: "task_can_run_on_remote_rq(sch, p, dst_rq, true)"
-                  evaluated_at: {function: move_task_between_dsqs, file: kernel/sched/ext.c, line: 2471}
-                  checked_by: [move_task_between_dsqs, task_can_run_on_remote_rq]
-                  on_failure: fallback
-                  note: "guard 2471-2472 (only if src_rq != dst_rq) -> dst_dsq = global, dst_rq = src_rq, SCX_ENQ_GDSQ_FALLBACK (2473-2475) -> the remote branch 2495 is not taken, the task goes to the global DSQ via dispatch_enqueue"
-                - expr: "task_can_run_on_remote_rq(sch, p, dst_rq, true)"
-                  evaluated_at: {function: dispatch_to_local_dsq, file: kernel/sched/ext.c, line: 2601}
-                  checked_by: [dispatch_to_local_dsq, task_can_run_on_remote_rq]
-                  on_failure: fallback
-                  note: "guard 2601-2602 -> dispatch_enqueue(global) 2603-2604 + explicit return 2605 -> write via move_remote_task_to_local_dsq at 2644. Valid across the lock switch because DISPATCHING pins task_rq and cpus_allowed (comment 2590-2591) and holding_cpu is re-checked at 2632."
-                - expr: "task_can_run_on_remote_rq(sch, p, rq, false)"
-                  evaluated_at: {function: consume_dispatch_q, file: kernel/sched/ext.c, line: 2548}
-                  checked_by: [consume_dispatch_q, task_can_run_on_remote_rq]
-                  on_failure: continue
-                  note: "guard 2548 -> false: next task of the DSQ, no error -> true: consume_remote_task 2549 -> move_remote_task_to_local_dsq 2433"
             basis: checked
             evidence:
               - {kind: runtime_check, file: kernel/sched/ext.c, line: 2348, end_line: 2374, symbol: task_can_run_on_remote_rq}
@@ -510,6 +644,13 @@ invariants:
                   - {function: move_remote_task_to_local_dsq, file: kernel/sched/ext.c, line: 2292, call: "set_task_cpu(p, cpu_of(dst_rq))", held: [{lock: rq, instance: src_rq}]}
                   - {function: set_task_cpu, file: kernel/sched/core.c, line: 3350, call: "__set_task_cpu(p, new_cpu)", held: [{lock: rq, instance: src_rq}]}
                   - {function: __set_task_cpu, file: kernel/sched/sched.h, line: 2319, held: [{lock: rq, instance: src_rq}]}
+                requires:
+                  predicates:
+                    - expr: "task_can_run_on_remote_rq(sch, p, dst_rq, true)"
+                      evaluated_at: {function: move_task_between_dsqs, file: kernel/sched/ext.c, line: 2471}
+                      checked_by: [move_task_between_dsqs, task_can_run_on_remote_rq]
+                      on_failure: fallback
+                      note: "guard 2471-2472 (only if src_rq != dst_rq) -> dst_dsq = global, dst_rq = src_rq, SCX_ENQ_GDSQ_FALLBACK (2473-2475) -> the remote branch 2495 is not taken, the task goes to the global DSQ via dispatch_enqueue"
               - root: scx_bpf_dsq_move_to_local___v2
                 steps:
                   - {function: scx_bpf_dsq_move_to_local___v2, file: kernel/sched/ext.c, line: 8538, call: "consume_dispatch_q(sch, dspc->rq, dsq, enq_flags)", held: [{lock: rq, instance: dspc->rq}]}
@@ -518,6 +659,13 @@ invariants:
                   - {function: move_remote_task_to_local_dsq, file: kernel/sched/ext.c, line: 2292, call: "set_task_cpu(p, cpu_of(dst_rq))", held: [{lock: rq, instance: src_rq}]}
                   - {function: set_task_cpu, file: kernel/sched/core.c, line: 3350, call: "__set_task_cpu(p, new_cpu)", held: [{lock: rq, instance: src_rq}]}
                   - {function: __set_task_cpu, file: kernel/sched/sched.h, line: 2319, held: [{lock: rq, instance: src_rq}]}
+                requires:
+                  predicates:
+                    - expr: "task_can_run_on_remote_rq(sch, p, rq, false)"
+                      evaluated_at: {function: consume_dispatch_q, file: kernel/sched/ext.c, line: 2548}
+                      checked_by: [consume_dispatch_q, task_can_run_on_remote_rq]
+                      on_failure: continue
+                      note: "guard 2548 -> false: next task of the DSQ, no error -> true: consume_remote_task 2549 -> move_remote_task_to_local_dsq 2433"
               - root: scx_bpf_dsq_move_to_local___v2
                 steps:
                   - {function: scx_bpf_dsq_move_to_local___v2, file: kernel/sched/ext.c, line: 8530, call: "flush_dispatch_buf(sch, dspc->rq)", held: [{lock: rq, instance: dspc->rq}]}
@@ -527,6 +675,13 @@ invariants:
                   - {function: move_remote_task_to_local_dsq, file: kernel/sched/ext.c, line: 2292, call: "set_task_cpu(p, cpu_of(dst_rq))", held: [{lock: rq, instance: src_rq}]}
                   - {function: set_task_cpu, file: kernel/sched/core.c, line: 3350, call: "__set_task_cpu(p, new_cpu)", held: [{lock: rq, instance: src_rq}]}
                   - {function: __set_task_cpu, file: kernel/sched/sched.h, line: 2319, held: [{lock: rq, instance: src_rq}]}
+                requires:
+                  predicates:
+                    - expr: "task_can_run_on_remote_rq(sch, p, dst_rq, true)"
+                      evaluated_at: {function: dispatch_to_local_dsq, file: kernel/sched/ext.c, line: 2601}
+                      checked_by: [dispatch_to_local_dsq, task_can_run_on_remote_rq]
+                      on_failure: fallback
+                      note: "guard 2601-2602 -> dispatch_enqueue(global) 2603-2604 + explicit return 2605 -> write via move_remote_task_to_local_dsq at 2644. Valid across the lock switch because DISPATCHING pins task_rq and cpus_allowed (comment 2590-2591) and holding_cpu is re-checked at 2632."
         applies_to: [scx_bpf_dsq_move, scx_bpf_dsq_move_vtime, scx_bpf_dsq_move_to_local, scx_bpf_dsq_move_to_local___v2]
         enforcement:
           expected: runtime

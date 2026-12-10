@@ -97,6 +97,21 @@ obligations:
 * `paths[].steps[].held` lists the tracked locks held at that line (instances in that
   function's scope); the last step lies within a declared site (function, file, line range).
 
+#### When a predicate holds
+
+A predicate with `evaluated_at` and `on_failure` holds for an access when, on every path from
+the root to the access, the check runs at `evaluated_at`, takes its success branch, and the value
+it checked is the value used at the access (through `captures`). The check is historical: the
+catalog does not claim that the predicate is still true at the access. When the checked state
+can change in between (e.g. the built-in idle static key in `I3.idle.cpu_arg`), say so in the
+rule's `notes`; a checker reports the check as established and the window as a limitation.
+
+An obligation applies to a root when the root is in the rule's `applies_to` and reaches the
+obligation's `evaluated_at` function, and from there the site. `paths` are example routes, not
+a complete list, so they do not decide applicability. When the checks for one shared site sit in
+different functions per root, use one rule per check function so that `applies_to` is exact
+(`I3.idle.cpu_arg` / `I3.idle.prev_cpu`), or path-scoped predicates (below).
+
 #### Path-scoped predicates (`paths[].requires`)
 
 Obligation-level `requires` is global: it must hold on every path to the sites, and its
