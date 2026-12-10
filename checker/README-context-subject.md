@@ -192,11 +192,35 @@ familiar pair is development material, not a blind performance holdout.
 `check(graph, catalog) -> list[Finding]`; callers register it explicitly. C1 is
 only the pinned root envelope, not binary calling-context evidence. Catalog
 digests are checked and multiple programs remain separate evidence entries in
-one neutral root/family row. Composition with #83 needs one I1 dispatcher;
-duplicate registration still fails. Nothing imports or invokes the access bridge.
+one neutral root/family row. `checker.execute` composes context and CPUperf within
+one explicit I1 dispatcher; duplicate registration still fails. The standalone
+context module does not import or invoke the access bridge.
 
 Explicit reports keep the scoped permission/classification. Flat findings keep
 verdict, static_or_runtime and enforcement UNKNOWN, including when an admitted
 context prediction is STATIC. C7/D needs a rule/facet/program/callback join;
 one context result cannot become a whole-family score or memory protection
 claim. This does not complete C6/C7/D7 or a graded shared-state invariant.
+
+## Target selection and manifest evolution
+
+`select_context_call(program, object_btf, kernel_btf, budget=4096)` is the public
+bounded weak-extern selector. It returns the selected instruction byte offset
+and resolved target (or None), all resolution records, and gaps. It resolves a
+target before catalog-root selection; it does not authenticate BTF or predict
+permission by itself. The existing internal interpreter and libbpf semantics are
+unchanged. Unsupported choices stay unresolved; contradictory inputs still fail.
+
+D owns `scxa-kernel-build-v1`. Its nine top-level fields and exact hashed/sized
+payload inventory remain strict. Additional inventoried source files (as in #92)
+do not grant trust or imply that C analyzes their contents. A format change needs
+an explicit version and coordinated D/C consumer review; unknown versions/fields
+fail closed. A new libbpf or kernel-release profile also needs source-semantics
+review before support is added, even if the manifest syntax is unchanged.
+Never relax repository/workflow/run/artifact association, main ancestry, archive
+digest, pin/configuration or per-file checks to admit a future producer.
+
+This contract is coordinated on #92; neither workflow bytes nor local harness
+copies are pinned by C. Matching hashes identify data, not an authenticated
+producer or a runtime-verified booted kernel. GitHub metadata JSON is decoded as
+UTF-8 independently of the host locale; admission semantics are unchanged.

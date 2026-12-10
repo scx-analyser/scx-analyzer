@@ -31,8 +31,9 @@ freedom, absence of TOCTOU, or kernel vulnerability is established here.
 `analyze(build_dir, source_dir, catalog, graph) -> HistoricalResult` validates
 the reference inputs, invokes existing B6 IR/debug/field readers, and then:
 
-1. Joins only actual split `callbr` successor records (also accepts the complete
-   records after #86). The original debug suffix and successors are preserved.
+1. Consumes complete `callbr` records from the merged extractor parser, preserving
+   successor/debug suffixes. Its guard-shape recognizer is reused after the stricter
+   pinned-lowering check; no source condition is accepted as a CFG proof.
 2. Builds a CFG from `br`, the supported x86 jump-label `callbr` lowering and
    `ret`. Unsupported/missing terminators, destinations, cycles in the access
    prefix, or budget exhaustion fail closed. Arbitrary asm goto is unsupported.
@@ -99,16 +100,16 @@ root → `evaluated_at` → access reachability for each same-site obligation.
 This is applicability metadata, distinct from universal successful checking.
 Optional `paths` entries do not prove applicability or exclusion.
 
-Both target checks are independently established. The present catalog also has
+Both target checks are independently established. The older unsplit catalog also has
 `select_cpu_prev` at the same helper access. Its evaluation is not in the
 supported physical prefix, but unexpanded pre-check calls prevent a closed
 reachability exclusion. It therefore remains UNKNOWN and its requirement is
 retained in C6. Absence from inline ancestry alone does not exclude it. The
 producer can exclude an absent evaluation only in a closed, call-free prefix.
 
-Adenis plans separate `I3.idle.cpu_arg` / `I3.idle.prev_cpu` rules with exact
-root applicability after #56. The same target predicates/sites are supported
-after that split; a regression checks this shape. New or unsupported matching
+Catalog follow-up #94 separates `I3.idle.cpu_arg` / `I3.idle.prev_cpu` with exact
+root applicability. Both this split and an explicit old-unsplit fixture are
+tested; the target predicates/sites are unchanged. New or unsupported matching
 obligations cannot silently disappear. Explicit catalog `captures` require a
 separate snapshot-binding proof and are unsupported here. The graph's root
 source file must also match the physical IR instance.
@@ -140,14 +141,14 @@ proof. No single access result becomes whole-family HOLDS or a D7 family score.
 
 ## Reproduction
 
-Run from this checkout; the catalog is the actual #56 file supplied separately.
+Run from this checkout with the reviewed I3 catalog (unsplit or #94).
 The received source directory contains the four files in `idle_ir.SOURCES`.
 
 ```sh
 python -m checker.idle_ir \
   --build-dir /path/idle-guard-real-ir --source-dir /path/pinned-source \
   --catalog /path/I3.yaml --output idle-historical.json
-# With reviewed C6 code present (use a disposable #77 integration before merge):
+# Invoke the merged C6 adapter, retaining aggregate UNKNOWN:
 python -m checker.idle_ir \
   --build-dir /path/idle-guard-real-ir --source-dir /path/pinned-source \
   --catalog /path/I3.yaml --c6 --output idle-c6.json
@@ -155,6 +156,7 @@ python -m checker.idle_ir \
 
 Exit 3 retains the unresolved aggregate classification, even with a successful
 historical proof. Malformed CLI files/arguments or output collisions exit 2.
+Malformed schema inputs report a concise JSON path without a traceback.
 Missing/changed analysis inputs and unsupported policy/graph bindings are
 explicitly UNKNOWN with reasons (exit 3). Output files are exclusive.
 

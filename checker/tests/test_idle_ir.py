@@ -55,12 +55,24 @@ class StructuralControls(unittest.TestCase):
             idle.cfg_from(fn, idle.Budget())
 
     def test_callbr_join_retains_successors_and_suffix_debug(self):
-        fn = Function('synthetic', None, False, [inst('callbr void asm "x", ""()'),
-            Instruction('to label %yes [label %no], !dbg !42', None, 42, 'entry')])
-        result = idle.normalized(fn)
-        self.assertEqual(len(result.instructions), 1)
-        self.assertEqual(result.instructions[0].dbg, 42)
-        self.assertIn('to label %yes [label %no]', result.instructions[0].text)
+        # Exercise the merged extractor parser, not C's removed normalization.
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / 'fixture.ll'
+            path.write_text('define void @fixture() {\nentry:\n'
+                '  callbr void asm "x", ""()\n'
+                '  to label %yes [label %no], !dbg !42\n'
+                'yes:\n  ret void\nno:\n  ret void\n}\n', encoding='utf-8')
+            instruction = parse_module(path).functions['fixture'].instructions[0]
+        self.assertEqual(instruction.dbg, 42)
+        self.assertIn('to label %yes [label %no]', instruction.text)
+
+    def test_successors_in_asm_strings_cannot_impersonate_a_branch(self):
+        fake = ('callbr void asm sideeffect "1:jmp ${2:l} to label %yes [label %no]", '
+                '"i,i,!i,~{dirflag},~{fpsr},~{flags}"'
+                '(ptr nonnull @scx_builtin_idle_enabled, i1 true)')
+        fn = Function('synthetic', None, False, [inst(fake), inst('ret i1 false', 'yes'), inst('ret i1 false', 'no')])
+        with self.assertRaisesRegex(idle.Unsupported, 'callbr_successors'):
+            idle.cfg_from(fn, idle.Budget())
 
     def test_instructions_after_terminator_are_rejected(self):
         fn = Function('synthetic', None, False, [inst('ret i1 false'), inst('store i1 true, ptr %p')])
@@ -97,12 +109,22 @@ class ActualIdleIRTests(unittest.TestCase):
         cls.catalog = load_data(Path(os.environ['SCXA_IDLE_CATALOG']))
         cls.graph = load_data(REPO / 'extractor/out/v7.1.callgraph.json')
         cls.module = parse_module(cls.build / 'kernel/sched/build_policy.ll')
-        cls.original = idle.normalized(cls.module.functions[idle.ROOT])
+        cls.original = cls.module.functions[idle.ROOT]
         cls.di = idle.SourceDebug(cls.module, None)
         cls.proof = idle.derive(cls.module, cls.di)
         cls.result = idle.analyze(cls.build, cls.source, cls.catalog, cls.graph)
         if cls.result.data['historical_check'] != 'established':
             raise AssertionError(cls.result.to_dict())
+        # Explicit old-contract fixture: retain same-site foreign applicability
+        # tests even when the supplied catalog is the exact-root #94 split.
+        cls.unsplit_catalog = copy.deepcopy(cls.catalog)
+        rules = [r for f in cls.unsplit_catalog['invariants'] for r in f['rules']]
+        target = next(r for r in rules if r['id'] == idle.RULE)
+        if not any(o['id'] == 'select_cpu_prev' for o in target['obligations']):
+            previous = next(r for r in rules if r['id'] == 'I3.idle.prev_cpu')
+            target['obligations'].extend(copy.deepcopy(previous['obligations']))
+            target['applies_to'] = sorted(set(target['applies_to'] + previous['applies_to']))
+        cls.unsplit_result = idle.analyze(cls.build, cls.source, cls.unsplit_catalog, cls.graph)
 
     def changed(self, predicate, change):
         module = copy.copy(self.module)
@@ -209,7 +231,7 @@ class ActualIdleIRTests(unittest.TestCase):
             idle._catalog(catalog, self.graph, self.proof, idle.ROOT, idle.RULE, idle.OBLIGATION)
 
     def test_same_site_foreign_evaluation_is_not_excluded_by_missing_catalog_path(self):
-        states = {s['obligation']: s['decision'] for s in self.result.data['applicability']}
+        states = {s['obligation']: s['decision'] for s in self.unsplit_result.data['applicability']}
         self.assertEqual(states['test_and_clear'], 'applicable')
         self.assertEqual(states['select_cpu_prev'], 'unknown')
         self.assertTrue(self.proof['opaque_prefix_calls'])
@@ -228,7 +250,7 @@ class ActualIdleIRTests(unittest.TestCase):
                                 ([], 'not_applicable')]:
             # Controlled reachability metadata tests, not an actual-IR exclusion.
             controlled = dict(self.proof, opaque_prefix_calls=calls)
-            _, scopes = idle._catalog(self.catalog, self.graph, controlled, idle.ROOT, idle.RULE, idle.OBLIGATION)
+            _, scopes = idle._catalog(self.unsplit_catalog, self.graph, controlled, idle.ROOT, idle.RULE, idle.OBLIGATION)
             self.assertEqual(next(s['decision'] for s in scopes if s['obligation'] == 'select_cpu_prev'), expected)
 
     def test_forthcoming_exact_root_catalog_split_is_compatible(self):
@@ -284,7 +306,6 @@ class ActualIdleIRTests(unittest.TestCase):
     def test_recomputed_proof_is_deterministic(self):
         self.assertEqual(self.proof, idle.derive(self.module, self.di))
 
-    @unittest.skipUnless(importlib.util.find_spec('checker.enforcement'), 'C6 #77 not installed in this checkout')
     def test_C6_preserves_positive_observations_but_no_static_exclusions(self):
         from checker.idle_enforcement import checker_factory, integrate
         from checker.enforcement import Classification, Fact, Mechanism
@@ -293,13 +314,25 @@ class ActualIdleIRTests(unittest.TestCase):
         self.assertEqual(result.classification, Classification.UNKNOWN)
         self.assertEqual(len(result.observations), 2)
         self.assertTrue(all(o.fact == Fact.ESTABLISHED and o.mechanism == Mechanism.GUARD for o in result.observations))
-        self.assertEqual({r.obligation_id for r in result.subject.requirements}, {'test_and_clear', 'select_cpu_prev'})
+        target = next(r for f in self.catalog['invariants'] for r in f['rules'] if r['id'] == idle.RULE)
+        foreign = any(o['id'] == 'select_cpu_prev' for o in target['obligations'])
+        self.assertEqual({r.obligation_id for r in result.subject.requirements},
+                         {'test_and_clear', 'select_cpu_prev'} if foreign else {'test_and_clear'})
         self.assertIn('mechanism_alternatives_unresolved', result.reasons)
         findings = checker_factory(self.result)(self.graph, self.catalog)
         validate('findings', {'kernel_version': 'v7.1', 'findings': findings})
         self.assertEqual(findings[0]['verdict'], 'unknown')
         self.assertEqual(findings[0]['static_or_runtime'], 'unknown')
         self.assertEqual(before, registered())
+
+    def test_C6_unsplit_foreign_requirement_remains_unknown(self):
+        from checker.idle_enforcement import integrate
+        from checker.enforcement import Classification
+        result = integrate(self.unsplit_result, self.unsplit_catalog, self.graph)
+        self.assertEqual({r.obligation_id for r in result.subject.requirements}, {'test_and_clear', 'select_cpu_prev'})
+        self.assertEqual(len(result.observations), 2)
+        self.assertEqual(result.classification, Classification.UNKNOWN)
+        self.assertIn('evaluated_at_reachability_unresolved:select_cpu_prev', result.subject.blockers)
 
 
 if __name__ == '__main__':
