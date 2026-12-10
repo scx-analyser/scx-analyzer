@@ -117,33 +117,36 @@ rule that does not apply to the kfunc. Every manual `file:line` was checked in `
    (from `ground_truth_manual.csv`) with what the source shows, `expected: unknown`:
    * I1: `scx_bpf_reenqueue_local` (`reenq_local()`, rq lock only lockdep-asserted),
      `scx_bpf_destroy_dsq` (`dsq->id` under `dsq->lock`).
-   * I2: `scx_bpf_dsq_insert*` (`scx_task_on_sched()` gate at 8115 in
-     `scx_dsq_insert_preamble()`, silent return; `mark_direct_dispatch()` raises `scx_error` and
-     returns unless `p` is the task being enqueued, 1779-1787, before the `p->scx.ddsp_*` stores
-     at 1793-1794), `scx_bpf_reenqueue_local` (dequeue + `do_enqueue_task`),
-     `scx_bpf_destroy_dsq` (refuses a non-empty DSQ), `scx_bpf_task_set_slice` / `_dsq_vtime`
-     (`scx_task_on_sched()` check).
+   * I2: `scx_bpf_reenqueue_local` (dequeue + `do_enqueue_task`), `scx_bpf_destroy_dsq`
+     (refuses a non-empty DSQ), `scx_bpf_task_set_slice` / `_dsq_vtime` (`scx_task_on_sched()`
+     check).
    * I3: `scx_bpf_create_dsq` (node, builtin id), `scx_bpf_destroy_dsq` (unknown id ignored),
      `scx_bpf_pick_idle_cpu_node` / `scx_bpf_pick_any_cpu_node` (`validate_node()`).
 
    A gap is dropped automatically only when every line it cites lies inside a site the kfunc
    reaches in a source_verified rule of the family; sites of a reached obligation that the
-   kfunc does not reach do not count. The dsq_insert I2 gaps also cite the checks at 8115-8117
-   and 1779-1787, which are evidence, not sites, so when #74 adds `scx_bpf_dsq_insert*` to
-   `I2.ops_state.transitions` they stay until they are removed by hand after review.
+   kfunc does not reach do not count. Removed by hand: the four `scx_bpf_dsq_insert*` I2 gaps
+   (`scx_task_on_sched()` gate at 8115-8117, `mark_direct_dispatch()` check at 1779-1788, stores
+   at 1793-1794). They cited checks, which are evidence, not sites, so the generator kept them;
+   #74 puts these kfuncs in `I2.ops_state.transitions` with 8115 as an ownership predicate, the
+   1779-1788 checks as evidence and the 1793 / 1794 stores as sites, so the pair is complete.
 8. **Verification.** Every `file:line` in `evidence` and in the manual file was opened in
    `~/linux` at the commit above and checked against the claimed mechanism (lock call,
    `scx_error`, `WARN`, guard, BTF set entry, filter branch, registration, call).
 
 ## Summary
 
-318 rows: 177 family, 127 rule, 14 gap; 184 distinct `file:line` references. Inputs: `I1.yaml`
-and `I2.yaml` of main, `I3.yaml` of #56 (A5, not on main yet).
+318 rows: 177 family, 131 rule (122 `source_verified`, 9 `draft`), 10 gap; 186 distinct
+`file:line` references. Family verdicts: 80 `holds`, 10 `unknown`, 87 `not_applicable`.
+Inputs: `I1.yaml`, `I2.yaml` and `I3.yaml` of main after #74 (I2 per-site fields, `dsq_insert*`
+in `I2.ops_state.transitions`) and #94 (I3 idle split: `I3.idle.cpu_arg` for
+`scx_bpf_test_and_clear_cpu_idle`, `I3.idle.prev_cpu` for the three select_cpu kfuncs;
+`migrate_task_*` checks in `paths[].requires`).
 
 | Family rows | static | runtime | static+runtime | unknown | n/a |
 |---|---|---|---|---|---|
 | I1 | 42 | 0 | 15 | 2 | 0 |
-| I2 | 0 | 4 | 0 | 8 | 47 |
+| I2 | 0 | 8 | 0 | 4 | 47 |
 | I3 | 0 | 15 | 0 | 4 | 40 |
 
 Every kfunc is statically context-checked (I1: BTF set membership plus `scx_kfunc_context_filter()`;
@@ -153,6 +156,9 @@ row), so the context rule alone is not a complete answer for the pair. The 15 st
 or checks a lock (`dsq_move*`, `dsq_move_to_local*`, `cpuperf_set`, the select_cpu kfuncs) or
 aborts on a context violation (`dsq_insert*` commit guards, `locked_rq`, `dump_bstr`, `task_cgroup`).
 No I3 check is static: the verifier does not see CPU or DSQ-id values.
+The eight runtime I2 rows are the four `scx_bpf_dsq_insert*` kfuncs (ownership gate and
+direct-dispatch request, `I2.ops_state.transitions`) and `scx_bpf_dsq_move{,_vtime}` /
+`scx_bpf_dsq_move_to_local{,___v2}`. The 10 `unknown` family rows are exactly the 10 gap rows.
 
 ## Joining with findings (D7)
 
