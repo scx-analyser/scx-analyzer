@@ -2,7 +2,11 @@
 
 Owner: Person C. Contract: [`findings.schema.json`](../contracts/findings.schema.json), consumed by Epic D.
 
-C1 provides the checker API, plugin registry, schema validation, and `scxa check` CLI. It loads a callgraph and one catalog file, runs explicitly registered plugins, validates their findings, and emits JSON. **This branch installs no semantic plugins:** an empty findings list makes no safety claim. The shared fixture is illustrative, not a verified kernel trace.
+C1 provides the checker API, plugin registry, schema validation, and `scxa check` CLI. It loads a callgraph and one catalog file, runs explicitly registered plugins, validates their findings, and emits JSON. **The default C1 CLI installs no semantic plugins:** an empty findings list makes no safety claim. The shared fixture is illustrative, not a verified kernel trace.
+
+For the current merged semantic entry point, a minimal self-contained demo and
+external-artifact handoff, use the [portable reproduction guide](../docs/reproduce-checker.md).
+The ordinary C1 CLI and the opt-in `checker.execute` dispatcher have different scopes and exit meanings.
 
 ## Install and run
 
@@ -12,6 +16,7 @@ Use Python 3.12+ with `jsonschema>=4.18,<5` and `PyYAML>=6.0.3,<7`:
 python -m pip install -r checker/requirements.txt
 python -m checker check
 python -m checker check --callgraph contracts/fixtures/callgraph.example.json --catalog contracts/fixtures/catalog.example.yaml
+python -c "from pathlib import Path; Path('.dist').mkdir(exist_ok=True)"
 python -m checker check -o .dist/scxa-findings.json
 python -m unittest discover -s checker/tests -v
 python tools/validate_contracts.py
@@ -56,12 +61,12 @@ Register a function with `checker.checkers.register("I1", fn)`. It has the same 
 
 The runner validates the real input schemas and findings envelope, rejects mismatched source versions, duplicate catalog IDs, missing root nodes, incorrect invariant/root references, and values that cannot be serialized as JSON. An empty registry and an installed plugin returning no findings receive distinct diagnostics; neither is proof that invariants hold. No I1/I2/I3 analysis, lockset/context model, guard analysis, or enforcement classifier is implemented by C1.
 
-`KERNEL_VERSION` remains TBD. Version strings are opaque identifiers compared for equality. Existing fixture/catalog assumptions and example verdicts require source verification against the team's agreed kernel before semantic analysis can rely on them.
+`KERNEL_VERSION` is v7.1 and `KERNEL_COMMIT` pins `8cd9520d35a6c38db6567e97dd93b1f11f185dc6`. C1 compares version identifiers; semantic modules additionally enforce their source/provenance boundaries. Illustrative fixtures and model verdicts are not verified kernel traces or safety results.
 
 ## Shared contract review and follow-up work
 
 The existing findings schema remains the working integration contract, unchanged by these C1 improvements. This change does not declare downstream sign-off or alter the schema under the label of finalization. Finalization should be reviewed with the Epic D consumer (`@othmanehousni`, alongside `@housss77` in CODEOWNERS); any agreed changes belong in a coordinated follow-up PR with matching consumer updates and fixtures.
 
-Directory-based catalog loading is deferred for coordination with Epic A. The current schema describes a complete catalog envelope, while the proposed `catalog/invariants/I1.yaml`, `I2.yaml`, etc. may be fragments. Directory support needs an agreed file/envelope format, kernel-version handling, deterministic merge order, and duplicate-ID policy. C1 will not invent those shared semantics or change the schema to accommodate them.
+Directory input remains unsupported by C1. The installed `catalog/invariants/I1.yaml`, `I2.yaml` and `I3.yaml` are complete envelopes. `python -m checker.execute` accepts repeated `--catalog` files and performs a deterministic, pin-checked merge with duplicate-family rejection; this does not change C1's one-file interface. Shared contract changes still need consumer review.
 
-Related work covers execution-context facts (#33), interprocedural lockset analysis (#34), and guard analysis (#35). Those implementations remain in their respective changes; this PR is limited to C1. Shared contract or fixture changes need consumer review under CODEOWNERS.
+C2–C6 and the bounded adapters/dispatcher are merged. Their presence does not install default plugins or complete whole-family analysis. The reproduction guide distinguishes models, live published-graph execution, authenticated context predictions and exact-IR historical evidence.
