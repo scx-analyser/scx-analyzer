@@ -2,14 +2,16 @@
 """D6 + D7: run the checker on every kfunc, then score it against tests and the manual ground truth.
 
 Inputs (all optional except the ground truth):
-  findings      checker output (contracts/findings.schema.json); --run produces it from the call graph
+  findings      findings envelope or checker.execute report; default: C's handoff in scoring/inputs/,
+                --run produces a fresh one from the call graph
   ground truth  catalog/ground_truth.csv (A7), family rows = one per (kfunc, invariant)
-  outcomes      validation/results/outcomes.jsonl (D2 harness)
+  outcomes      D2 harness outcomes; default: the main run's, in scoring/inputs/
 
 Output: docs/report/04-results.md (scores, per kfunc x invariant table, mismatches for C7).
 """
 import argparse
 import csv
+import hashlib
 import json
 import subprocess
 import sys
@@ -17,6 +19,8 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO))
+HANDOFF = REPO / "validation/scoring/inputs/scoped-findings.json"
 # harness outcome -> findings `enforcement` values that explain it (validation/README.md).
 # A failed lockdep_assert_held() is a plain WARN, so `warn` also matches a `lockdep` site.
 OUTCOME_MECH = {"verifier_reject": {"verifier", "kfunc_set"}, "runtime_error": {"scx_error"},
@@ -27,20 +31,30 @@ DETECT_ONLY = {"warn", "lockdep"}
 VERDICTS = ("holds", "violated", "unknown", "not_applicable")
 
 
-def run_checker(callgraph: Path, catalog_dir: Path, out: Path) -> None:
-    """Merge the per-invariant catalog files into one envelope (the runner takes one file) and run C."""
-    import yaml
-    parts = [yaml.safe_load(p.read_text()) for p in sorted(catalog_dir.glob("I*.yaml"))]
-    keys = ("kernel_version", "kernel_commit")
-    if not parts or len({tuple(p[k] for k in keys) for p in parts}) != 1:
-        sys.exit(f"results: {catalog_dir}/I*.yaml missing or not all for the same kernel")
-    env = {k: parts[0][k] for k in keys}
-    env["invariants"] = [i for p in parts for i in p["invariants"]]
+def run_checker(callgraph: Path, catalog_dir: Path, out: Path) -> Path:
+    """Run C's scoped execution (checker.execute) on every catalog family; keep its findings envelope.
+
+    Without the idle IR and an authenticated capture it runs fewer analyzers than C's handoff.
+    """
     out.parent.mkdir(parents=True, exist_ok=True)
-    cat = out.with_name("catalog.merged.json")
-    cat.write_text(json.dumps(env))
-    subprocess.run([sys.executable, "-m", "checker", "check", "--callgraph", str(callgraph),
-                    "--catalog", str(cat), "-o", str(out)], cwd=REPO, check=True)
+    report = out.with_name("execution.json")
+    report.unlink(missing_ok=True)  # execute never overwrites its output
+    cats = [a for p in sorted(catalog_dir.glob("I*.yaml")) for a in ("--catalog", str(p))]
+    r = subprocess.run([sys.executable, "-m", "checker.execute", "--callgraph", str(callgraph), *cats,
+                        "--output", str(report)], cwd=REPO)
+    if r.returncode not in (0, 3):  # 3: completed with unresolved scopes, the normal case
+        sys.exit(f"results: checker.execute failed ({r.returncode})")
+    out.write_text(json.dumps(load_findings(report), indent=1) + "\n")
+    return out
+
+
+def load_findings(path: Path) -> dict:
+    """A findings envelope, or a checker.execute report (its `scoped_findings`), validated against the contract."""
+    data = json.loads(path.read_text())
+    env = data.get("scoped_findings", data)
+    from checker.runner import validate
+    validate("findings", env)
+    return env
 
 
 def merge_class(classes: set) -> str:
@@ -204,22 +218,26 @@ def render(tool: dict, truth: dict, tests: list[dict], s: dict, inputs: dict) ->
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--run", action="store_true", help="run the checker first and write --findings")
+    ap.add_argument("--run", action="store_true", help="run checker.execute first and score its findings")
     ap.add_argument("--callgraph", type=Path, default=REPO / "extractor/out/v7.1.callgraph.json")
     ap.add_argument("--catalog-dir", type=Path, default=REPO / "catalog/invariants")
-    ap.add_argument("--findings", type=Path, default=REPO / "validation/results/findings.json")
+    ap.add_argument("--findings", type=Path, help="default: the C handoff, or with --run validation/results/findings.json")
     ap.add_argument("--ground-truth", type=Path, default=REPO / "catalog/ground_truth.csv")
-    ap.add_argument("--outcomes", type=Path, default=REPO / "validation/results/outcomes.jsonl")
+    ap.add_argument("--outcomes", type=Path, default=REPO / "validation/scoring/inputs/outcomes.jsonl",
+                    help="harness outcomes; default: those of the main run kept in scoring/inputs/")
     ap.add_argument("-o", "--out", type=Path, default=REPO / "docs/report/04-results.md")
     a = ap.parse_args(argv)
     if a.run:
-        run_checker(a.callgraph, a.catalog_dir, a.findings)
-    tool = merge(json.loads(a.findings.read_text())["findings"])
+        a.findings = run_checker(a.callgraph, a.catalog_dir, a.findings or REPO / "validation/results/findings.json")
+    a.findings = a.findings or HANDOFF
+    tool = merge(load_findings(a.findings)["findings"])
     truth = load_truth(a.ground_truth)
     tests = load_outcomes(a.outcomes)
     s = score(tool, truth, tests)
     rel = lambda p: str(p.resolve().relative_to(REPO)) if p.resolve().is_relative_to(REPO) else str(p)
-    inputs = {"findings": rel(a.findings), "ground truth": rel(a.ground_truth),
+    sha = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()[:12]
+    inputs = {"findings": f"{rel(a.findings)} (sha256 {sha(a.findings)})",
+              "ground truth": f"{rel(a.ground_truth)} (sha256 {sha(a.ground_truth)})",
               "outcomes": rel(a.outcomes) if tests else "none"}
     a.out.parent.mkdir(parents=True, exist_ok=True)
     a.out.write_text(render(tool, truth, tests, s, inputs))

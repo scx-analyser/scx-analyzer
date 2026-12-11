@@ -1,6 +1,9 @@
+import json
+import tempfile
 import unittest
+from pathlib import Path
 
-from results import merge, merge_class, score
+from results import HANDOFF, load_findings, merge, merge_class, score
 
 F = lambda kf, inv, v, mech, sor="runtime": {"kfunc": kf, "invariant": inv, "verdict": v,
                                             "enforcement": mech, "static_or_runtime": sor}
@@ -74,6 +77,22 @@ class Score(unittest.TestCase):
     def test_unmatched_findings_are_reported(self):
         s = score(merge([F("typo", "I1", "holds", ["lock"])]), {("k", "I1"): G("holds", "runtime", {"lock"})}, [])
         self.assertEqual(s["unmatched"], [("typo", "I1")])
+
+
+class Findings(unittest.TestCase):
+    def test_envelope_and_execution_report_load_the_same(self):
+        env = json.loads(HANDOFF.read_text())
+        with tempfile.TemporaryDirectory() as d:
+            report = Path(d) / "execution.json"
+            report.write_text(json.dumps({"format": "scxa.scoped-execution.v1", "scoped_findings": env}))
+            self.assertEqual(load_findings(HANDOFF), load_findings(report))
+
+    def test_invalid_findings_are_rejected(self):
+        with tempfile.TemporaryDirectory() as d:
+            bad = Path(d) / "f.json"
+            bad.write_text(json.dumps({"kernel_version": "7.1", "findings": [{"kfunc": "k"}]}))
+            with self.assertRaises(Exception):
+                load_findings(bad)
 
 
 if __name__ == "__main__":

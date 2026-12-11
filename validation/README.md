@@ -141,14 +141,24 @@ Tests in `pass/` expect `ok`. The upstream `tools/testing/selftests/sched_ext` s
 
 ## Results and scoring (D6, D7)
 
-[`scoring/results.py`](scoring/results.py) runs the checker over every kfunc root of
-`extractor/out/v7.1.callgraph.json` (merging `catalog/invariants/I*.yaml` into the one catalog file the runner
-takes), then compares three sources per `(kfunc, invariant)`: the findings, the A7 ground truth
-(`catalog/ground_truth.csv`, `family` rows) and the harness outcomes. It writes `docs/report/04-results.md`:
+[`scoring/results.py`](scoring/results.py) compares three sources per `(kfunc, invariant)`: the checker's findings,
+the A7 ground truth (`catalog/ground_truth.csv`, `family` rows) and the harness outcomes. It writes
+`docs/report/04-results.md`:
 
 ```sh
-python3 validation/scoring/results.py --run   # needs validation/results/outcomes.jsonl from a harness run (CI artifact harness-results)
+python3 validation/scoring/results.py         # score the inputs kept in scoring/inputs/
+python3 validation/scoring/results.py --run   # run checker.execute on the call graph and every catalog family first
 ```
+
+Inputs, in [`scoring/inputs/`](scoring/inputs/) so the report can be regenerated:
+- `scoped-findings.json`: the `scoped_findings` envelope of C's `checker.execute` run on main `d1e4e5f`, handed off on
+  #80 (sha256 `75790dc3...aacd8`, validated against `contracts/findings.schema.json`). That run had inputs D cannot
+  recompute locally: the original IR for the idle analysis, and the authenticated capture of run 48583129528 /
+  artifact 16425801557 for the context subjects. `--run` uses only what is in the checkout, so it runs fewer analyzers.
+- `outcomes.jsonl`: the harness outcomes of the same main run 48583129528 (artifact `harness-results`).
+
+`--findings` takes a findings envelope or a whole `checker.execute` report; either is validated before scoring. The
+report's input line carries the sha256 of the findings and ground truth it used.
 
 Several findings for one pair merge: verdict `violated` > `unknown` > `holds` > `not_applicable`, mechanisms
 unioned, class as in the ground truth's family rows (`static+runtime` if both appear, `unknown` if any is `unknown`).
@@ -174,7 +184,6 @@ Known limit: the ground truth is joined at family level, so a `scx_error` that o
 happens) cannot be told apart from one that prevents it; a tool that reports only the preventive mechanism on such a
 pair loses recall. Scoring per rule or obligation (`rule` rows) would fix that once findings carry a rule id.
 
-The ground truth (`catalog/ground_truth.csv`) comes from A7 (#72). Until I3 is in the catalog (#56), a registered I3
-checker makes `--run` fail, because the runner rejects checkers whose invariant is not in the catalog.
+The ground truth (`catalog/ground_truth.csv`) comes from A7 (#72).
 
 Unit tests: `python3 -m unittest discover -s validation/scoring`.
