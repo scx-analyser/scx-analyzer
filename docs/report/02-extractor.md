@@ -97,23 +97,24 @@ graph is not dominated by debugging infrastructure. Lockdep *assertions* are kep
 
 ## 2.3 Results and scalability
 
-All runs read the same IR (157k + 88k lines of `.ll`) and use about 160 MB of memory.
+All runs read the same IR (157k + 88k lines of `.ll`) and use about 160 MB of memory. Times vary by about 40% between
+machines and runs (the same code took 6.3-6.8 s on another session); the node and event counts do not.
 
 | Scope | Time | Nodes (kfunc / internal / boundary / external) | Edges | Events | Max depth |
 |---|---|---|---|---|---|
-| default | 6.8 s | 199 (59 / 98 / 10 / 32) | 367 | 825 | 5 |
-| `--expand kernel/sched/core.c` | 6.4 s | 219 (59 / 120 / 7 / 33) | 406 | 907 | 7 |
-| everything in the IR | 6.3 s | 233 (59 / 139 / 0 / 35) | 435 | 963 | 10 |
+| default | 9.9 s | 199 (59 / 98 / 10 / 32) | 367 | 840 | 5 |
+| `--expand kernel/sched/core.c` | 8.3 s | 219 (59 / 120 / 7 / 33) | 406 | 923 | 7 |
+| everything in the IR | 9.3 s | 233 (59 / 139 / 0 / 35) | 435 | 980 | 10 |
 
 Most of the time is parsing; graph construction is linear in the IR size, so analysing more of the kernel
-mainly costs building more `.ll` files. With the default scope the graph contains 187 guards, 22 lock and
-30 unlock events, 24 lockdep assertions, 44 `scx_error` and 36 WARN sites, 97 writes and 18 atomic operations
+mainly costs building more `.ll` files. With the default scope the graph contains 202 guards, 22 lock and
+30 unlock events, 24 lockdep assertions, 44 `scx_error` and 36 WARN sites, 98 writes and 17 atomic operations
 on 45 distinct scheduler-state fields, and 5 indirect calls (all `SCX_CALL_OP` into BPF or `cpufreq` hooks).
 
 **Validation.** The hand-written fixture (`contracts/fixtures/callgraph.example.json`) was written from the v7.1
 source independently of the extractor. It covers 27 of the 199 nodes (the paths of `scx_bpf_dsq_insert`,
-`scx_bpf_dsq_move_to_local` and `scx_bpf_kick_cpu`). Of its 106 facts (28 call edges, 18 written fields and 60
-non-call events), the extractor reproduces 101 with the same line. This measures agreement on that sample, not
+`scx_bpf_dsq_move_to_local` and `scx_bpf_kick_cpu`). Of its 108 facts (28 call edges, 18 written fields and 62
+non-call events), the extractor reproduces 103 with the same line. This measures agreement on that sample, not
 recall over the whole graph. All five misses are the `scx_dispatch_q.list` write in `task_unlink_from_dsq` and
 `move_local_task_to_local_dsq`: `list_del_init()` writes the list head through the neighbour pointers loaded from
 the task's list node, and the `list_add()`/`list_add_tail()` pair is merged into a store through a pointer `phi`

@@ -16,8 +16,8 @@ Owner: Person A · Contract: `contracts/catalog.schema.json`
 
 A catalog file has `kernel_version` (must equal the call graph's), `kernel_commit` (full
 40-hex commit the references were checked against; **required as soon as one rule is
-`source_verified`**, and it must equal the known commit of `kernel_version`, e.g. v7.1 =
-`8cd9520d35a6c38db6567e97dd93b1f11f185dc6`) and `invariants`: one entry per invariant
+`source_verified`**, and it must equal `/KERNEL_COMMIT`, the commit of the tag in
+`/KERNEL_VERSION`: these two files are the single source of truth for the pin) and `invariants`: one entry per invariant
 **family**, each holding its concrete **rules**. This is the shape the checker runner
 (`checker/runner.py`) expects: plug-ins register under the family id (`register("I1", fn)`)
 and findings carry it in `invariant`.
@@ -44,7 +44,7 @@ Rule (`invariants[].rules[]`):
 | `access` | yes | `read`, `write`, `rw`, `none`. |
 | `requires` | yes | Rule-level context: `contexts` (one BTF set: {`kfunc_sets` (exactly one), `callbacks`, `program_types`}, conjunctive) **or** `contexts_any_of` (two or more alternative contexts, one per set: the call is allowed if any one alternative allows it; alternatives are never combined); `locks` [{`lock`, `instance`?, `state`, `where`: callback_entry / access_site, `callbacks`?}] = entry facts and kfunc-wide conditions, never field protection; `predicates` [{`expr`, `captures`?, `evaluated_at`?, `checked_by`, `on_failure`}]; `transitions` [{`from`, `to`, `op`, `lock`?, `sites`?}]. |
 | `obligations` | no | Field-to-requirement bindings, see below. |
-| `applies_to` | yes | Root kfunc names, or `["*"]`. Root applicability only; the transitive write sites are in the obligations. |
+| `applies_to` | yes | Root kfunc names, or `["*"]`. Root applicability only; the transitive write sites are in the obligations. In `invariants/*.yaml` every name (and every obligation `paths[].root`) must be a `name` in `kfuncs.csv`. |
 | `enforcement` | yes | `expected`, `mechanisms`, `sites`; see "Enforcement semantics". |
 | `references` | yes | `[{file, line?, end_line?, symbol?, note?}]`, paths relative to the kernel tree. |
 | `notes` | no | Caveats, open questions. |
@@ -85,12 +85,86 @@ obligations:
 * All locks and predicates in one obligation, and all obligations on the same access, are
   conjunctive. A consumer that cannot resolve `when` reports UNKNOWN.
 * `basis` says why it is a requirement and must be backed by `evidence` of a matching kind:
-  `checked` (lockdep_assert / runtime_check on every path; a runtime_check must stop the access),
-  `documented` (kernel_comment, or a warn_only check that detects a violation but lets it proceed),
+  `checked` (lockdep_assert / runtime_check on every path),
+  `documented` (kernel_comment or warn_only),
   `observed` (acquired_on_path / lockdep_assert, but the kernel states no rule),
   `hypothesis` (draft rules only). Epic C should compile only `checked` / `documented`.
+* Evidence kinds for checks: `runtime_check` is a production check that **stops the access**
+  on failure (`scx_error()` / WARN followed by a `return`, or `BUG`). `warn_only` is
+  **detection only**: a WARN, or an `scx_error()` report, that does not stop the access (no
+  return, so the access still runs in the current call). It can back `documented`, never
+  `checked`.
 * `paths[].steps[].held` lists the tracked locks held at that line (instances in that
-  function's scope); the last step is in a site function.
+  function's scope); the last step lies within a declared site (function, file, line range).
+
+#### When a predicate holds
+
+A predicate with `evaluated_at` and `on_failure` holds for an access when, on every path from
+the root to the access, the check runs at `evaluated_at`, takes its success branch, and the value
+it checked is the value used at the access (through `captures`). The check is historical: the
+catalog does not claim that the predicate is still true at the access. When the checked state
+can change in between (e.g. the built-in idle static key in `I3.idle.cpu_arg`), say so in the
+rule's `notes`; a checker reports the check as established and the window as a limitation.
+
+An obligation applies to a root when the root is in the rule's `applies_to` and reaches the
+obligation's `evaluated_at` function, and from there the site. `paths` are example routes, not
+a complete list, so they do not decide applicability. When the checks for one shared site sit in
+different functions per root, use one rule per check function so that `applies_to` is exact
+(`I3.idle.cpu_arg` / `I3.idle.prev_cpu`), or path-scoped predicates (below).
+
+#### Path-scoped predicates (`paths[].requires`)
+
+Obligation-level `requires` is global: it must hold on every path to the sites, and its
+expressions are in the site function's scope. When each caller of a shared helper does its
+own check, with its own variables or its own `on_failure`, that check belongs to one path.
+Put it in that path's optional `requires.predicates` (same predicate shape, `evaluated_at`
+required): "on this path, these predicates hold before the site". Example: I3
+`migrate_task_cpu` writes `p->thread_info.cpu` in `__set_task_cpu` (sched.h 2318), and each
+of the three callers checks `task_can_run_on_remote_rq()` itself:
+
+```yaml
+- id: migrate_task_cpu
+  access: {struct: task_struct, fields: [thread_info.cpu], op: write, instance: p}
+  sites: [{function: __set_task_cpu, file: kernel/sched/sched.h, line: 2318}]
+  basis: checked
+  evidence: [...]
+  paths:
+    - root: scx_bpf_dsq_move
+      steps:
+        - {function: scx_dsq_move, file: kernel/sched/ext.c, line: 8423, held: [...]}
+        - {function: move_task_between_dsqs, file: kernel/sched/ext.c, line: 2495, held: [...]}
+        - ...
+        - {function: __set_task_cpu, file: kernel/sched/sched.h, line: 2318, held: [...]}
+      requires:
+        predicates:
+          - expr: "task_can_run_on_remote_rq(sch, p, dst_rq, true)"
+            evaluated_at: {function: move_task_between_dsqs, file: kernel/sched/ext.c, line: 2471}
+            on_failure: fallback
+    - root: scx_bpf_dsq_move_to_local___v2
+      steps:
+        - {function: consume_dispatch_q, file: kernel/sched/ext.c, line: 2549, held: [...]}
+        - ...
+      requires:
+        predicates:
+          - expr: "task_can_run_on_remote_rq(sch, p, rq, false)"
+            evaluated_at: {function: consume_dispatch_q, file: kernel/sched/ext.c, line: 2548}
+            on_failure: continue
+    # finish_dispatch -> dispatch_to_local_dsq: guard at 2601, on_failure: fallback
+```
+
+* A path predicate's `expr` and `captures` are in the scope of its `evaluated_at` function,
+  which must be a step of **that** path (the obligation's other sites do not count; the last
+  step is the access), ending at or before that step's line (2471 < 2495, 2548 < 2549).
+  Lines are compared only within one frame. A function that occurs more than once on the
+  path is rejected as ambiguous. Captures must be taken before the evaluation: in an entry
+  frame at or before its line, in an earlier step at or before that step's line, or in the
+  evaluating step at or before `evaluated_at`.
+* Path predicates add to the obligation-level `requires`; they never replace it. An
+  obligation may omit `requires` only if every path has its own (or it is an ordered
+  atomic). `basis` / `evidence` rules are unchanged: they cover the obligation as a whole.
+* `paths` are the inspected paths, not necessarily all of them. On a path not listed, only
+  the obligation-level `requires` applies; if it has none, a consumer reports UNKNOWN.
+* Consumers that ignore `paths[].requires` keep the previous (global) semantics.
 
 Vocabulary is shared with `checker/context.py` (C2): `kfunc_sets` are the BTF set names its
 `KfuncGroup`s map to (`scx_kfunc_ids_enqueue_dispatch` = `ENQUEUE`, ...), `callbacks` are
@@ -101,7 +175,9 @@ vocabulary: `rq`, `task_rq`, `dsq`, `pi_lock`, `scx_dump_lock` and pseudo-locks
 `callback_entry` states the documented precondition of the cited call sites, not an
 object-specific absence fact for every ambient lock.
 `kernel_version`: a real catalog file (`invariants/*.yaml`) carries the tag it was derived
-from (`v7.1`, the course kernel), which must equal `/KERNEL_VERSION` once that file is set.
+from (`v7.1`, the course kernel), which must equal `/KERNEL_VERSION`; its `kernel_commit` must
+equal `/KERNEL_COMMIT`. The validator reads both files and fails with a clear message if
+either is missing or malformed; no commit is hard-coded in the tools.
 `contracts/fixtures/catalog.example.yaml` is illustrative and is paired with the call-graph
 fixture by the checker tests, so it carries the call-graph fixture's value
 (`"TBD (see KERNEL_VERSION)"`) and must change in the same PR as that fixture.
@@ -120,6 +196,11 @@ the violation:
 | `none` | not enforced | only with, and required by, `expected: none` |
 | `unknown` | not determined | anything except `expected: none` |
 
+`scx_error` is a `runtime` mechanism at rule level even when the reporting site has no
+`return`: `scx_error()` ejects the BPF scheduler, so the violation cannot persist. Whether the
+access at that site still proceeds is recorded per obligation, by its evidence kind
+(`runtime_check` if a return stops it, `warn_only` if it does not).
+
 So `static` needs a static mechanism and no production run-time one, `runtime` the reverse,
 `static+runtime` both, and `none` neither (`[none]`, optionally plus `lockdep` and/or `warn`; never with
 `unknown`, since "not enforced" and "not determined" are different conclusions). A rule whose
@@ -129,11 +210,14 @@ else checks it.
 `tools/validate_contracts.py` additionally checks: rule id starts with the family id; rule
 category = family category; `end_line >= line` everywhere; family and rule ids unique within
 and across `invariants/*.yaml`; `applies_to: ["*"]` is not mixed with names; `expected` agrees
-with `mechanisms` as in the table above; `kernel_commit` equals the known commit of
-`kernel_version`; real catalogs match `KERNEL_VERSION` and catalog fixtures match the
-call-graph fixture's `kernel_version`; role constraints; obligation ids unique per rule,
+with `mechanisms` as in the table above; real catalogs match `/KERNEL_VERSION` and
+`/KERNEL_COMMIT`, and catalog fixtures match the call-graph fixture's `kernel_version` (and
+`/KERNEL_COMMIT` if they carry the pinned tag); in real catalogs every `applies_to` name and
+`paths[].root` is a kfunc in `kfuncs.csv`; role constraints; obligation ids unique per rule,
 accesses listed in `objects`, `ordering` only on atomics, `basis` backed by evidence, no
-`hypothesis` in a `source_verified` rule; and the mechanism enum equals the findings schema's.
+`hypothesis` in a `source_verified` rule; path-scoped predicates evaluated in one step of their own
+path, before that step's line, with captures taken earlier on the path; and the
+mechanism enum equals the findings schema's.
 Errors are reported as `FAIL <file>: $.json.path: message`. Negative tests:
 `python -m unittest discover -s tools/tests` (run in CI).
 

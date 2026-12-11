@@ -17,7 +17,7 @@ from pathlib import Path
 
 from .debuginfo import DebugInfo, Frame, Source, Subprogram
 from .events import PRIMITIVE_FRAME, Event, EventExtractor, access_expr, guard_info, write_lines, write_op
-from .fields import FieldResolver
+from .fields import FieldResolver, asm_rmw_op
 from .ir import Function, Instruction, Module, call_target
 
 GENERATOR = "scxa-extract 0.1"
@@ -278,11 +278,12 @@ class Program:
         access = self.fields[id(module)].access(inst)
         if access is not None:
             kind, ref, volatile = access
-            if kind in ("read", "rmw"):
+            if kind in ("read", "rmw", "plain_rmw"):
                 facts.reads.add(ref)
-            if kind in ("write", "rmw"):
+            if kind in ("write", "rmw", "plain_rmw"):
                 facts.writes.add(ref)
-            event = extractor.access_event(kind, ref, volatile, ctx.frames, k)
+            event = extractor.access_event(kind, ref, volatile, ctx.frames, k,
+                                           asm_op=asm_rmw_op(inst.text) if kind == "plain_rmw" else None)
             if event is not None:
                 if ctx.line > 0:
                     facts.add_event(*at, event)
@@ -467,9 +468,16 @@ class Program:
             if enclosing:
                 anchor[id(e)] = enclosing[0]
 
+        call_positions = {(e.line, e.column, e.seq) for e in events if e.data["kind"] == "call"}
+
         def key(e: Event):
             a = anchor.get(id(e), e)
-            return (a.line or 10**9, a.column, a.seq, 0 if a is not e else 1, e.line or 10**9, e.column, e.seq)
+            # An inlined condition can first appear on its callbr, giving its
+            # logical call and caller guard the same position. List that call
+            # before the source guard; this textual tie-break proves no dataflow.
+            return (a.line or 10**9, a.column, a.seq, 0 if a is not e else 1,
+                    e.line or 10**9, e.column, e.seq,
+                    e.data["kind"] == "guard" and (e.line, e.column, e.seq) in call_positions)
         return key
 
     def to_json(self, roots: list[str], kfuncs: set[str], kernel_version: str,

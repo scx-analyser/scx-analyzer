@@ -663,6 +663,12 @@
    "depth": 1,
    "events": [
     {
+     "kind": "guard",
+     "cond": "static_branch_likely(&scx_builtin_idle_enabled)",
+     "action": "return",
+     "line": 872
+    },
+    {
      "kind": "error",
      "msg": "built-in idle tracking is disabled",
      "line": 875
@@ -5673,8 +5679,21 @@
      "line": 1157
     },
     {
+     "kind": "guard",
+     "cond": "static_branch_unlikely(&scx_builtin_idle_per_node)",
+     "action": "error",
+     "msg": "SCX_OPS_BUILTIN_IDLE_PER_NODE enabled",
+     "line": 1160
+    },
+    {
      "kind": "call",
      "target": "check_builtin_idle_enabled",
+     "line": 1165
+    },
+    {
+     "kind": "guard",
+     "cond": "!check_builtin_idle_enabled(sch)",
+     "action": "return",
      "line": 1165
     }
    ],
@@ -5759,12 +5778,32 @@
     {
      "kind": "error",
      "msg": "SCX_OPS_BUILTIN_IDLE_PER_NODE enabled",
+     "cond": "static_branch_unlikely(&scx_builtin_idle_per_node)",
      "line": 1223
+    },
+    {
+     "kind": "guard",
+     "cond": "static_branch_unlikely(&scx_builtin_idle_per_node)",
+     "action": "error",
+     "msg": "SCX_OPS_BUILTIN_IDLE_PER_NODE enabled",
+     "line": 1222
     },
     {
      "kind": "call",
      "target": "check_builtin_idle_enabled",
      "line": 1227
+    },
+    {
+     "kind": "guard",
+     "cond": "!check_builtin_idle_enabled(sch)",
+     "action": "return",
+     "line": 1227
+    },
+    {
+     "kind": "guard",
+     "cond": "sched_smt_active()",
+     "action": "return",
+     "line": 1230
     }
    ],
    "callees": [
@@ -5806,7 +5845,14 @@
     {
      "kind": "call",
      "target": "idle_cpumask",
+     "cond": "sched_smt_active()",
      "line": 1198
+    },
+    {
+     "kind": "guard",
+     "cond": "sched_smt_active()",
+     "action": "return",
+     "line": 1197
     },
     {
      "kind": "call",
@@ -6020,7 +6066,15 @@
     {
      "kind": "error",
      "msg": "per-node idle tracking is enabled",
+     "cond": "static_branch_maybe(CONFIG_NUMA, &scx_builtin_idle_per_node)",
      "line": 1449
+    },
+    {
+     "kind": "guard",
+     "cond": "static_branch_maybe(CONFIG_NUMA, &scx_builtin_idle_per_node)",
+     "action": "error",
+     "msg": "per-node idle tracking is enabled",
+     "line": 1448
     },
     {
      "kind": "call",
@@ -6145,11 +6199,25 @@
     {
      "kind": "error",
      "msg": "per-node idle tracking is enabled",
+     "cond": "static_branch_maybe(CONFIG_NUMA, &scx_builtin_idle_per_node)",
      "line": 1355
+    },
+    {
+     "kind": "guard",
+     "cond": "static_branch_maybe(CONFIG_NUMA, &scx_builtin_idle_per_node)",
+     "action": "error",
+     "msg": "per-node idle tracking is enabled",
+     "line": 1354
     },
     {
      "kind": "call",
      "target": "check_builtin_idle_enabled",
+     "line": 1359
+    },
+    {
+     "kind": "guard",
+     "cond": "!check_builtin_idle_enabled(sch)",
+     "action": "return",
      "line": 1359
     },
     {
@@ -6694,6 +6762,12 @@
      "line": 1272
     },
     {
+     "kind": "guard",
+     "cond": "!check_builtin_idle_enabled(sch)",
+     "action": "return",
+     "line": 1272
+    },
+    {
      "kind": "call",
      "target": "ops_cpu_valid",
      "line": 1275
@@ -6748,7 +6822,14 @@
    "line": 69,
    "end_line": 75,
    "depth": 2,
-   "events": [],
+   "events": [
+    {
+     "kind": "guard",
+     "cond": "!static_branch_maybe(CONFIG_NUMA, &scx_builtin_idle_per_node)",
+     "action": "return",
+     "line": 71
+    }
+   ],
    "callees": []
   },
   "scx_dispatch_sched": {
@@ -7560,12 +7641,14 @@
      "kind": "write",
      "field": "scx_idle_cpus.smt",
      "op": "set",
+     "expr": "idle_smts",
      "line": 103
     },
     {
-     "kind": "atomic",
+     "kind": "write",
      "field": "scx_idle_cpus.smt",
-     "op": "rmw",
+     "op": "clear_bit",
+     "expr": "idle_smts",
      "line": 105
     },
     {
@@ -8329,6 +8412,12 @@
      "line": 923
     },
     {
+     "kind": "guard",
+     "cond": "!check_builtin_idle_enabled(sch)",
+     "action": "return",
+     "line": 923
+    },
+    {
      "kind": "call",
      "target": "__this_rq",
      "line": 940
@@ -8738,18 +8827,27 @@
      "kind": "write",
      "field": "task_struct.scx.core_sched_at",
      "op": "set",
+     "cond": "!sched_core_disabled()",
      "expr": "p",
      "line": 1314
     },
     {
      "kind": "call",
      "target": "sched_clock_cpu",
+     "cond": "!sched_core_disabled()",
      "line": 1314
     },
     {
      "kind": "call",
      "target": "cpu_of",
+     "cond": "!sched_core_disabled()",
      "line": 1314
+    },
+    {
+     "kind": "guard",
+     "cond": "!sched_core_disabled()",
+     "action": "fallback",
+     "line": 1313
     }
    ],
    "callees": [
@@ -8911,7 +9009,15 @@
     {
      "kind": "error",
      "msg": "per-node idle tracking is disabled",
+     "cond": "!static_branch_likely(&scx_builtin_idle_per_node)",
      "line": 845
+    },
+    {
+     "kind": "guard",
+     "cond": "!static_branch_likely(&scx_builtin_idle_per_node)",
+     "action": "error",
+     "msg": "per-node idle tracking is disabled",
+     "line": 844
     },
     {
      "kind": "guard",

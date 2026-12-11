@@ -15,7 +15,7 @@
     "kernel_commit": {
       "type": "string",
       "pattern": "^[0-9a-f]{40}$",
-      "description": "Full 40-hex commit the references (file:line) were verified against. Required as soon as any rule is source_verified (schema if/then); tools/validate_contracts.py also checks it against the known commit of kernel_version."
+      "description": "Full 40-hex commit the references (file:line) were verified against. Required as soon as any rule is source_verified (schema if/then); tools/validate_contracts.py checks it against /KERNEL_COMMIT when kernel_version is the tag in /KERNEL_VERSION (always the case for catalog/invariants/*.yaml)."
     },
     "illustrative": {
       "type": "boolean",
@@ -287,7 +287,7 @@
     },
     "mechanism": {
       "enum": ["kfunc_set", "verifier", "kf_mask", "lock", "lockdep", "scx_error", "warn", "guard", "atomic", "none", "unknown"],
-      "description": "kfunc_set = membership of a BTF kfunc set registered for a program type (static); verifier = verifier-time check, incl. the set's .filter scx_kfunc_context_filter() (static); kf_mask = legacy runtime current->scx.kf_mask / scx_kf_allowed() (absent in v7.1); lock = lock taken / held; lockdep = lockdep_assert_*(), active only with CONFIG_LOCKDEP and therefore not counted toward enforcement.expected runtime; scx_error = scx_error() aborts the BPF scheduler; warn = WARN_ON*(), detection only and therefore not counted toward enforcement.expected runtime (a WARN that stops the access is listed as guard + warn); guard = condition check with early return / fallback; atomic = atomic op or cmpxchg; none = not enforced (only with expected none); unknown = not determined."
+      "description": "kfunc_set = membership of a BTF kfunc set registered for a program type (static); verifier = verifier-time check, incl. the set's .filter scx_kfunc_context_filter() (static); kf_mask = legacy runtime current->scx.kf_mask / scx_kf_allowed() (absent in v7.1); lock = lock taken / held; lockdep = lockdep_assert_*(), active only with CONFIG_LOCKDEP and therefore not counted toward enforcement.expected runtime; scx_error = scx_error() aborts the BPF scheduler (counted as runtime: the scheduler is ejected, even where the current access still proceeds; that per-site distinction is in obligation evidence, runtime_check vs warn_only); warn = WARN_ON*(), detection only and therefore not counted toward enforcement.expected runtime (a WARN that stops the access is listed as guard + warn); guard = condition check with early return / fallback; atomic = atomic op or cmpxchg; none = not enforced (only with expected none); unknown = not determined."
     },
     "reference": {
       "type": "object",
@@ -408,7 +408,7 @@
       "properties": {
         "kind": {
           "enum": ["lockdep_assert", "runtime_check", "warn_only", "acquired_on_path", "kernel_comment"],
-          "description": "lockdep_assert = lockdep_assert_*() of this lock instance; runtime_check = production check that stops the access on failure (scx_error/WARN followed by a return, or BUG); warn_only = production WARN that reports a violation but lets the access proceed (detection, not enforcement); acquired_on_path = the lock is taken on the path before the site; kernel_comment = a kernel comment states the rule."
+          "description": "lockdep_assert = lockdep_assert_*() of this lock instance; runtime_check = production check that stops the access on failure (scx_error()/WARN followed by a return, or BUG); a check that does not stop the access is never runtime_check; warn_only = detection only: a WARN, or an scx_error() report, that does not stop the access, which still proceeds (detection, not enforcement; supports basis documented, never checked); acquired_on_path = the lock is taken on the path before the site; kernel_comment = a kernel comment states the rule."
         },
         "file": {"$ref": "#/$defs/path"},
         "line": {"type": "integer", "minimum": 1},
@@ -439,7 +439,7 @@
       "type": "object",
       "required": ["root", "steps"],
       "additionalProperties": false,
-      "description": "One concrete call path from a root kfunc down to the obligation's site; the last step is in the site function.",
+      "description": "One concrete call path from a root kfunc down to the obligation's site; the last step lies within one of the obligation's declared sites (function, file and line range; tools/validate_contracts.py).",
       "properties": {
         "root": {"$ref": "#/$defs/ident"},
         "entry": {
@@ -447,14 +447,27 @@
           "items": {"$ref": "#/$defs/site"},
           "description": "Kernel frames that invoke the BPF callback which calls the root (entry state)."
         },
-        "steps": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/path_step"}}
+        "steps": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/path_step"}},
+        "requires": {
+          "type": "object",
+          "required": ["predicates"],
+          "additionalProperties": false,
+          "description": "Optional path-scoped requirements: on this path, these predicates must hold before the site, in addition to the obligation-level requires (which stay global, i.e. apply on every path). Use it when each caller evaluates its own check, with its own variables or on_failure. Consumers that ignore it keep the obligation-level semantics.",
+          "properties": {
+            "predicates": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/path_predicate"}}
+          }
+        }
       }
+    },
+    "path_predicate": {
+      "description": "A predicate scoped to one call path. Same shape as an obligation predicate, but evaluated_at is required: expr (and captures) are in the scope of evaluated_at.function, which must be one step of this path (not another site of the obligation; the last step is the access), at or before that step's line. A function that occurs more than once on the path is rejected as ambiguous; captures must be taken earlier on the path (tools/validate_contracts.py).",
+      "allOf": [{"$ref": "#/$defs/predicate"}, {"required": ["evaluated_at"]}]
     },
     "obligation": {
       "type": "object",
       "required": ["id", "access", "sites", "basis", "evidence"],
       "additionalProperties": false,
-      "description": "One field-to-requirement binding. Expressions (access.instance, lock instances, predicates, when) are in the scope of each site's function.",
+      "description": "One field-to-requirement binding. Expressions (access.instance, lock instances, obligation-level predicates, when) are in the scope of each site's function; path-scoped predicates (paths[].requires) are in the scope of their evaluated_at function.",
       "properties": {
         "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
         "access": {"$ref": "#/$defs/access"},
@@ -472,14 +485,14 @@
             "locks": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/obligation_lock"}},
             "predicates": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/predicate"}}
           },
-          "description": "What must hold at the sites; all entries are conjunctive. May be omitted only for op atomic with 'ordering' (tools/validate_contracts.py)."
+          "description": "What must hold at the sites on every path; all entries are conjunctive. A requirement that only one caller establishes goes in that path's paths[].requires instead. May be omitted only for op atomic with 'ordering', or when the obligation has paths and every path has its own requires (tools/validate_contracts.py)."
         },
         "basis": {
           "enum": ["checked", "documented", "observed", "hypothesis"],
-          "description": "Why this is a requirement. checked = the source checks it on every path to the sites (needs lockdep_assert or runtime_check evidence); documented = a kernel comment states it, or a WARN-only check expects it without enforcing it (needs kernel_comment or warn_only evidence); observed = the lock is acquired or held on every inspected path but the kernel states no rule (needs acquired_on_path or lockdep_assert evidence); hypothesis = proposed, not established by the source (draft rules only)."
+          "description": "Why this is a requirement. checked = the source checks it on every path to the sites (needs lockdep_assert or runtime_check evidence); documented = a kernel comment states it, or a detection-only check (WARN, or scx_error() without a return) expects it without stopping the access (needs kernel_comment or warn_only evidence); observed = the lock is acquired or held on every inspected path but the kernel states no rule (needs acquired_on_path or lockdep_assert evidence); hypothesis = proposed, not established by the source (draft rules only)."
         },
         "evidence": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/evidence"}},
-        "paths": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/call_path"}},
+        "paths": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/call_path"}, "description": "Concrete inspected call paths to the sites (not necessarily exhaustive). A path may carry its own requires.predicates, which apply only on that path."},
         "note": {"type": "string"}
       }
     }

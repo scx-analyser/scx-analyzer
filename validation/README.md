@@ -48,6 +48,17 @@ so the inner VM falls back to TCG emulation: slow but works. Allow ~15 GB of dis
 CI ([`validation-vm.yml`](../.github/workflows/validation-vm.yml)) runs the same script, then the harness, on every
 change under `validation/`.
 
+The CI runner is temporary, so after the harness [`vm/capture.py`](vm/capture.py) keeps the exact build the tests
+ran on, uploaded as the `kernel-build` artifact (kept 90 days). It holds:
+- the kernel image, the raw `.BTF` and `.notes` (build id) sections of `vmlinux`, `.config` and `System.map`;
+- the compiled test objects and their test sources, the loader and the `libbpf.a` it links;
+- `manifest.json`: the kernel and repository commits, run id, toolchain versions (cc, clang, pahole, libbpf,
+  virtme-ng) and the sha256 and size of every file.
+
+Tools can analyse the objects against the BTF offline, and the objects can be replayed on the same image without
+recompiling. Locally: `python3 validation/vm/capture.py [OUT]` after the harness (default OUT
+`validation/kernel-build/`).
+
 ## Harness (D2)
 
 A test is a single `.bpf.c` file; no user-space code. It declares what it targets and what the kernel should do:
@@ -90,7 +101,39 @@ a verifier log, e.g. a BTF mismatch; lockdep already off from a boot-time splat;
 
 Output: one `PASS/FAIL` line per test, exit 1 on any mismatch, `results/outcomes.jsonl` (one record per test,
 written as each finishes, always the same keys: `test, invariant, kfunc, rule, expect, outcome, reason, loader_rc,
-scx_state, pass`) and the full guest log in `results/logs/`.
+scx_state, booted, dump, kfuncs_called, replay, pass`) and the full guest log in `results/logs/`. `booted` holds the
+sha256 of the running kernel's BTF and build id (`/sys/kernel/btf/vmlinux`, `/sys/kernel/notes`).
+
+While attached, the loader dumps what the kernel actually runs, into the log:
+- `SCXA_XLATED <prog> <n> <hex>`: the translated instructions;
+- `SCXA_KFUNC <prog> <insn> <function> btf_id=<id>`: for each kfunc call, the function the kernel resolved it to
+  (on x86 the verifier turns the call's `imm` into an offset from `__bpf_call_base`; named through
+  `/proc/kallsyms`) and that function's id in vmlinux BTF.
+
+- `SCXA_XLATED_ERR <prog> <why>`: a loaded program whose instructions could not be read.
+
+The function is `unresolved` when the kernel hides the target, and `ambiguous` (btf_id -1) when kallsyms has more
+aliases at it than the loader keeps (8), when not exactly one alias is a FUNC in BTF, or when BTF holds that FUNC name
+twice. Consumers must keep -1 as unresolved. [`harness/test_loader.c`](harness/test_loader.c) tests these cases on a
+mock kallsyms file and a BTF built in the test; CI builds it against the selftests' libbpf. `dump` says how far the dump can be trusted: `complete` (every kfunc call in
+every dumped program has exactly one resolution line, at an index that is a kfunc call), `none` (no dump: the load
+or attach failed, or the loader predates the dump), or `incomplete: ...` / `invalid: ...`. `kfuncs_called`
+(`prog:function#btf_id`) is filled only when `complete`, so a missing dump never reads as "calls nothing". An empty
+list means "calls no kfunc" only when `dump` is `complete`: on a verifier reject or failed attach (`dump: none`) the
+program was never loaded, so nothing was observed and it must not be scored as a negative.
+
+Replay: `harness.py --replay DIR [TEST ...]` runs the objects, loader and test sources of a `kernel-build` capture
+(see Test VM) on its own kernel image, with nothing rebuilt:
+- the capture must be complete (image, BTF, notes, config with sched_ext and BTF, loader, libbpf, every object with
+  exactly one test source), at the pinned kernel, with a well-formed repository commit and run id, safe paths, and
+  every file matching its manifest. This is integrity, not proof of who produced it;
+- expectations come from the captured test sources, so editing a test in the checkout does not relabel a replay;
+- each guest first compares the booted kernel's BTF and build id with the captured `kernel.btf` / `notes`, and stops
+  with `harness_error` before loading anything if they differ or cannot be read;
+- `replay` records the captured run and commit, the object and source sha256, and the replaying harness's commit
+  and run (`null` for a normal run). In CI: run the workflow manually with `replay_run_id` set to the run
+whose `kernel-build` artifact to replay; it skips the kernel build. A capture carries its own loader and sources: captures
+made before this (no test sources) are refused, and the first replayable one is the next capture.
 Unit tests for the classifier: `python3 -m unittest discover -s validation/harness`.
 
 Test naming: `tests/{pass,fail}/<invariant>_<short_name>.bpf.c`, e.g. `fail/I3_local_on_invalid_cpu.bpf.c`.

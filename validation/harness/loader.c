@@ -4,14 +4,27 @@
  *
  *   loader OBJ    open OBJ, fill its __SCX_* enum constants from vmlinux BTF (what
  *                 SCX_ENUM_INIT() does for skeletons), load it, attach every struct_ops
- *                 map, print "SCXA_ATTACHED", then stay attached until killed.
+ *                 map, dump the translated programs, print "SCXA_ATTACHED", then stay
+ *                 attached until killed.
+ *
+ * Dump, per loaded program, while attached (needs root for raw call targets):
+ *   SCXA_XLATED <prog> <n_insns> <hex of the kernel's translated instructions>
+ *   SCXA_KFUNC <prog> <insn index> <resolved function> btf_id=<vmlinux BTF FUNC id or -1>
+ *   SCXA_XLATED_ERR <prog> <why>   when a loaded program's instructions cannot be read
+ * The function is "unresolved" when the kernel hides the target and "ambiguous" when
+ * kallsyms has several aliases at it and not exactly one is a BTF FUNC.
+ * On x86 the verifier rewrites a kfunc call's imm to the target's offset from
+ * __bpf_call_base (fixup_kfunc_call()), so the function the kernel actually calls is
+ * named through /proc/kallsyms.
  *
  * Exit codes: 1 open/setup error, 2 load (verifier) failure, 3 attach failure.
  */
 #include <errno.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <bpf/bpf.h>
 #include <bpf/btf.h>
 #include <bpf/libbpf.h>
 
@@ -81,6 +94,157 @@ static int fill_scx_enums(struct bpf_object *obj)
 	return 0;
 }
 
+#define MAX_ALIASES 8
+
+static const char *kallsyms = "/proc/kallsyms"; /* a file in the loader's own tests */
+
+/*
+ * Kernel text symbols at addr (aliases share an address). Returns how many there are, which may
+ * exceed MAX_ALIASES: only the first MAX_ALIASES are stored, and the caller must not treat a
+ * truncated set as complete.
+ */
+static int ksyms_at(unsigned long long addr, char names[MAX_ALIASES][256])
+{
+	FILE *f = fopen(kallsyms, "r");
+	unsigned long long a;
+	char type, sym[256];
+	int n = 0;
+
+	if (!f)
+		return 0;
+	while (fscanf(f, "%llx %c %255s%*[^\n]", &a, &type, sym) == 3)
+		if (a == addr && (type == 't' || type == 'T') && n++ < MAX_ALIASES)
+			snprintf(names[n - 1], sizeof(names[0]), "%s", sym);
+	fclose(f);
+	return n;
+}
+
+/* The FUNC named name in btf: its id if there is exactly one, 0 if none, -1 if several. */
+static int btf_func_unique(const struct btf *btf, const char *name)
+{
+	__u32 i, n = btf__type_cnt(btf);
+	int found = 0;
+
+	for (i = 1; i < n; i++) {
+		const struct btf_type *t = btf__type_by_id(btf, i);
+
+		if (btf_is_func(t) && !strcmp(btf__name_by_offset(btf, t->name_off), name)) {
+			if (found)
+				return -1;
+			found = i;
+		}
+	}
+	return found;
+}
+
+/*
+ * The function a call target names: the one alias that is a FUNC in vmlinux BTF (a kfunc
+ * always is) with a unique name, or the only alias. Too many aliases, several BTF FUNC
+ * aliases or a FUNC name that BTF holds twice stay "ambiguous" with btf_id -1, never a guess.
+ */
+static void resolve(unsigned long long addr, const struct btf *vmlinux, char *name, size_t len, int *id)
+{
+	char names[MAX_ALIASES][256];
+	int n = ksyms_at(addr, names), i, hits = 0, hit = -1, hit_id = 0, dup = 0;
+
+	*id = -1;
+	if (n > MAX_ALIASES) {
+		snprintf(name, len, "ambiguous");
+		return;
+	}
+	for (i = 0; vmlinux && i < n; i++) {
+		int fid = btf_func_unique(vmlinux, names[i]);
+
+		if (fid < 0)
+			dup = 1;
+		else if (fid > 0 && hits++ == 0) {
+			hit = i;
+			hit_id = fid;
+		}
+	}
+	if (!dup && hits == 1) {
+		snprintf(name, len, "%s", names[hit]);
+		*id = hit_id;
+	} else if (!dup && hits == 0 && n == 1) {
+		snprintf(name, len, "%s", names[0]);
+	} else {
+		snprintf(name, len, n ? "ambiguous" : "unresolved");
+	}
+}
+
+static unsigned long long ksym_addr(const char *name)
+{
+	FILE *f = fopen(kallsyms, "r");
+	unsigned long long a, found = 0;
+	char type, sym[256];
+
+	if (!f)
+		return 0;
+	while (fscanf(f, "%llx %c %255s%*[^\n]", &a, &type, sym) == 3)
+		if (!strcmp(sym, name)) {
+			found = a;
+			break;
+		}
+	fclose(f);
+	return found;
+}
+
+/* Print what the kernel actually runs: the translated instructions and each kfunc target. */
+static void dump_xlated(struct bpf_object *obj)
+{
+	unsigned long long base = ksym_addr("__bpf_call_base");
+	struct btf *vmlinux = btf__load_vmlinux_btf();
+	struct bpf_program *prog;
+
+	bpf_object__for_each_program(prog, obj) {
+		struct bpf_prog_info info = {};
+		__u32 len = sizeof(info), i, n;
+		struct bpf_insn *insns;
+		int fd = bpf_program__fd(prog);
+
+		if (fd < 0)
+			continue; /* not loaded (autoload off) */
+		if (bpf_prog_get_info_by_fd(fd, &info, &len) || !info.xlated_prog_len ||
+		    info.xlated_prog_len % sizeof(*insns)) {
+			printf("SCXA_XLATED_ERR %s no translated instructions (len %u)\n",
+			       bpf_program__name(prog), info.xlated_prog_len);
+			continue;
+		}
+		n = info.xlated_prog_len / sizeof(*insns);
+		insns = calloc(n, sizeof(*insns));
+		if (!insns) {
+			printf("SCXA_XLATED_ERR %s out of memory\n", bpf_program__name(prog));
+			continue;
+		}
+		memset(&info, 0, sizeof(info));
+		info.xlated_prog_len = n * sizeof(*insns);
+		info.xlated_prog_insns = (__u64)(unsigned long)insns;
+		len = sizeof(info);
+		if (bpf_prog_get_info_by_fd(fd, &info, &len) || info.xlated_prog_len != n * sizeof(*insns)) {
+			printf("SCXA_XLATED_ERR %s second info call failed or changed size\n", bpf_program__name(prog));
+			free(insns);
+			continue;
+		}
+		printf("SCXA_XLATED %s %u ", bpf_program__name(prog), n);
+		for (i = 0; i < n * sizeof(*insns); i++)
+			printf("%02x", ((unsigned char *)insns)[i]);
+		printf("\n");
+		for (i = 0; i < n; i++) {
+			char name[256] = "unresolved";
+			int id = -1;
+
+			if (insns[i].code != (BPF_JMP | BPF_CALL) || insns[i].src_reg != BPF_PSEUDO_KFUNC_CALL)
+				continue;
+			/* imm is 0 when the kernel hides raw addresses (not root / kptr_restrict) */
+			if (base && insns[i].imm)
+				resolve(base + (long long)insns[i].imm, vmlinux, name, sizeof(name), &id);
+			printf("SCXA_KFUNC %s %u %s btf_id=%d\n", bpf_program__name(prog), i, name, id);
+		}
+		free(insns);
+	}
+	btf__free(vmlinux);
+}
+
 int main(int argc, char **argv)
 {
 	struct bpf_object *obj;
@@ -110,6 +274,7 @@ int main(int argc, char **argv)
 			return 3;
 		}
 	}
+	dump_xlated(obj);
 	printf("SCXA_ATTACHED\n");
 	fflush(stdout);
 	pause(); /* SIGTERM closes the link fds, which unregisters the scheduler */
