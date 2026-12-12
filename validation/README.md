@@ -119,8 +119,9 @@ mock kallsyms file and a BTF built in the test; CI builds it against the selftes
 every dumped program has exactly one resolution line, at an index that is a kfunc call), `none` (no dump: the load
 or attach failed, or the loader predates the dump), or `incomplete: ...` / `invalid: ...`. `kfuncs_called`
 (`prog:function#btf_id`) is filled only when `complete`, so a missing dump never reads as "calls nothing". An empty
-list means "calls no kfunc" only when `dump` is `complete`: on a verifier reject or failed attach (`dump: none`) the
-program was never loaded, so nothing was observed and it must not be scored as a negative.
+list means "calls no kfunc" only when `dump` is `complete`. With `dump: none` nothing was observed, and it must not be
+scored as a negative: on a verifier reject the program was never loaded, and on a failed attach it may have loaded,
+but no attached-program dump was observed.
 
 Replay: `harness.py --replay DIR [TEST ...]` runs the objects, loader and test sources of a `kernel-build` capture
 (see Test VM) on its own kernel image, with nothing rebuilt:
