@@ -158,7 +158,14 @@ Inputs, in [`scoring/inputs/`](scoring/inputs/) so the report can be regenerated
 - `outcomes.jsonl`: the harness outcomes of the same main run 48583129528 (artifact `harness-results`).
 
 `--findings` takes a findings envelope or a whole `checker.execute` report; either is validated before scoring. The
-report's input line carries the sha256 of the findings and ground truth it used.
+report's input line carries the sha256 of the findings and ground truth it used, and the report's scope accounting.
+
+A scoped finding covers one access, rule or context, not the whole family: a positive class for one access does not
+discharge the family's other accesses, entry constraints or obligations. Findings are therefore family results only
+in a report that sets `family_verdicts_claimed: true` with no unresolved or unsupported scope. `checker.execute`
+never claims family verdicts, and a bare envelope (like the handoff) carries no scope, so today every finding is a
+scoped diagnostic: it is shown per pair ("scoped only") and counted on its own line, but is left out of coverage,
+verdicts, mechanisms, class and the fail-test columns.
 
 Several findings for one pair merge: verdict `violated` > `unknown` > `holds` > `not_applicable`, mechanisms
 unioned, class as in the ground truth's family rows (`static+runtime` if both appear, `unknown` if any is `unknown`).
@@ -179,10 +186,6 @@ Verdicts and enforcement are scored separately, because the Epic C checkers clas
 - **Mismatches for C7**: pairs where the tool's verdict, or its class or mechanisms on a covered pair, differ from the
   ground truth; findings for pairs the ground truth does not have; and fail tests whose mechanism the tool does not
   report.
-
-Known limit: the ground truth is joined at family level, so a `scx_error` that only reports (the write still
-happens) cannot be told apart from one that prevents it; a tool that reports only the preventive mechanism on such a
-pair loses recall. Scoring per rule or obligation (`rule` rows) would fix that once findings carry a rule id.
 
 The ground truth (`catalog/ground_truth.csv`) comes from A7 (#72).
 

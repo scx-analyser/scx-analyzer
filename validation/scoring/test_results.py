@@ -79,20 +79,52 @@ class Score(unittest.TestCase):
         self.assertEqual(s["unmatched"], [("typo", "I1")])
 
 
+def write(d: str, data: dict) -> Path:
+    p = Path(d) / "f.json"
+    p.write_text(json.dumps(data))
+    return p
+
+
+def report(findings: list[dict], claimed: bool, accounting: dict, version: str = "7.1") -> dict:
+    return {"format": "scxa.scoped-execution.v1", "family_verdicts_claimed": claimed, "accounting": accounting,
+            "scoped_findings": {"kernel_version": version, "findings": findings}}
+
+
+# one access of the pair classified, the rest of the family unassessed (an input control, not a kernel result)
+ACCESS = {**F("k", "I1", "unknown", ["lock"]), "path": ["k", "access_1"],
+          "explanation": "one access; other I1 requirements unassessed"}
+TRUTH = {("k", "I1"): G("holds", "runtime", {"lock"})}
+
+
 class Findings(unittest.TestCase):
-    def test_envelope_and_execution_report_load_the_same(self):
+    def family_coverage(self, data: dict) -> tuple:
+        with tempfile.TemporaryDirectory() as d:
+            env, scope = load_findings(write(d, data))
+        found = merge(env["findings"])
+        self.assertEqual(found["k", "I1"]["static_or_runtime"], "runtime")  # kept as a scoped diagnostic
+        return score(found if scope["family"] else {}, TRUTH, [])["covered"]
+
+    def test_envelope_and_execution_report_load_the_same_findings(self):
         env = json.loads(HANDOFF.read_text())
         with tempfile.TemporaryDirectory() as d:
-            report = Path(d) / "execution.json"
-            report.write_text(json.dumps({"format": "scxa.scoped-execution.v1", "scoped_findings": env}))
-            self.assertEqual(load_findings(HANDOFF), load_findings(report))
+            self.assertEqual(load_findings(HANDOFF)[0], load_findings(write(d, report(env["findings"], False, {}, env["kernel_version"])))[0])
+
+    def test_single_positive_scope_is_not_family_coverage(self):
+        # a bare envelope, like the handoff in scoring/inputs/, carries no scope
+        self.assertEqual(self.family_coverage({"kernel_version": "7.1", "findings": [ACCESS]}), (0, 1))
+
+    def test_two_positive_scopes_with_an_unresolved_obligation(self):
+        two = [ACCESS, {**ACCESS, "path": ["k", "access_2"]}]
+        self.assertEqual(self.family_coverage(report(two, True, {"analyzed": 2, "analyzed_unresolved": 1})), (0, 1))
+        self.assertEqual(self.family_coverage(report(two, True, {"analyzed": 2})), (1, 1))  # control
+
+    def test_positive_scoped_report_without_family_verdicts(self):
+        self.assertEqual(self.family_coverage(report([ACCESS], False, {"analyzed": 1})), (0, 1))
 
     def test_invalid_findings_are_rejected(self):
         with tempfile.TemporaryDirectory() as d:
-            bad = Path(d) / "f.json"
-            bad.write_text(json.dumps({"kernel_version": "7.1", "findings": [{"kfunc": "k"}]}))
             with self.assertRaises(Exception):
-                load_findings(bad)
+                load_findings(write(d, {"kernel_version": "7.1", "findings": [{"kfunc": "k"}]}))
 
 
 if __name__ == "__main__":

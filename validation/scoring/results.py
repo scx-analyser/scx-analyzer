@@ -2,8 +2,9 @@
 """D6 + D7: run the checker on every kfunc, then score it against tests and the manual ground truth.
 
 Inputs (all optional except the ground truth):
-  findings      findings envelope or checker.execute report; default: C's handoff in scoring/inputs/,
-                --run produces a fresh one from the call graph
+  findings      checker.execute report or findings envelope; default: C's handoff in scoring/inputs/,
+                --run produces a fresh report from the call graph. Scoped findings are diagnostics: they
+                count as family results only in a report that claims family verdicts with every scope resolved
   ground truth  catalog/ground_truth.csv (A7), family rows = one per (kfunc, invariant)
   outcomes      D2 harness outcomes; default: the main run's, in scoring/inputs/
 
@@ -29,32 +30,39 @@ NOT_MECH = {"none", "unknown"}
 # listed by the catalog but count as nothing: a WARN lets the access proceed, lockdep needs CONFIG_LOCKDEP
 DETECT_ONLY = {"warn", "lockdep"}
 VERDICTS = ("holds", "violated", "unknown", "not_applicable")
+UNRESOLVED = ("unresolved", "unsupported")  # scope statuses that leave the family open
 
 
-def run_checker(callgraph: Path, catalog_dir: Path, out: Path) -> Path:
-    """Run C's scoped execution (checker.execute) on every catalog family; keep its findings envelope.
+def run_checker(callgraph: Path, catalog_dir: Path, report: Path) -> Path:
+    """Run C's scoped execution (checker.execute) on every catalog family; return its report.
 
     Without the idle IR and an authenticated capture it runs fewer analyzers than C's handoff.
     """
-    out.parent.mkdir(parents=True, exist_ok=True)
-    report = out.with_name("execution.json")
+    report.parent.mkdir(parents=True, exist_ok=True)
     report.unlink(missing_ok=True)  # execute never overwrites its output
     cats = [a for p in sorted(catalog_dir.glob("I*.yaml")) for a in ("--catalog", str(p))]
     r = subprocess.run([sys.executable, "-m", "checker.execute", "--callgraph", str(callgraph), *cats,
                         "--output", str(report)], cwd=REPO)
     if r.returncode not in (0, 3):  # 3: completed with unresolved scopes, the normal case
         sys.exit(f"results: checker.execute failed ({r.returncode})")
-    out.write_text(json.dumps(load_findings(report), indent=1) + "\n")
-    return out
+    return report
 
 
-def load_findings(path: Path) -> dict:
-    """A findings envelope, or a checker.execute report (its `scoped_findings`), validated against the contract."""
+def load_findings(path: Path) -> tuple[dict, dict]:
+    """The findings envelope (validated against the contract) and its scope.
+
+    A finding for one access or rule does not discharge the rest of its family, so findings are family results
+    only when a report claims family verdicts and no scope is unresolved. A bare envelope carries no scope
+    and checker.execute never claims family verdicts: both stay scoped diagnostics.
+    """
     data = json.loads(path.read_text())
     env = data.get("scoped_findings", data)
     from checker.runner import validate
     validate("findings", env)
-    return env
+    acc = data.get("accounting") if env is not data else None
+    family = data.get("family_verdicts_claimed") is True and acc is not None and \
+        not any(u in status for status in acc for u in UNRESOLVED)
+    return env, {"family": family, "accounting": acc}
 
 
 def merge_class(classes: set) -> str:
@@ -152,7 +160,7 @@ def fmt_mech(m: set) -> str:
     return ", ".join(sorted(m)) or "-"
 
 
-def render(tool: dict, truth: dict, tests: list[dict], s: dict, inputs: dict) -> str:
+def render(tool: dict, scoped: dict, truth: dict, tests: list[dict], s: dict, inputs: dict) -> str:
     tp, fp, fn = s["mech"]
     fails = [r for r in s["tests"] if r["expect"] in OUTCOME_MECH]
     L = ["# Results: every kfunc x invariant (D6) and scoring (D7)", "",
@@ -160,7 +168,9 @@ def render(tool: dict, truth: dict, tests: list[dict], s: dict, inputs: dict) ->
          "Inputs: " + ", ".join(f"{k} `{v}`" for k, v in inputs.items()) + ".", "",
          "## Scores", "",
          "| Measure | Value |", "|---|---|",
-         f"| Tool findings | {len(tool)} (kfunc, invariant) pairs, {len(s['unmatched'])} not in the ground truth |",
+         f"| Family results | {len(tool)} (kfunc, invariant) pairs, {len(s['unmatched'])} not in the ground truth |",
+         f"| Scoped diagnostics, not family results | {len(scoped)} pairs, "
+         f"{sum(t['static_or_runtime'] != 'unknown' for t in scoped.values())} with a class |",
          f"| Coverage: ground-truth `holds` pairs the tool classifies (class not `unknown`) | {pct(*s['covered'])} |",
          f"| Verdict agreement where both decided (neither `unknown`) | {pct(*s['agree'])} |",
          f"| Pairs the tool decided where the ground truth is open (`unknown`) | {len(s['open'])} |",
@@ -185,7 +195,10 @@ def render(tool: dict, truth: dict, tests: list[dict], s: dict, inputs: dict) ->
         by_pair[r["kfunc"], r["invariant"]].append(r)
     for k, g in sorted(truth.items()):
         t = tool.get(k)
-        tcell = f"{t['verdict']}, {t['static_or_runtime']}, {fmt_mech(t['mechanisms'])}" if t else "no finding"
+        sc = scoped.get(k)
+        tcell = f"{t['verdict']}, {t['static_or_runtime']}, {fmt_mech(t['mechanisms'])}" if t else \
+            f"scoped only: {sc['verdict']}, {sc['static_or_runtime']}, {fmt_mech(sc['mechanisms'])}" if sc else "no finding"
+        t = t or sc
         gcell = f"{g['verdict']}, {g['static_or_runtime']}, {fmt_mech(g['mechanisms'])}"
         tests_cell = "<br>".join(f"{Path(r['test']).name.removesuffix('.bpf.c')}: {r['outcome']}{'' if r['pass'] else '!'}"
                                  for r in by_pair[k]) or "-"
@@ -196,14 +209,15 @@ def render(tool: dict, truth: dict, tests: list[dict], s: dict, inputs: dict) ->
     for r in s["tests"]:
         L.append(f"| {Path(r['test']).name} | `{r['kfunc']}` | {r['invariant']} | {r['expect']} | "
                  f"{r['outcome']} | {'yes' if r['pass'] else 'no'} | {r['gt']} | {r['tool']} |")
+    unmatched = s["unmatched"] + sorted(set(scoped) - set(truth))
     L += ["", "## Mismatches for C7", ""]
-    if not s["mismatches"] and not s["unmatched"] and not any(r["tool"] == "no" for r in fails):
+    if not s["mismatches"] and not unmatched and not any(r["tool"] == "no" for r in fails):
         L.append("None.")
     for (kf, inv), g, t, what in s["mismatches"]:
         L.append(f"- `{kf}` {inv} ({what}): tool {t['verdict']}, {t['static_or_runtime']} "
                  f"[{fmt_mech(t['mechanisms'])}], ground truth {g['verdict']}, {g['static_or_runtime']} "
                  f"[{fmt_mech(g['mechanisms'])}]")
-    for kf, inv in s["unmatched"]:
+    for kf, inv in unmatched:
         L.append(f"- `{kf}` {inv}: tool finding for a pair the ground truth does not have")
     for r in fails:
         if r["tool"] == "no":
@@ -221,16 +235,18 @@ def main(argv=None) -> int:
     ap.add_argument("--run", action="store_true", help="run checker.execute first and score its findings")
     ap.add_argument("--callgraph", type=Path, default=REPO / "extractor/out/v7.1.callgraph.json")
     ap.add_argument("--catalog-dir", type=Path, default=REPO / "catalog/invariants")
-    ap.add_argument("--findings", type=Path, help="default: the C handoff, or with --run validation/results/findings.json")
+    ap.add_argument("--findings", type=Path, help="default: the C handoff, or with --run validation/results/execution.json")
     ap.add_argument("--ground-truth", type=Path, default=REPO / "catalog/ground_truth.csv")
     ap.add_argument("--outcomes", type=Path, default=REPO / "validation/scoring/inputs/outcomes.jsonl",
                     help="harness outcomes; default: those of the main run kept in scoring/inputs/")
     ap.add_argument("-o", "--out", type=Path, default=REPO / "docs/report/04-results.md")
     a = ap.parse_args(argv)
     if a.run:
-        a.findings = run_checker(a.callgraph, a.catalog_dir, a.findings or REPO / "validation/results/findings.json")
+        a.findings = run_checker(a.callgraph, a.catalog_dir, a.findings or REPO / "validation/results/execution.json")
     a.findings = a.findings or HANDOFF
-    tool = merge(load_findings(a.findings)["findings"])
+    env, scope = load_findings(a.findings)
+    found = merge(env["findings"])
+    tool, scoped = (found, {}) if scope["family"] else ({}, found)
     truth = load_truth(a.ground_truth)
     tests = load_outcomes(a.outcomes)
     s = score(tool, truth, tests)
@@ -238,10 +254,13 @@ def main(argv=None) -> int:
     sha = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()[:12]
     inputs = {"findings": f"{rel(a.findings)} (sha256 {sha(a.findings)})",
               "ground truth": f"{rel(a.ground_truth)} (sha256 {sha(a.ground_truth)})",
+              "scope": "family verdicts" if scope["family"] else "scoped diagnostics only" +
+                       (", accounting " + ", ".join(f"{k} {v}" for k, v in scope["accounting"].items())
+                        if scope["accounting"] else ", no scope accounting"),
               "outcomes": rel(a.outcomes) if tests else "none"}
     a.out.parent.mkdir(parents=True, exist_ok=True)
-    a.out.write_text(render(tool, truth, tests, s, inputs))
-    print(f"wrote {rel(a.out)}: {len(tool)} tool pairs, {len(truth)} ground-truth pairs, {len(tests)} tests")
+    a.out.write_text(render(tool, scoped, truth, tests, s, inputs))
+    print(f"wrote {rel(a.out)}: {len(tool)} family / {len(scoped)} scoped tool pairs, {len(truth)} ground-truth pairs, {len(tests)} tests")
     return 0
 
 
