@@ -78,7 +78,7 @@ the guards on v7.1); any other `goto`, such as `goto retry;`, is `continue`. Bec
 into a line-0 location are placed on the source lines that assign the field, matched by its path below the
 root struct (`->scx.flags`, not any `->flags`). Events inside a guard's branch (the unlock and calls before an
 early `return`, for example) are listed just before the guard with its condition in `cond`, so a consumer that
-follows the guard's continuation does not see them on the fall-through path (71 events on v7.1).
+follows the guard's continuation does not see them on the fall-through path (79 events on v7.1).
 
 **Indirect calls (B7).** Calls through function pointers are never dropped. They are named by the slot they
 load from: `ops.<op>` for `SCX_CALL_OP*` into the BPF scheduler (`ops.enqueue` at ext.c:1948, `ops.dispatch` at
