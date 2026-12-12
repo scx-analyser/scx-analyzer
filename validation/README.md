@@ -161,11 +161,11 @@ Inputs, in [`scoring/inputs/`](scoring/inputs/) so the report can be regenerated
 report's input line carries the sha256 of the findings and ground truth it used, and the report's scope accounting.
 
 A scoped finding covers one access, rule or context, not the whole family: a positive class for one access does not
-discharge the family's other accesses, entry constraints or obligations. Findings are therefore family results only
-in a report that sets `family_verdicts_claimed: true` with no unresolved or unsupported scope. `checker.execute`
-never claims family verdicts, and a bare envelope (like the handoff) carries no scope, so today every finding is a
-scoped diagnostic: it is shown per pair ("scoped only") and counted on its own line, but is left out of coverage,
-verdicts, mechanisms, class and the fail-test columns.
+discharge the family's other accesses, entry constraints or obligations, and a report's own claims
+(`family_verdicts_claimed`, `accounting`) cannot show that no scope was left out. Until a reviewed producer of
+whole-family results exists, every finding is a scoped diagnostic, whatever the input claims: it is shown per pair
+("scoped only") and counted on its own line, but is left out of coverage, verdicts, mechanisms, class and the
+fail-test columns.
 
 Several findings for one pair merge: verdict `violated` > `unknown` > `holds` > `not_applicable`, mechanisms
 unioned, class as in the ground truth's family rows (`static+runtime` if both appear, `unknown` if any is `unknown`).

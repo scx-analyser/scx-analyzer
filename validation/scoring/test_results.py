@@ -99,15 +99,15 @@ TRUTH = {("k", "I1"): G("holds", "runtime", {"lock"})}
 class Findings(unittest.TestCase):
     def family_coverage(self, data: dict) -> tuple:
         with tempfile.TemporaryDirectory() as d:
-            env, scope = load_findings(write(d, data))
-        found = merge(env["findings"])
-        self.assertEqual(found["k", "I1"]["static_or_runtime"], "runtime")  # kept as a scoped diagnostic
-        return score(found if scope["family"] else {}, TRUTH, [])["covered"]
+            tool, scoped, _ = load_findings(write(d, data))
+        self.assertEqual(scoped["k", "I1"]["static_or_runtime"], "runtime")  # kept as a scoped diagnostic
+        return score(tool, TRUTH, [])["covered"]
 
     def test_envelope_and_execution_report_load_the_same_findings(self):
         env = json.loads(HANDOFF.read_text())
         with tempfile.TemporaryDirectory() as d:
-            self.assertEqual(load_findings(HANDOFF)[0], load_findings(write(d, report(env["findings"], False, {}, env["kernel_version"])))[0])
+            self.assertEqual(load_findings(HANDOFF)[:2],
+                             load_findings(write(d, report(env["findings"], False, {}, env["kernel_version"])))[:2])
 
     def test_single_positive_scope_is_not_family_coverage(self):
         # a bare envelope, like the handoff in scoring/inputs/, carries no scope
@@ -116,10 +116,18 @@ class Findings(unittest.TestCase):
     def test_two_positive_scopes_with_an_unresolved_obligation(self):
         two = [ACCESS, {**ACCESS, "path": ["k", "access_2"]}]
         self.assertEqual(self.family_coverage(report(two, True, {"analyzed": 2, "analyzed_unresolved": 1})), (0, 1))
-        self.assertEqual(self.family_coverage(report(two, True, {"analyzed": 2})), (1, 1))  # control
 
     def test_positive_scoped_report_without_family_verdicts(self):
         self.assertEqual(self.family_coverage(report([ACCESS], False, {"analyzed": 1})), (0, 1))
+
+    def test_a_claim_of_family_verdicts_is_not_trusted(self):
+        # the report's own claim cannot show that no scope was left out
+        for acc in ({}, [], None, {"unknown": 1}, {"mystery": 1}, {"analyzed": 0}, {"analyzed": -1}, {"analyzed": 1}):
+            with self.subTest(accounting=acc):
+                self.assertEqual(self.family_coverage(report([ACCESS], True, acc)), (0, 1))
+        incomplete = {**report([ACCESS], True, {"analyzed": 1}),
+                      "scopes": [{"family": "I1", "root": "k", "status": "applicability_unresolved"}]}
+        self.assertEqual(self.family_coverage(incomplete), (0, 1))
 
     def test_invalid_findings_are_rejected(self):
         with tempfile.TemporaryDirectory() as d:

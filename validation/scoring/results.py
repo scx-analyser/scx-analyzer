@@ -3,8 +3,8 @@
 
 Inputs (all optional except the ground truth):
   findings      checker.execute report or findings envelope; default: C's handoff in scoring/inputs/,
-                --run produces a fresh report from the call graph. Scoped findings are diagnostics: they
-                count as family results only in a report that claims family verdicts with every scope resolved
+                --run produces a fresh report from the call graph. Every finding is a scoped diagnostic:
+                no reviewed producer of whole-family results exists yet
   ground truth  catalog/ground_truth.csv (A7), family rows = one per (kfunc, invariant)
   outcomes      D2 harness outcomes; default: the main run's, in scoring/inputs/
 
@@ -30,7 +30,6 @@ NOT_MECH = {"none", "unknown"}
 # listed by the catalog but count as nothing: a WARN lets the access proceed, lockdep needs CONFIG_LOCKDEP
 DETECT_ONLY = {"warn", "lockdep"}
 VERDICTS = ("holds", "violated", "unknown", "not_applicable")
-UNRESOLVED = ("unresolved", "unsupported")  # scope statuses that leave the family open
 
 
 def run_checker(callgraph: Path, catalog_dir: Path, report: Path) -> Path:
@@ -48,21 +47,18 @@ def run_checker(callgraph: Path, catalog_dir: Path, report: Path) -> Path:
     return report
 
 
-def load_findings(path: Path) -> tuple[dict, dict]:
-    """The findings envelope (validated against the contract) and its scope.
+def load_findings(path: Path) -> tuple[dict, dict, object]:
+    """Family results, scoped diagnostics and scope accounting of a checker.execute report or a bare envelope.
 
-    A finding for one access or rule does not discharge the rest of its family, so findings are family results
-    only when a report claims family verdicts and no scope is unresolved. A bare envelope carries no scope
-    and checker.execute never claims family verdicts: both stay scoped diagnostics.
+    A finding for one access, rule or context does not discharge the rest of its family, and a report's own
+    claims (`family_verdicts_claimed`, `accounting`) cannot show that no scope was left out. Until a reviewed
+    producer of whole-family results exists, every finding is a scoped diagnostic, whatever the input claims.
     """
     data = json.loads(path.read_text())
     env = data.get("scoped_findings", data)
     from checker.runner import validate
     validate("findings", env)
-    acc = data.get("accounting") if env is not data else None
-    family = data.get("family_verdicts_claimed") is True and acc is not None and \
-        not any(u in status for status in acc for u in UNRESOLVED)
-    return env, {"family": family, "accounting": acc}
+    return {}, merge(env["findings"]), data.get("accounting") if env is not data else None
 
 
 def merge_class(classes: set) -> str:
@@ -244,9 +240,7 @@ def main(argv=None) -> int:
     if a.run:
         a.findings = run_checker(a.callgraph, a.catalog_dir, a.findings or REPO / "validation/results/execution.json")
     a.findings = a.findings or HANDOFF
-    env, scope = load_findings(a.findings)
-    found = merge(env["findings"])
-    tool, scoped = (found, {}) if scope["family"] else ({}, found)
+    tool, scoped, accounting = load_findings(a.findings)
     truth = load_truth(a.ground_truth)
     tests = load_outcomes(a.outcomes)
     s = score(tool, truth, tests)
@@ -254,9 +248,8 @@ def main(argv=None) -> int:
     sha = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()[:12]
     inputs = {"findings": f"{rel(a.findings)} (sha256 {sha(a.findings)})",
               "ground truth": f"{rel(a.ground_truth)} (sha256 {sha(a.ground_truth)})",
-              "scope": "family verdicts" if scope["family"] else "scoped diagnostics only" +
-                       (", accounting " + ", ".join(f"{k} {v}" for k, v in scope["accounting"].items())
-                        if scope["accounting"] else ", no scope accounting"),
+              "scope": "scoped diagnostics only, " + (f"accounting {json.dumps(accounting, sort_keys=True)}"
+                                               if accounting is not None else "bare envelope, no accounting"),
               "outcomes": rel(a.outcomes) if tests else "none"}
     a.out.parent.mkdir(parents=True, exist_ok=True)
     a.out.write_text(render(tool, scoped, truth, tests, s, inputs))
