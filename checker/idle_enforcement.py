@@ -11,6 +11,8 @@ from .idle_ir import FILE, HELPER, OBLIGATION, PREDICATES, ROOT, RULE, Semantics
 
 
 def integrate(result, catalog, graph):
+    if result.data.get('root') == 'scx_bpf_cpuperf_set':
+        return _cpuperf_integrate(result, catalog, graph)
     from .enforcement import (AccessSite, Assurance, Basis, Coverage, ExecutionPath, Fact, Mechanism,
                               Observation, Provenance, bind_catalog, classify, subject_digest)
     result.check(catalog, graph)
@@ -59,12 +61,42 @@ def integrate(result, catalog, graph):
     return classify(subject, tuple(observations), callgraph=graph, coverage=coverage)
 
 
+def _cpuperf_integrate(result, catalog, graph):
+    from . import cpuperf_ir as cpuperf
+    from .enforcement import (AccessSite, Assurance, Basis, Coverage, ExecutionPath, Fact, Mechanism,
+                              Observation, Provenance, bind_catalog, classify, subject_digest)
+    result.check(catalog, graph)
+    data = result.to_dict()
+    require(data['semantics'] == Semantics.HISTORICAL.value, 'persistent_semantics_not_supported_by_historical_adapter')
+    require((data['rule'], data['obligation']) == (cpuperf.RULE, cpuperf.OBLIGATION), 'unsupported_cpuperf_subject')
+    provenance = Provenance(SOURCE_VERSION, SOURCE_COMMIT, data['graph_sha256'], data['inputs']['.config'])
+    site = AccessSite(cpuperf.ROOT, cpuperf.FILE, 9458, data['event_index'], 'rq.scx.cpuperf_target', 'rq', 'write')
+    subject = bind_catalog(catalog, cpuperf.ROOT, cpuperf.RULE, site, provenance)
+    require(len(subject.requirements) == 1, 'cpuperf_conjunct_inventory_changed')
+    # The physical IR root contains the inlined check and both stores. This is
+    # one actual source frame, not an invented interprocedural graph call.
+    path = ExecutionPath('cpuperf:all-structural-prefixes', (cpuperf.ROOT,))
+    observation = Observation(subject_digest(subject), subject.requirements[0], path, site, provenance,
+        Mechanism.GUARD, Fact.ESTABLISHED, Basis.DOMINANCE, Assurance.UNVERIFIED,
+        (SourceReference(cpuperf.FILE, cpuperf.ROOT, 9436, 9436),),
+        'Computed historical CPU validation for every physical store in the bound source event; '
+        'same checked SSA CPU indexes the rq address. Opaque helper memory/lock effects, persistent truth, '
+        'hidden accesses and static enforcement alternatives remain unresolved. No ANALYSIS assurance upgrade.')
+    coverage = Coverage(provenance, subject_digest(subject), (path,), Assurance.UNVERIFIED,
+        paths_complete=False, requirements_complete=False, alternatives_complete=False,
+        gaps=tuple(data['limitations']))
+    return classify(subject, (observation,), callgraph=graph, coverage=coverage)
+
+
 def checker_factory(result):
     """Explicit opt-in I3 callable; flat findings remain UNKNOWN."""
     def check(callgraph, catalog):
         classified = integrate(result, catalog, callgraph)
         finding = classified.to_finding()
-        finding['evidence'].append({'function': HELPER, 'file': FILE, 'line': 109,
+        cpuperf = result.data.get('root') == 'scx_bpf_cpuperf_set'
+        finding['evidence'].append({'function': result.data['root'] if cpuperf else HELPER,
+                                    'file': 'kernel/sched/ext.c' if cpuperf else FILE,
+                                    'line': 9458 if cpuperf else 109,
                                     'detail': 'Scoped historical-check IR evidence; no whole-family claim',
                                     'historical_check': result.to_dict()})
         # validate after adding the scoped evidence (the shared schema permits it).

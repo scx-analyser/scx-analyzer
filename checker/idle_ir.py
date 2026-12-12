@@ -94,7 +94,24 @@ class CFG:
         return False
 
 
+def _idle_callbr(code, instruction):
+    # This public profile retains its original, narrow idle/SMT lowering.
+    require('asm sideeffect "1:jmp ${2:l}' in code
+            and '"i,i,!i,~{dirflag},~{fpsr},~{flags}"' in code
+            and re.search(r'\(ptr nonnull @(scx_builtin_idle_enabled|scx_builtin_idle_per_node|sched_smt_present), i1 true\)', code),
+            'unsupported_callbr_semantics')
+    require(EventExtractor.conditional_branch(instruction), 'unsupported_callbr_successors')
+    unquoted = re.sub(r'"(?:[^"\\]|\\.)*"', '""', code)
+    match = re.search(r' to label %([\w.$-]+) \[label %([\w.$-]+)\]', unquoted)
+    require(match is not None, 'unsupported_callbr_successors')
+    return match.groups()
+
+
 def cfg_from(function, budget):
+    return _cfg_from(function, budget, _idle_callbr)
+
+
+def _cfg_from(function, budget, callbr_targets):
     blocks, closed = {}, set()
     for inst in function.instructions:
         budget.step()
@@ -118,18 +135,7 @@ def cfg_from(function, budget):
                     'unsupported_branch')
             targets = tuple(re.findall(r'label %([\w.$-]+)', code))
         elif last.opcode == 'callbr':
-            # Only this pinned jump-label lowering is supported, not arbitrary asm goto.
-            require('asm sideeffect "1:jmp ${2:l}' in code
-                    and '"i,i,!i,~{dirflag},~{fpsr},~{flags}"' in code
-                    and re.search(r'\(ptr nonnull @(scx_builtin_idle_enabled|scx_builtin_idle_per_node|sched_smt_present), i1 true\)', code),
-                    'unsupported_callbr_semantics')
-            # Reuse B's guard-shape recognizer, not its textual conditions as
-            # a CFG proof. The pinned lowering/polarity checks above still apply.
-            require(EventExtractor.conditional_branch(last), 'unsupported_callbr_successors')
-            unquoted = re.sub(r'"(?:[^"\\]|\\.)*"', '""', code)
-            match = re.search(r' to label %([\w.$-]+) \[label %([\w.$-]+)\]', unquoted)
-            require(match is not None, 'unsupported_callbr_successors')
-            targets = match.groups()
+            targets = callbr_targets(code, last)
         else:
             raise Unsupported('unsupported_terminator:' + last.opcode)
         require(all(t in blocks for t in targets), 'unresolved_CFG_destination')
@@ -409,6 +415,45 @@ def _catalog(catalog, graph, proof, root, rule_id, obligation_id):
     return index, applicability
 
 
+def _reference_inputs(build_dir, source_dir, sources):
+    """Verify the original reference bytes; no producer assurance is granted."""
+    manifest = (build_dir / 'ir-manifest.txt').read_bytes()
+    # Git may apply CRLF to the reference text checkout on Windows. The
+    # received original bytes still must match the published file SHA-256.
+    require(sha(manifest) == '6c793049da2ea0cebbdf3c6dabe1b76b7795027036aeccbf31cec2b7d18975f7'
+            and manifest == (REPO / 'extractor/out/v7.1.ir-manifest.txt').read_bytes().replace(b'\r\n', b'\n'),
+            'reference_manifest_identity_mismatch')
+    fields, irs = {}, {}
+    for line in manifest.decode().splitlines():
+        key, value = line.split(': ', 1)
+        if key == 'ir':
+            name, identity = value.split()
+            require(name not in irs, 'duplicate_IR_record')
+            irs[name] = identity
+        else:
+            require(key not in fields, 'duplicate_manifest_record')
+            fields[key] = value
+    require((fields['kernel_tag'], fields['kernel_commit']) == (SOURCE_VERSION, SOURCE_COMMIT), 'manifest_pin_mismatch')
+    require(set(irs) == {'kernel/sched/build_policy.ll', 'kernel/sched/core.ll'}, 'unsupported_IR_inventory')
+    identities = {'.config': fields['config_sha256'], **irs}
+    for name, expected in identities.items():
+        require(sha((build_dir / name).read_bytes()) == expected, 'input_identity_mismatch:' + name)
+    config = (build_dir / '.config').read_text()
+    require(all(config.count(k + '=y\n') == 1 for k in ('CONFIG_X86_64', 'CONFIG_SCHED_SMT', 'CONFIG_NUMA',
+                'CONFIG_JUMP_LABEL', 'CONFIG_HAVE_JUMP_LABEL_HACK', 'CONFIG_DEBUG_INFO'))
+                and '\nCONFIG_NR_CPUS=64\n' in config, 'unsupported_configuration')
+    source_bytes = {name: (source_dir / name).read_bytes() for name in sources}
+    require(all(sha(raw) == sources[name] for name, raw in source_bytes.items()), 'source_policy_identity_mismatch')
+    module = parse_module(build_dir / 'kernel/sched/build_policy.ll')
+    require(any(fields['clang'] in raw for raw in module.metadata.values() if 'DICompileUnit' in raw), 'compiler_record_mismatch')
+    di = SourceDebug(module, None)
+    for name, raw in source_bytes.items():
+        candidates = [module.node(i) for i in module.metadata if di.file_path(i) == name]
+        require(bool(candidates) and all(n and n[1].get('checksumkind') == 'CSK_MD5'
+            and n[1].get('checksum') == hashlib.md5(raw).hexdigest() for n in candidates), 'debug_source_checksum_mismatch:' + name)
+    return module, di, identities, manifest
+
+
 def analyze(build_dir: Path, source_dir: Path, catalog: dict, graph: dict, *,
             root=ROOT, rule_id=RULE, obligation_id=OBLIGATION,
             semantics=Semantics.HISTORICAL, work_budget=100000) -> HistoricalResult:
@@ -429,40 +474,7 @@ def analyze(build_dir: Path, source_dir: Path, catalog: dict, graph: dict, *,
                             'build_association_is_attested_not_authenticated', 'static_mechanism_alternatives_unresolved'],
             'gaps': []}
     try:
-        manifest = (build_dir / 'ir-manifest.txt').read_bytes()
-        # Git may apply CRLF to the reference text checkout on Windows. The
-        # received original bytes still must match the published file SHA-256.
-        require(sha(manifest) == '6c793049da2ea0cebbdf3c6dabe1b76b7795027036aeccbf31cec2b7d18975f7'
-                and manifest == (REPO / 'extractor/out/v7.1.ir-manifest.txt').read_bytes().replace(b'\r\n', b'\n'),
-                'reference_manifest_identity_mismatch')
-        fields, irs = {}, {}
-        for line in manifest.decode().splitlines():
-            key, value = line.split(': ', 1)
-            if key == 'ir':
-                name, identity = value.split()
-                require(name not in irs, 'duplicate_IR_record')
-                irs[name] = identity
-            else:
-                require(key not in fields, 'duplicate_manifest_record')
-                fields[key] = value
-        require((fields['kernel_tag'], fields['kernel_commit']) == (SOURCE_VERSION, SOURCE_COMMIT), 'manifest_pin_mismatch')
-        require(set(irs) == {'kernel/sched/build_policy.ll', 'kernel/sched/core.ll'}, 'unsupported_IR_inventory')
-        identities = {'.config': fields['config_sha256'], **irs}
-        for name, expected in identities.items():
-            require(sha((build_dir / name).read_bytes()) == expected, 'input_identity_mismatch:' + name)
-        config = (build_dir / '.config').read_text()
-        require(all(config.count(k + '=y\n') == 1 for k in ('CONFIG_X86_64', 'CONFIG_SCHED_SMT', 'CONFIG_NUMA',
-                    'CONFIG_JUMP_LABEL', 'CONFIG_HAVE_JUMP_LABEL_HACK', 'CONFIG_DEBUG_INFO'))
-                    and '\nCONFIG_NR_CPUS=64\n' in config, 'unsupported_configuration')
-        source_bytes = {name: (source_dir / name).read_bytes() for name in SOURCES}
-        require(all(sha(raw) == SOURCES[name] for name, raw in source_bytes.items()), 'source_policy_identity_mismatch')
-        module = parse_module(build_dir / 'kernel/sched/build_policy.ll')
-        require(any(fields['clang'] in raw for raw in module.metadata.values() if 'DICompileUnit' in raw), 'compiler_record_mismatch')
-        di = SourceDebug(module, None)
-        for name, raw in source_bytes.items():
-            candidates = [module.node(i) for i in module.metadata if di.file_path(i) == name]
-            require(bool(candidates) and all(n and n[1].get('checksumkind') == 'CSK_MD5'
-                and n[1].get('checksum') == hashlib.md5(raw).hexdigest() for n in candidates), 'debug_source_checksum_mismatch:' + name)
+        module, di, identities, manifest = _reference_inputs(build_dir, source_dir, SOURCES)
         proof = derive(module, di, work_budget=work_budget)
         index, applicability = _catalog(catalog, graph, proof, root, rule_id, obligation_id)
         data.update(inputs={**identities, 'manifest': sha(manifest)}, source_files=SOURCES,

@@ -98,5 +98,17 @@ class ExecutionTests(unittest.TestCase):
             self.assertIn('root/evaluated_at/access reachability not independently established', row['reason'])
             self.assertIn('C5 event paths, object/ownership/QSEQ bindings unavailable', row['reason'])
 
+    def test_both_historical_profiles_preserve_missing_input_applicability(self):
+        self.parts.append(load_data(ROOT/'catalog/invariants/I3.yaml'))
+        with patch.object(execution,'_available',return_value=False):
+            result=self.run_isolated()
+        self.assertEqual(result['dispatchers'],['I1','I2','I3'])
+        self.assertEqual(result['analyzer_invocations'],[])
+        for rule,ob in [('I3.idle.cpu_arg','test_and_clear'),('I3.cpu_arg.cpuperf_set','cpuperf_target')]:
+            rows=[r for r in result['scopes'] if r['rule']==rule and r['obligation']==ob and r['applicability']=='unresolved']
+            self.assertEqual(len(rows),1)
+            self.assertEqual(rows[0]['status'],'applicability_unresolved')
+            self.assertIn('original IR/source inputs',rows[0]['reason'])
+
 
 if __name__=='__main__':unittest.main()

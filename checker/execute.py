@@ -195,23 +195,29 @@ def execute(graph, catalogs, *, idle_build=None, idle_source=None,
         return []
 
     def dispatch_i3(g, c):
-        target = ('scx_bpf_test_and_clear_cpu_idle', 'I3.idle.cpu_arg', 'test_and_clear')
-        if not any((r['root'],r['rule'],r['obligation']) == target and r['status'] in ('unsupported','applicability_unresolved') for r in rows):
-            return []
-        if idle_build is None or not _available('checker.idle_ir'):
-            mark(*target,'unsupported','original IR/source inputs or optional producer #90 unavailable')
-            return []
-        from .idle_ir import analyze
-        from .idle_enforcement import checker_factory
-        result = analyze(Path(idle_build), Path(idle_source), c, g)
-        calls.append('I3.idle_ir (historical CFG/SSA analysis)')
-        proofs['idle'] = result.to_dict()
-        if result.data['historical_check'] != 'established':
-            mark(*target, 'analyzed_unresolved', '; '.join(result.data['gaps']))
-            return []
-        findings = checker_factory(result)(g, c)
-        calls.append('I3.C6.classify')
-        mark(*target, 'analyzed_historical', 'both historical checks established; aggregate enforcement unresolved')
+        findings = []
+        profiles = [
+            ('idle', 'checker.idle_ir', ('scx_bpf_test_and_clear_cpu_idle', 'I3.idle.cpu_arg', 'test_and_clear')),
+            ('cpuperf', 'checker.cpuperf_ir', ('scx_bpf_cpuperf_set', 'I3.cpu_arg.cpuperf_set', 'cpuperf_target')),
+        ]
+        for key, module, target in profiles:
+            if not any((r['root'],r['rule'],r['obligation']) == target and r['status'] in
+                       ('unsupported','applicability_unresolved') for r in rows):
+                continue
+            if idle_build is None or not _available(module):
+                mark(*target, 'unsupported', 'original IR/source inputs or bounded historical producer unavailable')
+                continue
+            from importlib import import_module
+            from .idle_enforcement import checker_factory
+            result = import_module(module).analyze(Path(idle_build), Path(idle_source), c, g)
+            calls.append('I3.'+key+'_ir (historical CFG/SSA analysis)')
+            proofs[key] = result.to_dict()
+            if result.data['historical_check'] != 'established':
+                mark(*target, 'analyzed_unresolved', '; '.join(result.data['gaps']))
+                continue
+            findings.extend(checker_factory(result)(g, c))
+            calls.append('I3.C6.classify')
+            mark(*target, 'analyzed_historical', 'all bound historical checks established; aggregate enforcement unresolved')
         return findings
 
     for family, dispatcher in [('I1',dispatch_i1),('I2',dispatch_i2),('I3',dispatch_i3)]:
@@ -237,8 +243,8 @@ def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--callgraph',type=Path,required=True)
     parser.add_argument('--catalog',type=Path,action='append',required=True,help='repeat for distinct family files')
-    parser.add_argument('--idle-build',type=Path)
-    parser.add_argument('--idle-source',type=Path)
+    parser.add_argument('--idle-build',type=Path,help='original reference IR build for idle and CPUperf historical profiles')
+    parser.add_argument('--idle-source',type=Path,help='pinned source files required by the selected historical profiles')
     parser.add_argument('--context-program',nargs=2,action='append',default=[],metavar=('OBJECT','PROGRAM'))
     parser.add_argument('--context-ci-run',type=int)
     parser.add_argument('--context-ci-artifact',type=int)
