@@ -110,7 +110,7 @@ mask bits (ext_idle.c:103 / 105 / 109).
 |---|---|---|
 | I1 | 20 (19 / 1) | 7 protection rules, 13 entry-state rules covering all 59 kfuncs |
 | I2 | 6 (5 / 1) | DSQ membership, `ops_state`, `holding_cpu`, `scx_dsq_move` re-check, task lifecycle |
-| I3 | 8 (7 / 1) | CPU arguments, idle masks, remote local DSQ affinity, DSQ ids, vtime ordering, `enq_flags` |
+| I3 | 9 (8 / 1) | CPU arguments (kick / cpuperf, idle `cpu_arg` and select_cpu `prev_cpu`), idle masks, remote local DSQ affinity, DSQ ids, vtime ordering, `enq_flags` |
 
 ## 1.3 What the kernel enforces, and how
 
