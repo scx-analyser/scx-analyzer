@@ -7,7 +7,7 @@ a shared-state invariant. Conversely, an unproved condition is not automatically
 
 All source-backed policies below are scoped to Linux v7.1, full commit
 `8cd9520d35a6c38db6567e97dd93b1f11f185dc6`. We do not assume that they transfer to another kernel or configuration.
-`ext.c` means `kernel/sched/ext.c`. This chapter is a **draft with a reproduction snapshot of December 10, 2026**;
+`ext.c` means `kernel/sched/ext.c`. This chapter is a **draft with preserved reproduction snapshots and December 10–12, 2026 updates in sections 3.9–3.10**;
 implementation status and prospective experimental results are deliberately separate. It follows the catalog
 chapter proposed in [#82](https://github.com/scx-analyser/scx-analyzer/pull/82) and the existing
 [extractor chapter](02-extractor.md); it describes the consumer algorithms rather than restating those producers.
@@ -350,7 +350,7 @@ Existing records were preserved rather than relabeled as newly executed results:
 | Clean-clone audit with no external inputs | main 064a16e8b1714a1b065084c09715b55741e67e66 | same published main | one bridge invocation, one UNKNOWN, 6667 routing rows; no context/IR execution |
 | Complete-input compatibility run | proposed #95 cd6ff0a81bc805e3379435554f9f81b5640ad69b | published main 064a16e8 | four subjects/eight invocations/two context predictions/three flat UNKNOWNs, 6667 routing rows |
 
-The third row uses published input data but **pending analyzer code**. It is not
+At the time of that record, the third row used published data but **then-pending analyzer code**. It is not
 presented as an execution of pure published main. Its report SHA-256 is
 `c09dfedd23c86b6ea91a89aea81d06b68581c1a01c9b88815ae5d3808a7b76ba`.
 The earlier fully supplied main-571 record has graph digest `577411fc...`,
@@ -413,10 +413,10 @@ QSEQ snapshot coherence, ownership/interference and complete path bindings.
 No successful CAS is invented to instantiate a real model: real C5 execution
 remains zero. Conditional model validity is not a Linux safety verdict.
 
-Pending #94 and Haytam's ec9b0964 graph have separate compatibility records
+Before publication, #94 and Haytam's ec9b0964 graph had separate compatibility records
 (840 events / 202 guards; graph digest
 `5b7d43a8d0563b981bf51ca37963dc6e10aa9522d1d2e10112914ba3994be4f9`).
-They are excluded from the published-main result rows. #94's exact-root split
+Those earlier compatibility runs remain separate from the later published-main executions. #94's exact-root split
 removes a foreign idle scope but does not settle aggregate enforcement. Under
 #95, reconstructing an unsplit fixture from the new predicates/routes is a
 **synthetic applicability control**, not an exact historical pre-split catalog.
@@ -446,17 +446,18 @@ merges repeated complete envelopes. Scoped outputs are exclusive; create their
 parents and use fresh filenames. Model-demo exit 0 and unresolved-analysis exit
 3 are both distinguished from safety verdicts.
 
-For context reproduction, the retained Actions artifact is available as checked
-on December 10 and reports expiry March 6, 2027. Production use still requires
-authenticated live Actions association, trusted-main ancestry and every payload
-check; a local archive alone cannot grant trust. Complete replay needs a new
-post-#92 trusted-main capture and D's runtime identity evidence.
+The older pre-#92 context artifact was available at the December 10 audit and
+reported expiry March 6, 2027. It remains a separate control. The newer capture
+and verified prospective replay are recorded in section 3.9. Production admission
+still requires live authenticated Actions association, trusted-main ancestry and
+every payload check; archived bytes alone do not grant new producer trust.
 
 For historical analysis, the original checksum-indexed IR/source bundle exists
 locally, SHA-256
 `cd35a2fc2d7f08b08f9594a726105a292eb38a549bb89ae37c888d17e86d7e30`,
-but no durable public download location is recorded. Publication/access of those
-exact bytes is a submission-reproducibility gate owned jointly with Epic B.
+as a preserved legacy bundle. A verified original four-file IR release is now
+available (section 3.9); it has a different archive hash and does not bundle
+source files or catalog/graph snapshots.
 Archived-IR extractor regeneration also needs appropriate original source-path
 relocation; an audit-only mapper is not silently treated as a shipped CLI.
 The bounded historical checker has its own supported source mapping and checks.
@@ -466,15 +467,269 @@ historical witnesses remain alongside it in the richer execution report. Neither
 two STATIC context subjects nor one historical witness becomes whole-family HOLDS.
 No expected catalog mechanism is copied into the tool's observed classification.
 
-**[Prospective D3 results placeholder.]** After #92 owner merge and new capture:
-authenticate, independently resolve, freeze all input/prediction hashes, then
-hand the exact capture to D for same-build replay. Check booted BTF/notes,
-translated targets, intended rejection reason and successful positive attachment.
-No such outcome is filled in from old logs or expected test headers.
+**Prospective D3 result:** the capture, immutable prediction freeze and later
+same-build replay have now been independently verified (section 3.9). That
+section preserves earlier capture-time observations separately and states the
+selected permission scope; no outcome is filled in from expected test headers.
 
-**[Final D7 evaluation placeholder.]** Publish the final reviewed catalog/graph,
-regenerate/review A7 and align the subject join before evaluation. UNKNOWN truth,
-reporting-only diagnostics and program/access/family scopes must remain distinct.
-No precision/recall or family safety result is reported before that work executes.
+Verified evaluation: #72 merged at 98835bc, #80 at 2281d2e and #99 at
+f196750d. The versioned `scoped-findings-f196750d.json` is regenerated into
+`04-results.md` in #101: four scoped diagnostic pairs, 0/80 family classification
+coverage, 44/44 tests matching their expectation, 23/23 fail tests whose mechanism
+the ground truth lists, and 0/23 whose mechanism the tool reports. Precision,
+recall and decided agreement remain undefined. Zero real C5 paths are admitted.
 December 10 is the internal experimental target; official slides are due
 December 14, presentations December 15–16, and final submission December 18.
+
+## 3.9 Final published-input execution and experimental boundaries
+
+The integrated execution now uses **exact clean main
+`d1e4e5f9a0dd1d56d916fe34d5306ddf85b9d1bd`**, after #94. It includes #95
+(merge `3ab2ff0d7bdd746af92573df4dec79b92aef363f`), #96
+(`1aa8b78386af2a7739ff56717b90bb57cd13cf27`), #92
+(`a0425324a0c9cb55b5d9337aae47ae902ac182f8`) and #97
+(`228db23dde481d5e2e6bb44e7959f7577b9c41fa`). Earlier tables remain records
+of their original code/data; merging code does not relabel candidate executions.
+
+| Final execution identity | Value |
+|---|---|
+| Graph canonical SHA-256 | 5b7d43a8d0563b981bf51ca37963dc6e10aa9522d1d2e10112914ba3994be4f9 |
+| Combined I1/I2/I3 catalog SHA-256 | 31dcbd99d5aa3851f2850489ca09ccfd9ffebaade0909fab95c68803082fdfba |
+| Execution report SHA-256 | 0d0f08e7bf6c8568e3c92038b6d4fa0639a04b397e5b6c69c893e451043f0615 |
+| Exact scoped_findings envelope SHA-256 | 75790dc389c87f40702dcfe81639b4b00b9de9230a1ada08ffaf46cd829aacd8 |
+
+The graph has 840 events / 202 guards; event ordering is not CFG dominance.
+Both graph and catalog digests **exactly match the previously tested pending
+combination**. Accounting and invocation order also match. New report bytes bind
+published analyzer code and the newer authenticated capture, so they are not
+expected to equal the older compatibility report. Original files are preserved.
+
+The existing programmatic `checker.execute.execute` ran available analyzers with
+original release IR, pinned source policy, final catalogs/graph and actual
+production admission of run 48583129528 / artifact 16425801557. The A7 table and
+runtime outcomes are not analyzer inputs. No kernel build or VM was launched.
+
+| Semantic subject | Actual scoped result | Boundary |
+|---|---|---|
+| t_enqueue / I1.dispatch_only.context | DENIED / STATIC | Program/member permission, not whole-program verification |
+| t_dispatch / I1.dispatch_only.context | ALLOWED / STATIC | Same narrow permission facet |
+| scx_bpf_cpuperf_set / cpuperf_target | UNKNOWN | Lock/alias/CFG/effects and other premises unresolved |
+| idle test_and_clear at ext_idle.c:109 | Both historical checks established | Persistent mutable truth and aggregate C6 UNKNOWN |
+
+There are **four semantic subjects and eight invocation records**: two target
+resolutions, two context predictions, their C1 adapter, the I1 access bridge,
+the I3 historical producer and I3 C6 classification. Extraction/adaptation calls
+are not independent proofs. Exactly one dispatcher is installed per family.
+The flat envelope has **three UNKNOWN findings**, retaining scoped evidence.
+The two program-context subjects share one root-level flat record, without
+becoming an I1 HOLDS or STATIC family classification.
+
+Routing remains **6,667 rows**: 5,986 outside rule applicability, 502 applicability
+unresolved, 177 unsupported, one analyzed/historical and one analyzed/unresolved.
+Context accounting separately records two analyzed_scoped subjects. These are
+routing statuses, **not proof coverage**. C5 executes **zero real paths**: I2 has
+1,544 outside-rule and 226 applicability-unresolved rows, no admitted state model.
+No CAS success, QSEQ coherence, task/rq identity or interference premise is made up.
+
+The exact-root #94 split leaves only test_and_clear applicable to the idle root;
+no select_cpu_prev requirement leaks into that subject. Both historical predicate
+conjuncts remain: built-in-idle checking and CPU validity (range and possible-CPU
+branches). The producer recomputes 28 blocks / 105 structural prefixes from actual
+IR, not graph ordering. Those prefixes are not runtime samples. C6's unresolved
+static alternatives and producer/path admission still block aggregate RUNTIME;
+positive historical witnesses remain visible without an assurance upgrade.
+
+### Frozen predictions versus experimental observations
+
+Capture run **48583129528**, artifact **16425801557**, was produced at a0425324.
+Its 31,405,402-byte archive SHA-256 is
+`4c9ec3ab939a90c9ef4d4af785da78ce92f4fe5934d0d3251a4f5218419f0237`.
+Production admission verifies repository/workflow/run/artifact association,
+trusted-main ancestry, source/config pin, libbpf 1.8 and all 95 payload hashes/sizes.
+The IR and D3 artifacts have distinct configurations/builds; a common source pin
+is not a unified kernel experiment.
+
+The original independent predictions were frozen at clean analyzer revision
+`228db23dde481d5e2e6bb44e7959f7577b9c41fa`, **before any outcome inspection**:
+
+| Program | Frozen prediction | Immutable prediction SHA-256 |
+|---|---|---|
+| t_enqueue | DENIED / STATIC | 9225f8c24f93755b4d989b2cb188852e9d7fb26fc3590d959326b1c1dc04fe3f |
+| t_dispatch | ALLOWED / STATIC | 69d7620ea91dd3b096534d6a0f005f80fe90d4f68b2ccf787fd86e088ada52d2 |
+
+The final integrated run independently resolves each target and agrees on the
+program, member, object, target and permission/classification. It does not rewrite
+these older predictions or claim byte equality despite different code/catalog/
+trusted-main provenance. Freeze-index SHA-256 remains
+`6ad60a1ecb35fbf9ff73b260e5711dd65b5331cb183d1b32e2a3aaa0265af652`.
+
+**Retrospective capture-time validation, inspected after freezing.** Artifact
+16425183450 records the intended enqueue rejection (“calling kernel function
+scx_bpf_dsq_move_to_local is not allowed”), loader rc 2. Dispatch attached,
+enabled the scheduler and supplied a complete translated dump selecting the
+predicted target. Independent CALL decoding at index 7 (src_reg 2, signed
+immediate -1394848) matches the captured System.map-relative function address.
+Objects/loader and recorded booted BTF/notes match the capture. Both outcome rows
+have `replay: null`: observations were generated before our freeze and inspected
+after it. They are retrospective consistency, not prospective replay success.
+No target absence is inferred from a rejected program's missing dump.
+
+**Prospective same-build replay, independently verified December 12.** D-owned
+workflow_dispatch run **48971003505** at harness revision
+`d1e4e5f9a0dd1d56d916fe34d5306ddf85b9d1bd` replays the original capture above.
+Its harness-results artifact is **16615682200**, **50,060 bytes**, archive SHA-256
+`62883c63756f4251104d9d752b776899c2410d8b8268c6a3023ce8157f1ce663`.
+GitHub run/artifact association, trusted-main ancestry, capture download identity,
+skipped rebuild steps and the exact replay harness were independently checked.
+All 95 captured payload hashes/sizes, 44 captured sources against producer Git
+blobs, original objects/loader and all replay object/source metadata agree.
+Recorded guest BTF/notes match the authenticated capture in all 44 records.
+
+The original freeze at **December 10 18:11:15 UTC**, with public hashed handoff
+at **18:12:41 UTC**, precedes replay creation **December 12 11:53:05 UTC**.
+All 14 frozen payload hashes and receipt hashes remain unchanged. Enqueue again
+rejects specifically because calling scx_bpf_dsq_move_to_local is not allowed.
+Dispatch attaches, enables the scheduler and supplies a complete translated dump.
+Independent instruction decoding resolves CALL index7/src_reg2/signed immediate
+-1394848 through captured System.map to scx_bpf_dsq_move_to_local, BTF109854.
+
+This establishes **2/2 prospective same-build consistency on the selected frozen
+calling-permission predictions**. It is not generalization accuracy, blind
+unseen-case evaluation, whole-program acceptance prediction or family-I1 proof.
+The broader replay preserves **44/44 outcome labels**, booted identities, dump
+statuses and kfunc sets; it is not 44 analyzer predictions. There are 40 complete
+dumps and four absent after rejection. All 216 translated kfunc targets were
+independently checked against captured System.map and freshly decoded kernel BTF.
+
+The records are **not byte-identical**: seven diagnostic strings vary with CPU,
+task or flag values, including the permitted FIFO-versus-PRIQ first-error branch
+of the PID-parity mixed-mode test. Thirty-seven records have identical non-replay
+fields. Both raw versions and all seven differences remain in the separately
+versioned prospective comparison. The original capture-time observations above
+retain replay:null and remain retrospective; they are not overwritten.
+
+[Independent verification and provenance](https://github.com/scx-analyser/scx-analyzer/pull/92#issuecomment-7651438762)
+records the exact comparison. Frozen-input receipt SHA-256 is
+`879a5b2998fc492d54938a40f8565118e37d4b408486d436dcc44c2fd00bfe79`;
+handoff receipt SHA-256 is
+`ad3f036147d3b391d92b728b392f4dae1f9a3fb86194d82c34ce7b9c7082893a`.
+No observation was fed back into the predictions or into family-level scoring.
+
+### Reproduction and reference-oracle review
+
+The verified [IR prerelease](https://github.com/scx-analyser/scx-analyzer/releases/tag/ir-v7.1-8cd9520)
+contains scxa-v7.1-ir-artifacts.tar.gz, 2,736,316 bytes, SHA-256
+`831db4a9ba94320c0aaad3463ce36bed5089239d21e930b42d325c99fced2b11`.
+Both IR files/config/manifest match the original received inputs and pinned
+manifest Git blob. The source files are separately hash-checked; hashes do not
+authenticate an independently rebuilt IR producer. The portable guide documents
+acquisition without personal paths. Haytam's independent 38-test reproduction
+remains implementation validation, not 38 kernel experiments.
+
+A7 #72 was independently approved at **fdaf5885efda75cbcd4f84e6636a1e03444fcd7e**:
+CSV regeneration is deterministic and byte-identical to its Git blob, including
+when using the final published catalogs. It has **318 rows** (177 family, 131
+rule, 10 gap), **186 distinct cited source-reference strings**, and manual family
+verdicts **80 holds / 10 unknown / 87 not_applicable**. CSV SHA-256 is
+`01361aa4d0ec670461cc16f5e005ba211d78498c8aa67b09efe93443bb176940`.
+Focused generator tests passed 23/23; seven contract inputs validate. Independent
+partial/unreachable-site and reporting-only mechanism controls also pass.
+
+The four dsq_insert I2 family changes reflect reviewed ownership/direct-dispatch
+obligations, not C5 proof. Surviving gaps force UNKNOWN. These A7 values describe
+a **manual source/catalog oracle**, not analyzer output or measured tool coverage.
+D has the exact 106,742-byte scoped_findings envelope and its checksum, separately
+from context predictions/historical witnesses. Do not promote those scopes to
+family-level findings to match the oracle.
+
+Verified evaluation: #72 merged at 98835bc, #80 at 2281d2e and #99 at
+f196750d. The versioned `scoped-findings-f196750d.json` is regenerated into
+`04-results.md` in #101: four scoped diagnostic pairs, 0/80 family classification
+coverage, 44/44 tests matching their expectation, 23/23 fail tests whose mechanism
+the ground truth lists, and 0/23 whose mechanism the tool reports. Precision,
+recall and decided agreement remain undefined. Zero real C5 paths are admitted.
+
+
+## 3.10 Preliminary D7 reproduction (December 11–12)
+
+The then-pending D7 implementation **#80 at
+`343bcfc7ebf341f0821588b96a9aab29a0eb5228`** was independently run against
+reviewed A7 **#72 at `fdaf5885efda75cbcd4f84e6636a1e03444fcd7e`**.
+This records the preliminary comparison. The same metric values now reproduce
+with the merged oracle/scorer and four-diagnostic f196750d handoff in #101.
+Neither scoring run is a new kernel experiment. The raw committed findings Git blob is byte-identical
+to the section 3.9 handoff (SHA-256
+`75790dc389c87f40702dcfe81639b4b00b9de9230a1ada08ffaf46cd829aacd8`).
+Committed outcomes SHA-256 is
+`2d8780320693f8322dfc3af949221d225286d825325bd6ca9bc08857487e037e`,
+exactly matching harness-results artifact **16425183450**, main capture run
+**48583129528**, producer **a0425324**. Git blobs, not newline-converted Windows
+checkout bytes, identify these committed inputs.
+
+All 44 rows' recorded booted BTF/notes and associated object/loader bytes were
+checked against the authenticated kernel-build inventory. Expected outcomes,
+metadata and reason substrings were independently rederived from captured test
+sources, rather than trusting the `pass` flags. The saved outcomes consist of
+21 `ok`, 19 `runtime_error` and four `verifier_reject` results. All rows have
+`replay: null`: they remain retrospective capture-time observations, not the
+prospective replay requested after independent prediction freezing.
+
+| Preliminary measure | Reproduced value | Interpretation |
+|---|---|---|
+| Harness outcomes matching expected behavior and reason | 44/44 | Kernel harness validation; **not analyzer accuracy** |
+| Failure-test mechanisms represented in the manual oracle | 23/23 | Oracle/test consistency; **not tool precision or recall** |
+| Ground-truth holds families with a non-UNKNOWN tool family class | 0/80 | No decided family enforcement coverage |
+| Verdict agreement with both sides decided | Undefined (0/0) | No comparable decided pair |
+| Mechanism precision / recall on classified family pairs | Undefined (0/0) | No denominator; not zero accuracy |
+| Static/runtime agreement on classified family pairs | Undefined (0/0) | No denominator |
+| Failure-test mechanism labels in the flat tool envelope | 0/23 | Flat classifications remain UNKNOWN; this does not erase nested scoped evidence |
+
+The scorer displays undefined ratios as `0/0 (-)`. Coverage 0/80 is a defined
+coverage fraction, not a claim that 80 predictions were incorrect. The three
+flat UNKNOWN records and absent records leave the 177 family pairs undecided;
+the two scoped STATIC predictions and the positive historical witness stay
+visible separately. No precision/recall is inferred for those different scopes.
+
+Recorded-input scoring, seven contract inputs and all **14 scorer tests** pass
+at the corrected head. The earlier `--run` smoke checks also succeeded. **`--run` is not reproduction of section 3.9's complete execution**:
+it supplies no IR or authenticated capture, invokes only the artifact-free I1
+access bridge and emits one flat UNKNOWN finding. The saved handoff instead
+contains the artifact-backed execution's three flat records/four semantic
+subjects. Matching 0/80 totals do not make those execution modes equivalent.
+
+### Corrected scope admission and published evaluation
+
+The original positive-scope promotion reproducer exposed a correctness defect
+in earlier #80 heads, not a new real analyzer classification. At reviewed
+`343bcfc7`, the loader unconditionally keeps every current finding as a scoped
+diagnostic: neither family_verdicts_claimed nor accounting grants family status.
+Eight independent controls with empty, malformed, unknown-status, negative/zero
+or incomplete accounting retain 0/80 family coverage and preserve the positive
+scoped diagnostic. No reviewed whole-family result producer exists. Verdict
+and enforcement classification remain separate; a holds flag is not a shortcut.
+
+The [historical correction approval](https://github.com/scx-analyser/scx-analyzer/pull/80#pullrequestreview-6312717919)
+records the correction and unchanged historical input bytes. Verified evaluation: #72 merged at 98835bc, #80 at 2281d2e and #99 at
+f196750d. The versioned `scoped-findings-f196750d.json` is regenerated into
+`04-results.md` in #101: four scoped diagnostic pairs, 0/80 family classification
+coverage, 44/44 tests matching their expectation, 23/23 fail tests whose mechanism
+the ground truth lists, and 0/23 whose mechanism the tool reports. Precision,
+recall and decided agreement remain undefined. Zero real C5 paths are admitted.
+The CPUperf historical extension is published in #99, with the new versioned
+findings handoff. Persistent truth, locking, hidden accesses, interference and
+aggregate enforcement remain UNKNOWN.
+
+
+## Final published CPUperf integration (December 12)
+
+Implementation main: `f196750d4818c0cf262b4390478ce1c30c0f411a` (#99 regular merge). The historical CPUperf extension is now published. Exact artifact-backed execution produced five semantic subjects, ten invocation records, four flat UNKNOWN findings, two historical scopes, 6,667 routing rows and 501 applicability-unresolved rows. C5 admits zero real paths. Routing is accounting, not proof coverage.
+
+CPUperf validates the historical `ops_cpu_valid(sch, cpu, NULL)` requirement at ext.c:9436 for both physical stores corresponding to ext.c:9458. The computed CFG has 36 blocks/57 edges; acquired-path store instruction 142 has 40 structural prefixes and caller-held instruction 198 has five. Both range and possible-mask success branches are necessary, failure successors cannot reach either store, and the checked immutable CPU SSA value derives both rq field addresses. No static-key value or scx_error termination is assumed. Persistent truth, locking, hidden accesses, interference and aggregate enforcement remain UNKNOWN.
+
+The additional pinned sources are kernel/sched/sched.h, arch/x86/include/asm/bitops.h and include/linux/cpumask.h. Their exact SHA-256 identities are enforced by checker.cpuperf_ir.SOURCES; the union with idle_ir.SOURCES comprises seven files. Use the existing --idle-build/--idle-source execution options with the original release and this source union; see checker/README-cpuperf-ir.md. Exit 3 remains expected.
+
+Graph canonical SHA-256: 5b7d43a8d0563b981bf51ca37963dc6e10aa9522d1d2e10112914ba3994be4f9. Combined catalog: 31dcbd99d5aa3851f2850489ca09ccfd9ffebaade0909fab95c68803082fdfba. Execution: 4afd393ff4dc059d72ddd0e44349a18f9a6bf56f749a7d95c00be5a0a9050b85. New findings: 7252ec1bf71b3a72c9c11baa2fbce78558357bfb745862139ec94da16b962471.
+
+[Exact versioned handoff and full provenance](https://github.com/scx-analyser/scx-analyzer/pull/80#issuecomment-7653108996). The old 75790dc3 findings and frozen predictions are preserved. Context permissions/targets and idle evidence are unchanged; reauthentication advances only the trusted-main ancestry anchor. No prospective replay was repeated.
+
+The published scorer and oracle reproduce 0/80 family classification coverage, four scoped diagnostic pairs, 44/44 recorded harness expectation matches, 23/23 fail tests whose mechanism the ground truth lists and 0/23 flat tool mechanisms. Undefined precision/agreement denominators remain undefined. These measures describe different evidence; the historical proof does not imply family coverage. The four-diagnostic `04-results.md` is regenerated from `scoped-findings-f196750d.json` in #101; the previous 75790dc3 handoff remains preserved.
