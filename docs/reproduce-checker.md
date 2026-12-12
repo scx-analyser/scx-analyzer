@@ -421,12 +421,12 @@ records/two context predictions/three flat UNKNOWN findings/zero real C5 paths.
 That compatibility result is **not** relabeled as a run of pure published main.
 Graph #97 and the final split catalog are merged. Published-input execution and
 prospective same-build replay are now recorded; final published-main A7/D7
-evaluation awaits owner merges (sections 7–8). No precision/recall, whole-family HOLDS or kernel-wide proof is
+evaluation is reproduced from merged inputs in #101 (sections 7–8). No precision/recall, whole-family HOLDS or kernel-wide proof is
 established by passing a schema, model test or these smoke commands.
 
 ## 7. Published baseline, frozen predictions and prospective replay (December 10–12)
 
-Current exact main `d1e4e5f9a0dd1d56d916fe34d5306ddf85b9d1bd` includes merged #94
+The earlier published baseline `d1e4e5f9a0dd1d56d916fe34d5306ddf85b9d1bd` includes merged #94
 and the regular merges of
 #95 (`3ab2ff0d7bdd746af92573df4dec79b92aef363f`) and
 #96 (`1aa8b78386af2a7739ff56717b90bb57cd13cf27`), after #92 and graph #97
@@ -510,10 +510,12 @@ retrospective outcomes and prospective comparison. Reading those records is
 offline inspection, not a new production admission or rerun. Do not substitute
 the new replay outcomes into the original scoring snapshot.
 
-**Final evaluation placeholder:** final published-input execution and #72
-review are complete (below); await owner merge of the oracle and scope-compatible
-D6/D7 execution. C5 still has zero admitted real paths. No program or
-access subject becomes whole-family HOLDS, precision/recall or kernel-wide safety.
+Verified evaluation: #72 merged at 98835bc, #80 at 2281d2e and #99 at
+f196750d. The versioned `scoped-findings-f196750d.json` is regenerated into
+`04-results.md` in #101: four scoped diagnostic pairs, 0/80 family classification
+coverage, 44/44 tests matching their expectation, 23/23 fail tests whose mechanism
+the ground truth lists, and 0/23 whose mechanism the tool reports. Precision,
+recall and decided agreement remain undefined. Zero real C5 paths are admitted.
 
 ### Final published-input execution
 
@@ -561,7 +563,7 @@ Regenerated A7 #72 at fdaf5885 was independently reviewed: 318 rows = 177 family
 80 holds, 10 unknown, 87 not_applicable. These are **oracle statistics**, not C tool
 coverage or accuracy. The generator's Git-blob CSV SHA-256 is
 `01361aa4d0ec670461cc16f5e005ba211d78498c8aa67b09efe93443bb176940`.
-Owner merges of #72/#80 and final published-main D6/D7 evaluation remain pending.
+The oracle and scorer are merged; #101 reproduces the report with the versioned f196750d handoff.
 Prospective same-build replay is verified separately above; preserve the original
 capture-time observations and frozen prediction identities.
 
@@ -622,9 +624,9 @@ the flat UNKNOWN envelope.
 
 These 44 **scoring-input** observations predate prediction freezing and retain
 replay:null. Section 7 records the different prospective replay artifact; it is
-not silently substituted into the scoring input. Both #72 and #80 remain pending
-owner merge, so this recipe is preliminary rather than final published-main D7.
-The docs and durable evidence package remain unpublished local proposals.
+not silently substituted into the scoring input. The recipe above preserves the historical baseline; #72 and #80 have since
+merged. Use #101 and the versioned f196750d findings for final recorded scoring.
+Evidence archive publication remains a separate authorization gate.
 
 
 ## Final published CPUperf integration (December 12)
@@ -639,4 +641,22 @@ Graph canonical SHA-256: 5b7d43a8d0563b981bf51ca37963dc6e10aa9522d1d2e10112914ba
 
 [Exact versioned handoff and full provenance](https://github.com/scx-analyser/scx-analyzer/pull/80#issuecomment-7653108996). The old 75790dc3 findings and frozen predictions are preserved. Context permissions/targets and idle evidence are unchanged; reauthentication advances only the trusted-main ancestry anchor. No prospective replay was repeated.
 
-The published scorer and oracle reproduce 0/80 family classification coverage, four scoped diagnostic pairs, 44/44 recorded harness expectation matches, 23/23 oracle reporting-mechanism matches and 0/23 flat tool mechanisms. Undefined precision/agreement denominators remain undefined. These measures describe different evidence; the historical proof does not imply family coverage. The committed 04-results.md still records the earlier three-diagnostic baseline pending Othmane's regeneration from the new handoff.
+The published scorer and oracle reproduce 0/80 family classification coverage, four scoped diagnostic pairs, 44/44 recorded harness expectation matches, 23/23 fail tests whose mechanism the ground truth lists and 0/23 flat tool mechanisms. Undefined precision/agreement denominators remain undefined. These measures describe different evidence; the historical proof does not imply family coverage. The four-diagnostic `04-results.md` is regenerated from `scoped-findings-f196750d.json` in #101; the previous 75790dc3 handoff remains preserved.
+
+
+### Reproduce the final versioned scoring report
+
+Checkout #101 revision `cfca0d57d20a7dcf4a2c748d59df22483846977c`, or later main
+containing it. This scores recorded inputs without running analysis or replay:
+
+```sh
+python validation/scoring/results.py --findings validation/scoring/inputs/scoped-findings-f196750d.json --ground-truth catalog/ground_truth.csv --outcomes validation/scoring/inputs/outcomes.jsonl --out .dist/reproduced-04-results.md
+```
+
+Exit 0 means scoring completed. Canonical Linux rendering from committed input
+bytes matches the report byte-for-byte. Native Windows checkout newline conversion
+and rendered path separators can change bytes without changing metrics. Use Git-blob
+input bytes and POSIX rendering for checksum reproduction. The exact findings
+SHA-256 is `7252ec1bf71b3a72c9c11baa2fbce78558357bfb745862139ec94da16b962471`.
+Do not substitute `--run`: without the original IR and authenticated context
+capture, it executes fewer analyses than the complete handoff.

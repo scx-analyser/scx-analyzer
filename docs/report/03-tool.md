@@ -350,7 +350,7 @@ Existing records were preserved rather than relabeled as newly executed results:
 | Clean-clone audit with no external inputs | main 064a16e8b1714a1b065084c09715b55741e67e66 | same published main | one bridge invocation, one UNKNOWN, 6667 routing rows; no context/IR execution |
 | Complete-input compatibility run | proposed #95 cd6ff0a81bc805e3379435554f9f81b5640ad69b | published main 064a16e8 | four subjects/eight invocations/two context predictions/three flat UNKNOWNs, 6667 routing rows |
 
-The third row uses published input data but **pending analyzer code**. It is not
+At the time of that record, the third row used published data but **then-pending analyzer code**. It is not
 presented as an execution of pure published main. Its report SHA-256 is
 `c09dfedd23c86b6ea91a89aea81d06b68581c1a01c9b88815ae5d3808a7b76ba`.
 The earlier fully supplied main-571 record has graph digest `577411fc...`,
@@ -413,10 +413,10 @@ QSEQ snapshot coherence, ownership/interference and complete path bindings.
 No successful CAS is invented to instantiate a real model: real C5 execution
 remains zero. Conditional model validity is not a Linux safety verdict.
 
-Pending #94 and Haytam's ec9b0964 graph have separate compatibility records
+Before publication, #94 and Haytam's ec9b0964 graph had separate compatibility records
 (840 events / 202 guards; graph digest
 `5b7d43a8d0563b981bf51ca37963dc6e10aa9522d1d2e10112914ba3994be4f9`).
-They are excluded from the published-main result rows. #94's exact-root split
+Those earlier compatibility runs remain separate from the later published-main executions. #94's exact-root split
 removes a foreign idle scope but does not settle aggregate enforcement. Under
 #95, reconstructing an unsplit fixture from the new predicates/routes is a
 **synthetic applicability control**, not an exact historical pre-split catalog.
@@ -472,11 +472,12 @@ same-build replay have now been independently verified (section 3.9). That
 section preserves earlier capture-time observations separately and states the
 selected permission scope; no outcome is filled in from expected test headers.
 
-**[Final D7 evaluation placeholder.]** The final catalog/graph are published;
-reviewed A7 and the corrected scorer await owner merges and published-main
-reproduction. Preserve the scope-safe subject join before evaluation. UNKNOWN truth,
-reporting-only diagnostics and program/access/family scopes must remain distinct.
-No precision/recall or family safety result is reported before that work executes.
+Verified evaluation: #72 merged at 98835bc, #80 at 2281d2e and #99 at
+f196750d. The versioned `scoped-findings-f196750d.json` is regenerated into
+`04-results.md` in #101: four scoped diagnostic pairs, 0/80 family classification
+coverage, 44/44 tests matching their expectation, 23/23 fail tests whose mechanism
+the ground truth lists, and 0/23 whose mechanism the tool reports. Precision,
+recall and decided agreement remain undefined. Zero real C5 paths are admitted.
 December 10 is the internal experimental target; official slides are due
 December 14, presentations December 15–16, and final submission December 18.
 
@@ -641,20 +642,22 @@ D has the exact 106,742-byte scoped_findings envelope and its checksum, separate
 from context predictions/historical witnesses. Do not promote those scopes to
 family-level findings to match the oracle.
 
-**[Final D7 evaluation placeholder.]** Preliminary reproduction is now recorded
-in section 3.10. #72 and corrected #80 still await owner merges; final
-published-main evaluation remains pending. Prospective replay is now verified
-above. Family precision/recall remains undefined, C5 has zero real paths, and
-all UNKNOWN evidence boundaries remain explicit. This documentation patch is
-prepared locally; no additional publication is authorized.
+Verified evaluation: #72 merged at 98835bc, #80 at 2281d2e and #99 at
+f196750d. The versioned `scoped-findings-f196750d.json` is regenerated into
+`04-results.md` in #101: four scoped diagnostic pairs, 0/80 family classification
+coverage, 44/44 tests matching their expectation, 23/23 fail tests whose mechanism
+the ground truth lists, and 0/23 whose mechanism the tool reports. Precision,
+recall and decided agreement remain undefined. Zero real C5 paths are admitted.
+
 
 ## 3.10 Preliminary D7 reproduction (December 11–12)
 
-The pending D7 implementation **#80 at
+The then-pending D7 implementation **#80 at
 `343bcfc7ebf341f0821588b96a9aab29a0eb5228`** was independently run against
 reviewed A7 **#72 at `fdaf5885efda75cbcd4f84e6636a1e03444fcd7e`**.
-This is a reproducible preliminary comparison, not final merged evaluation or
-a new kernel experiment. The raw committed findings Git blob is byte-identical
+This records the preliminary comparison. The same metric values now reproduce
+with the merged oracle/scorer and four-diagnostic f196750d handoff in #101.
+Neither scoring run is a new kernel experiment. The raw committed findings Git blob is byte-identical
 to the section 3.9 handoff (SHA-256
 `75790dc389c87f40702dcfe81639b4b00b9de9230a1ada08ffaf46cd829aacd8`).
 Committed outcomes SHA-256 is
@@ -694,7 +697,7 @@ access bridge and emits one flat UNKNOWN finding. The saved handoff instead
 contains the artifact-backed execution's three flat records/four semantic
 subjects. Matching 0/80 totals do not make those execution modes equivalent.
 
-### Corrected scope admission; final owner merges pending
+### Corrected scope admission and published evaluation
 
 The original positive-scope promotion reproducer exposed a correctness defect
 in earlier #80 heads, not a new real analyzer classification. At reviewed
@@ -705,15 +708,16 @@ or incomplete accounting retain 0/80 family coverage and preserve the positive
 scoped diagnostic. No reviewed whole-family result producer exists. Verdict
 and enforcement classification remain separate; a holds flag is not a shortcut.
 
-The [current-head approval](https://github.com/scx-analyser/scx-analyzer/pull/80#pullrequestreview-6312717919)
-records the correction and unchanged committed input bytes. Both #72 and #80
-still require owner merges before final published-main evaluation and generated
-results-chapter review. Undefined family metrics stay undefined. The verified
-prospective replay adds selected permission evidence, not family classifications.
-No decided-family sample supports a claimed precision improvement. C5 remains
-at zero real paths; the historical I3 producer and static-alternative limits
-are retained. CPUperf extension work remains preparation-only pending explicit
-team authorization; no new analyzer or findings handoff was created here.
+The [historical correction approval](https://github.com/scx-analyser/scx-analyzer/pull/80#pullrequestreview-6312717919)
+records the correction and unchanged historical input bytes. Verified evaluation: #72 merged at 98835bc, #80 at 2281d2e and #99 at
+f196750d. The versioned `scoped-findings-f196750d.json` is regenerated into
+`04-results.md` in #101: four scoped diagnostic pairs, 0/80 family classification
+coverage, 44/44 tests matching their expectation, 23/23 fail tests whose mechanism
+the ground truth lists, and 0/23 whose mechanism the tool reports. Precision,
+recall and decided agreement remain undefined. Zero real C5 paths are admitted.
+The CPUperf historical extension is published in #99, with the new versioned
+findings handoff. Persistent truth, locking, hidden accesses, interference and
+aggregate enforcement remain UNKNOWN.
 
 
 ## Final published CPUperf integration (December 12)
@@ -728,4 +732,4 @@ Graph canonical SHA-256: 5b7d43a8d0563b981bf51ca37963dc6e10aa9522d1d2e10112914ba
 
 [Exact versioned handoff and full provenance](https://github.com/scx-analyser/scx-analyzer/pull/80#issuecomment-7653108996). The old 75790dc3 findings and frozen predictions are preserved. Context permissions/targets and idle evidence are unchanged; reauthentication advances only the trusted-main ancestry anchor. No prospective replay was repeated.
 
-The published scorer and oracle reproduce 0/80 family classification coverage, four scoped diagnostic pairs, 44/44 recorded harness expectation matches, 23/23 oracle reporting-mechanism matches and 0/23 flat tool mechanisms. Undefined precision/agreement denominators remain undefined. These measures describe different evidence; the historical proof does not imply family coverage. The committed 04-results.md still records the earlier three-diagnostic baseline pending Othmane's regeneration from the new handoff.
+The published scorer and oracle reproduce 0/80 family classification coverage, four scoped diagnostic pairs, 44/44 recorded harness expectation matches, 23/23 fail tests whose mechanism the ground truth lists and 0/23 flat tool mechanisms. Undefined precision/agreement denominators remain undefined. These measures describe different evidence; the historical proof does not imply family coverage. The four-diagnostic `04-results.md` is regenerated from `scoped-findings-f196750d.json` in #101; the previous 75790dc3 handoff remains preserved.
