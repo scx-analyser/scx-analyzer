@@ -152,10 +152,12 @@ python3 validation/scoring/results.py --run   # run checker.execute on the call 
 ```
 
 Inputs, in [`scoring/inputs/`](scoring/inputs/) so the report can be regenerated:
-- `scoped-findings.json`: the `scoped_findings` envelope of C's `checker.execute` run on main `d1e4e5f`, handed off on
-  #80 (sha256 `75790dc3...aacd8`, validated against `contracts/findings.schema.json`). That run had inputs D cannot
-  recompute locally: the original IR for the idle analysis, and the authenticated capture of run 48583129528 /
-  artifact 16425801557 for the context subjects. `--run` uses only what is in the checkout, so it runs fewer analyzers.
+- `scoped-findings-f196750d.json`, the default: the `scoped_findings` envelope of C's `checker.execute` run on main
+  `f196750d` (after #99, which adds the CPUperf historical check), handed off on #80 (sha256 `7252ec1b...62471`,
+  validated against `contracts/findings.schema.json`). That run had inputs D cannot recompute locally: the original IR
+  for the idle and CPUperf analyses, and the authenticated capture of run 48583129528 / artifact 16425801557 for the
+  context subjects. `--run` uses only what is in the checkout, so it runs fewer analyzers.
+- `scoped-findings.json`: the earlier handoff, from main `d1e4e5f` (sha256 `75790dc3...aacd8`), kept unchanged.
 - `outcomes.jsonl`: the harness outcomes of the same main run 48583129528 (artifact `harness-results`).
 
 `--findings` takes a findings envelope or a whole `checker.execute` report; either is validated before scoring. The
