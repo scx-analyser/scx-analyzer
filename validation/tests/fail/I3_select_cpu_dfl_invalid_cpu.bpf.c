@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0 */
 /*
- * scxa: invariant=I3 expect=runtime_error kfunc=scx_bpf_select_cpu_dfl rule=I3.idle.cpu_arg reason="invalid CPU 1023"
+ * scxa: invariant=I3 expect=runtime_error kfunc=scx_bpf_select_cpu_dfl rule=I3.idle.prev_cpu reason="invalid CPU 1023"
  *
  * prev_cpu = 1023 fails ops_cpu_valid() in select_cpu_from_kfunc() before any idle mask is touched.
  */

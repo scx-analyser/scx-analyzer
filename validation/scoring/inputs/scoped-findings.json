@@ -1,0 +1,1745 @@
+{
+  "findings": [
+    {
+      "enforcement": [
+        "unknown"
+      ],
+      "evidence": [
+        {
+          "detail": "{\"context_prediction\": {\"build_origin\": \"github_actions:48583129528/16425801557@a0425324a0c9cb55b5d9337aae47ae902ac182f8\", \"catalog_sha256\": \"31dcbd99d5aa3851f2850489ca09ccfd9ffebaade0909fab95c68803082fdfba\", \"classification\": \"static\", \"family\": \"I1\", \"filter_mechanisms\": [\"verifier\"], \"filter_permission\": \"allowed\", \"gaps\": [], \"model_permission\": \"allowed\", \"permission\": \"allowed\", \"program\": {\"dwarf_prototypes\": [{\"extern\": \"scx_bpf_consume___old\", \"parameters\": [\"base_type:unsigned long long:8\"], \"result\": \"base_type:_Bool:1\"}, {\"extern\": \"scx_bpf_dsq_move_to_local___v1\", \"parameters\": [\"base_type:unsigned long long:8\"], \"result\": \"base_type:_Bool:1\"}, {\"extern\": \"scx_bpf_dsq_move_to_local___v2\", \"parameters\": [\"base_type:unsigned long long:8\", \"base_type:unsigned long long:8\"], \"result\": \"base_type:_Bool:1\"}], \"gaps\": [], \"instructions\": [{\"dst\": 1, \"immediate\": 0, \"offset\": 0, \"opcode\": 24, \"src\": 0}, {\"dst\": 0, \"immediate\": 0, \"offset\": 0, \"opcode\": 0, \"src\": 0}, {\"dst\": 1, \"immediate\": 0, \"offset\": 4, \"opcode\": 21, \"src\": 0}, {\"dst\": 1, \"immediate\": 0, \"offset\": 0, \"opcode\": 183, \"src\": 0}, {\"dst\": 2, \"immediate\": 0, \"offset\": 0, \"opcode\": 183, \"src\": 0}, {\"dst\": 0, \"immediate\": -1, \"offset\": 0, \"opcode\": 133, \"src\": 1}, {\"dst\": 0, \"immediate\": 0, \"offset\": 8, \"opcode\": 5, \"src\": 0}, {\"dst\": 1, \"immediate\": 0, \"offset\": 0, \"opcode\": 24, \"src\": 0}, {\"dst\": 0, \"immediate\": 0, \"offset\": 0, \"opcode\": 0, \"src\": 0}, {\"dst\": 1, \"immediate\": 0, \"offset\": 3, \"opcode\": 21, \"src\": 0}, {\"dst\": 1, \"immediate\": 0, \"offset\": 0, \"opcode\": 183, \"src\": 0}, {\"dst\": 0, \"immediate\": -1, \"offset\": 0, \"opcode\": 133, \"src\": 1}, {\"dst\": 0, \"immediate\": 0, \"offset\": 2, \"opcode\": 5, \"src\": 0}, {\"dst\": 1, \"immediate\": 0, \"offset\": 0, \"opcode\": 183, \"src\": 0}, {\"dst\": 0, \"immediate\": -1, \"offset\": 0, \"opcode\": 133, \"src\": 1}, {\"dst\": 0, \"immediate\": 0, \"offset\": 0, \"opcode\": 149, \"src\": 0}], \"members\": [{\"map_byte_offset\": 0, \"map_section\": \".struct_ops.link\", \"map_size\": 472, \"map_symbol\": \"t_ops\", \"member\": \"dispatch\", \"object_byte_offset\": 24, \"struct_name\": \"sched_ext_ops\"}], \"name\": \"t_dispatch\", \"object_btf_sha256\": \"20bde9c373a83f08ee4c9333d785cf6bf51c1d2a6de91fcf0e869b9102b41e48\", \"object_sha256\": \"33a089d833718f808d81279c29c456a0af82322c6c7722c88235c344bbb68151\", \"relocations\": [{\"byte_offset\": 0, \"symbol\": \"scx_bpf_dsq_move_to_local___v2\", \"type\": 1, \"undefined\": true, \"weak\": true}, {\"byte_offset\": 40, \"symbol\": \"scx_bpf_dsq_move_to_local___v2\", \"type\": 10, \"undefined\": true, \"weak\": true}, {\"byte_offset\": 56, \"symbol\": \"scx_bpf_dsq_move_to_local___v1\", \"type\": 1, \"undefined\": true, \"weak\": true}, {\"byte_offset\": 88, \"symbol\": \"scx_bpf_dsq_move_to_local___v1\", \"type\": 10, \"undefined\": true, \"weak\": true}, {\"byte_offset\": 112, \"symbol\": \"scx_bpf_consume___old\", \"type\": 10, \"undefined\": true, \"weak\": true}], \"section\": \"struct_ops/t_dispatch\", \"section_byte_offset\": 0}, \"registration_mechanisms\": [\"kfunc_set\"], \"registration_permission\": \"allowed\", \"requested_root\": \"scx_bpf_dsq_move_to_local\", \"resolutions\": [{\"btf_id\": 109854, \"detail\": \"\", \"extern\": \"scx_bpf_dsq_move_to_local___v1\", \"kernel_name\": \"scx_bpf_dsq_move_to_local\", \"prototype_id\": 54635, \"status\": \"resolved\"}, {\"btf_id\": null, \"detail\": \"libbpf weak prototype mismatch\", \"extern\": \"scx_bpf_dsq_move_to_local___v2\", \"kernel_name\": null, \"prototype_id\": null, \"status\": \"weak_unset\"}], \"rule\": \"I1.dispatch_only.context\", \"scope\": \"requires.contexts\", \"source_references\": [{\"end_line\": 8709, \"file\": \"kernel/sched/ext.c\", \"line\": 8696, \"source_commit\": \"8cd9520d35a6c38db6567e97dd93b1f11f185dc6\", \"source_version\": \"v7.1\", \"symbol\": \"scx_kfunc_ids_dispatch\"}, {\"end_line\": 9850, \"file\": \"kernel/sched/ext.c\", \"line\": 9828, \"source_commit\": \"8cd9520d35a6c38db6567e97dd93b1f11f185dc6\", \"source_version\": \"v7.1\", \"symbol\": \"scx_kf_allow_flags\"}, {\"end_line\": 9917, \"file\": \"kernel/sched/ext.c\", \"line\": 9860, \"source_commit\": \"8cd9520d35a6c38db6567e97dd93b1f11f185dc6\", \"source_version\": \"v7.1\", \"symbol\": \"scx_kfunc_context_filter\"}, {\"end_line\": 9939, \"file\": \"kernel/sched/ext.c\", \"line\": 9936, \"source_commit\": \"8cd9520d35a6c38db6567e97dd93b1f11f185dc6\", \"source_version\": \"v7.1\", \"symbol\": \"scx_init\"}, {\"end_line\": 5742, \"file\": \"tools/lib/bpf/libbpf.c\", \"line\": 5720, \"source_commit\": \"8cd9520d35a6c38db6567e97dd93b1f11f185dc6\", \"source_version\": \"v7.1\", \"symbol\": \"bpf_core_essential_name_len\"}, {\"end_line\": 8748, \"file\": \"tools/lib/bpf/libbpf.c\", \"line\": 8677, \"source_commit\": \"8cd9520d35a6c38db6567e97dd93b1f11f185dc6\", \"source_version\": \"v7.1\", \"symbol\": \"bpf_object__resolve_ksym_func_btf_id\"}, {\"end_line\": 223, \"file\": \"tools/lib/bpf/relo_core.c\", \"line\": 145, \"source_commit\": \"8cd9520d35a6c38db6567e97dd93b1f11f185dc6\", \"source_version\": \"v7.1\", \"symbol\": \"__bpf_core_types_are_compat\"}, {\"end_line\": 19042, \"file\": \"kernel/bpf/verifier.c\", \"line\": 18974, \"source_commit\": \"8cd9520d35a6c38db6567e97dd93b1f11f185dc6\", \"source_version\": \"v7.1\", \"symbol\": \"check_struct_ops_btf_id\"}], \"subject\": {\"build_provenance\": {\"archive_sha256\": \"4c9ec3ab939a90c9ef4d4af785da78ce92f4fe5934d0d3251a4f5218419f0237\", \"artifact_id\": 16425801557, \"btf_sha256\": \"138d64a45d251facd8b6dddd90016fb0e770ea436098f954271edfd155356938\", \"config_sha256\": \"a8e6103fb47e12704ec6d108e271ff4c24b7f282557009985f29ecaecbedd2f7\", \"file_bindings\": [[\"System.map\", \"929589fc4d01383038fecb791c6de1e6e0390e276633c6c460fe49ef9afa2b43\", 8111321], [\"bzImage\", \"c82c87dd5409f3e9bd2c828667a0c9d940880abbe3e3688e1e1cc5dce1844add\", 15905792], [\"config\", \"a8e6103fb47e12704ec6d108e271ff4c24b7f282557009985f29ecaecbedd2f7\", 128256], [\"kernel.btf\", \"138d64a45d251facd8b6dddd90016fb0e770ea436098f954271edfd155356938\", 5437929], [\"libbpf.a\", \"f85433bb833d37e937bc04e014e3bb215a5007eeba35b89a171d5b11fd60c9cd\", 1797906], [\"loader\", \"f8a986d4e4370279fc6e3f304d87bbaa019c0b0d4f2a2cfb7b91126e796ba2a7\", 1160520], [\"notes\", \"1448093d8891e6642240dd2e09e5b41edbb7b0c83a96b651f875074143e27b87\", 84], [\"objects/I1_cpuperf_set_locked_cpu.bpf.o\", \"f8c207cb07a86337a508d9028391070e6a2ec918958ad21a007951ce390a9f17\", 654856], [\"objects/I1_cpuperf_set_remote_cpu.bpf.o\", \"b3be5c95824c3a312830d3ee72e058bff0f0357a94e71029a7bbb8f4bc2db4e0\", 655264], [\"objects/I1_create_dsq_in_atomic_init.bpf.o\", \"ef818b3f42897ecc11a5421c6b891b64a3e2a41ffa44ec666b8e2b4d88574722\", 653696], [\"objects/I1_create_dsq_in_dispatch.bpf.o\", \"9ac5c8e9278769771ef6b93f856069696d77379b59250db51009e8aafaf9dc14\", 653832], [\"objects/I1_create_dsq_in_init.bpf.o\", \"1c70ed856ebfb62a43edaeb43a8f3f51bfc662e29a4eb47926dffe62eee77a89\", 653672], [\"objects/I1_dispatch_buffer_overflow.bpf.o\", \"bfe92675817e981c823f912232d89ed8e8dece7b2e77be1f910567fc177203bc\", 655488], [\"objects/I1_dispatch_within_batch.bpf.o\", \"b1d9d6787d923757a9f7abd50524ee97b5e1e4d88310d1527b5bb0b08ae689dd\", 654696], [\"objects/I1_dsq_move_in_dispatch.bpf.o\", \"df8d47c7fb20291e58b079376f08be29a7ad8682e4c288d5cd83523247837ff1\", 658736], [\"objects/I1_dsq_move_in_enqueue.bpf.o\", \"605874d4def3dd567d223a297f6d70cbee5b786b6af03bf9f31e60d8929fc206\", 656408], [\"objects/I1_dsq_move_slice_vtime.bpf.o\", \"91760fbf8646e991fc6eff5936f7491bfc2d0113e09e895622099f3c9818f325\", 660736], [\"objects/I1_dsq_move_unlocked.bpf.o\", \"5eff4e2e9505ef8b8acc97211a87ad82ad3b9e9f856c6f970cc59b0d701b0741\", 658184], [\"objects/I1_insert_once_in_enqueue.bpf.o\", \"529bd2a7e24993cb0153d9dfcf12cdf508bb9fbe3db058306ccf305ff75c00d0\", 653696], [\"objects/I1_insert_twice_in_enqueue.bpf.o\", \"f0c1ca4cce9f2e9f624c636204b19228aef5c0e6e94867ea8396257d1b4253fd\", 654456], [\"objects/I1_move_to_local_in_dispatch.bpf.o\", \"33a089d833718f808d81279c29c456a0af82322c6c7722c88235c344bbb68151\", 653712], [\"objects/I1_move_to_local_in_enqueue.bpf.o\", \"c6bcdf58e623415a46990528f248aaa6210c7c0480cc5f9a6d047f594e95cdc9\", 653008], [\"objects/I2_direct_dispatch_other_task.bpf.o\", \"9ed6167ac77b2bb57c6d036eaa24ee7b25918109774b42634346ee0cefde2297\", 655160], [\"objects/I2_dsq_move_races_move_to_local.bpf.o\", \"ff6aba6d0c4b033eefe40d9595235443861a10955b51df110b6a7946c4176e57\", 659256], [\"objects/I2_dsq_move_twice.bpf.o\", \"aa4472f4379e60f876c6fbfe2aecca5d24e49d25004aca0915a5a27f3b7707ad\", 658176], [\"objects/I2_insert_twice_in_dispatch.bpf.o\", \"47cf2ccb4bed60ce94cbed681bef1c0ca1e0ac0e8df7155d3ba25edf4454ae7f\", 658120], [\"objects/I2_insert_unowned_in_dispatch.bpf.o\", \"a4e1459a79d3b0c60ed8e5d7ada222162c33d67674cfd3f0aaadab47a1d480e8\", 656136], [\"objects/I3_cpuperf_set_invalid_cpu.bpf.o\", \"504f731131c2d8a47a9e5bacec876981aae155f745762b9f6fde91c0223a970c\", 654776], [\"objects/I3_cpuperf_set_valid_cpu.bpf.o\", \"ed5c9f1817c290c9916de4a8e72002b4abccdf30886cd26fb44fe450f913798c\", 654856], [\"objects/I3_dsq_move_bogus_dsq.bpf.o\", \"3ec0d0f661c03a1274cfc0b7278643f4572047a98000e85fe89326051ecc6c50\", 656576], [\"objects/I3_dsq_move_outside_affinity.bpf.o\", \"e2ddbd908f3a4d9ad723a9c3317bcdde3722499b501f5b54b1c4f82cc867595f\", 659112], [\"objects/I3_immed_on_user_dsq.bpf.o\", \"2d74a4d7ae38bccceb0b8439dd8e57937498add6ab14925e37945c424792f4a0\", 653840], [\"objects/I3_insert_bogus_dsq.bpf.o\", \"bdac1e5787085f80e05605996501c8eca6ce19ab6995d98ee443776719ab7d92\", 650704], [\"objects/I3_insert_created_dsq.bpf.o\", \"7745bd60f322fe8c484f4b8cd183939c8e98f827f8114de784ca624ac0d81cfc\", 653672], [\"objects/I3_insert_internal_enq_flags.bpf.o\", \"132bf6cdcc570d545f7235e212f492396ddb6c1c76eae9d158e0bb7242977ee9\", 653800], [\"objects/I3_insert_vtime_builtin_dsq.bpf.o\", \"813e07ab030ce28a9e7ed6cdf78c32c4c4e036da5e9a8c8bb056d6d91393e237\", 654944], [\"objects/I3_insert_vtime_user_dsq.bpf.o\", \"e0bf2b60fd3d8999e23e4259d6d45c456a5956ae03d018c4b20dd1e679a54ad1\", 654840], [\"objects/I3_kick_cpu_idle_preempt.bpf.o\", \"82ebc625db27dbb4c4d67232240376a0148ac255860f98b1f338445d35e838d1\", 654520], [\"objects/I3_kick_cpu_invalid_cpu.bpf.o\", \"2fe1ee344b25a6ebbdff6011c5a3ed497746a0b0e33b52fb05a852aab14e22c8\", 654056], [\"objects/I3_kick_cpu_valid_cpu.bpf.o\", \"95f615ef691874b80b63c4133fe54bf42d845f27f490652cff7578c749a71738\", 654360], [\"objects/I3_local_on_allowed_cpu.bpf.o\", \"45ca6d235fb8aadc0f9edfba792e74d915d89d9ab5399431f6942d766a589d73\", 658000], [\"objects/I3_local_on_invalid_cpu.bpf.o\", \"dfa737bc58eb555abfd4c4f97e7c4b71c22ffa65c2857b0a312ab74ba80fa48e\", 653816], [\"objects/I3_local_on_outside_affinity.bpf.o\", \"43eb91d368ed9ddcd7334b845dd0e11cee09e491b5511e0edef4358b894b72c3\", 655928], [\"objects/I3_mix_fifo_vtime.bpf.o\", \"a5659d8dd281a129aae88cd857f8edfdec5aa60b72699d676eeab752fbd77e6e\", 656920], [\"objects/I3_move_to_local_bogus_dsq.bpf.o\", \"70f19e748a11dfc2064d1d7df6bf0791ffaaca7d80a19b2d21d69a41e6be06f1\", 654384], [\"objects/I3_move_to_local_skips_disallowed.bpf.o\", \"2296e6d415458920af8d7adbeb850ac2fde6c8a09d2759434e19556e79126e8c\", 653736], [\"objects/I3_select_cpu_and_mask_outside_affinity.bpf.o\", \"b23e52cfdd9f89e9d0d81abd6c9e447dd25393097df4c63b963936898a983802\", 657712], [\"objects/I3_select_cpu_dfl_invalid_cpu.bpf.o\", \"3538a6d5f082642e31d76369d5aadc378e3f4e0e0902756e16aa7d273d123f04\", 655152], [\"objects/I3_select_cpu_dfl_valid_cpu.bpf.o\", \"fa95d1d2e8491f94c6d9e88f802efab6ea623ef9459e9666f7c5ed664d64a1b6\", 655152], [\"objects/I3_test_and_clear_cpu_idle_invalid_cpu.bpf.o\", \"734b3aaaf6c461c1ca0dc94a83faead81b2e2d32c41ba79e295c42e26d5e063a\", 654064], [\"objects/I3_test_and_clear_cpu_idle_valid_cpu.bpf.o\", \"51f6a2a79043f5a18a03986da86e75bd4adf820c9e7fb9cd6bee2bcc1f2a0387\", 654384], [\"tests/fail/I1_cpuperf_set_remote_cpu.bpf.c\", \"f20a7781b108e6e18a3103112d3e89f299157df092ed6a712ad58234192d5e5f\", 1023], [\"tests/fail/I1_create_dsq_in_atomic_init.bpf.c\", \"97cbdcae905b46041e690e1873befef399754ab15f5bff360daa6a83365742f7\", 989], [\"tests/fail/I1_create_dsq_in_dispatch.bpf.c\", \"e8e4126c3353f95e97d76dfb624a50bfc76c8fcf48cf59d50cc614b8a39f1b94\", 1009], [\"tests/fail/I1_dispatch_buffer_overflow.bpf.c\", \"75e1cd8bc9aaa235965e213ac05223336cacbf53348292bd45aed1316610e239\", 1080], [\"tests/fail/I1_dsq_move_in_enqueue.bpf.c\", \"202b4c0e30e4b97e4f02ccfc15ff7b574372ccc52dfba38aaa8e672122ea744e\", 1089], [\"tests/fail/I1_insert_twice_in_enqueue.bpf.c\", \"02276cf4ed5b8d39e073131377cb7ec5eed3c89d1dd25fc1b2a4670eddfb5ff1\", 1003], [\"tests/fail/I1_move_to_local_in_enqueue.bpf.c\", \"9dc63c386d01e2c8cc90a44a3a5c91a46a23f7cfe48ad3db7a7183407369f534\", 818], [\"tests/fail/I2_direct_dispatch_other_task.bpf.c\", \"c5d3f7135fa88ed485457bdb8e2070d5136a3d77d905314369aff4be39b5e557\", 1099], [\"tests/fail/I3_cpuperf_set_invalid_cpu.bpf.c\", \"54d882ae48cccb5f7128d67a57dfa23a3beb8d1d56047e445d00928e5bf6ac4d\", 974], [\"tests/fail/I3_dsq_move_bogus_dsq.bpf.c\", \"436f443632a7a7ff399ee7d596a586407cbf6176108177aa9b5a702708c8b5ae\", 1092], [\"tests/fail/I3_dsq_move_outside_affinity.bpf.c\", \"f697bab7ba7e1b6a4a3826422bf0e855d5a6dfd990ad988b6d6a9c52efd267c4\", 1389], [\"tests/fail/I3_immed_on_user_dsq.bpf.c\", \"82a3dca40124080dd57f36c0d0ed09d8fb5d95024208c3bdaea90bc2f0293e15\", 913], [\"tests/fail/I3_insert_bogus_dsq.bpf.c\", \"3ae69f0a13a489d16a5fd233bc59b4c79fe4fe78a4fa99f02f52d89e6cbab7af\", 692], [\"tests/fail/I3_insert_internal_enq_flags.bpf.c\", \"9cc4176831c3c3a23f456b8e86f698fcfbe6aa03377e0ddf6733401763bcaaee\", 961], [\"tests/fail/I3_insert_vtime_builtin_dsq.bpf.c\", \"b6f34b47f6de5ac9e3252ac4f38f1327fc40a53f69d25bbd344eb6ba10847541\", 918], [\"tests/fail/I3_kick_cpu_idle_preempt.bpf.c\", \"292b1930d33cf57be65483f968b9c847914ef73e650be5443e53b9373eb486a5\", 1047], [\"tests/fail/I3_kick_cpu_invalid_cpu.bpf.c\", \"52eed51eeb9fce1c6ce089a04b5dbb6a3962d76e5330a325a08dcc355107c337\", 957], [\"tests/fail/I3_local_on_invalid_cpu.bpf.c\", \"c4be27fc85582513ebcbad7fd3ba956c5a897cf4618e12cf8834983ed5d2dedb\", 964], [\"tests/fail/I3_local_on_outside_affinity.bpf.c\", \"1ba96305bcf9a2e7f3528760dd4183697abcd4ae51b060d1ae22274ed38f4646\", 1181], [\"tests/fail/I3_mix_fifo_vtime.bpf.c\", \"f546a130e558cc818662eed1c60db01eb697296a6a9c007168110d88662b8a5c\", 1102], [\"tests/fail/I3_move_to_local_bogus_dsq.bpf.c\", \"1e6dc7f5e5feeae4b71b6e4ff9dbfc599b90882284de58d3f4743fc535baa98e\", 999], [\"tests/fail/I3_select_cpu_dfl_invalid_cpu.bpf.c\", \"3dcd644c1411495ed0802be0358ccc266f5a38704d5451fee6ab25f99f34ed0c\", 1079], [\"tests/fail/I3_test_and_clear_cpu_idle_invalid_cpu.bpf.c\", \"7692cd73486a16892095b32c31250e1008e822abf7d189aa74bd3ebfe424d03a\", 998], [\"tests/pass/I1_cpuperf_set_locked_cpu.bpf.c\", \"10e6a63bb961e4e1f94a5be45e2889ee69b41f1f3e116bbaff7478499de47a26\", 949], [\"tests/pass/I1_create_dsq_in_init.bpf.c\", \"b19b90eda7081cac2a6b805ad331dcf9076f2928a6970cf56e445be67bbf6a57\", 821], [\"tests/pass/I1_dispatch_within_batch.bpf.c\", \"b1d5d9727c20bef2f37a884df11f0b7570b663fa6d6f3c5e2b3b00a33bcd0e32\", 998], [\"tests/pass/I1_dsq_move_in_dispatch.bpf.c\", \"80b9403f463a8ac9f281bef39ba7af59c4a04cb070f1f75f5e2c338c9a7585f4\", 1191], [\"tests/pass/I1_dsq_move_slice_vtime.bpf.c\", \"1d5ae20da711c610f331810e15bf4a29cd9a5af7233071dd776dd26bea12309a\", 1273], [\"tests/pass/I1_dsq_move_unlocked.bpf.c\", \"fe57337cb1a3ec45be7540eeab1c19c98da69ce508cb90e9795f5406386241e6\", 1317], [\"tests/pass/I1_insert_once_in_enqueue.bpf.c\", \"52d3f2991f3c53ccf24b3a047daecab5506f23d3bfaef21e846e0a83f3df698c\", 898], [\"tests/pass/I1_move_to_local_in_dispatch.bpf.c\", \"fce80203be3980118313ac9dc32c0ac0bd7e4cf2f1d90d82830bc00cb70bb9ad\", 921], [\"tests/pass/I2_dsq_move_races_move_to_local.bpf.c\", \"4bfe9c12593c6e497445121c78f09a0e76dcc368afd8bd87b52c401020d3fffc\", 1461], [\"tests/pass/I2_dsq_move_twice.bpf.c\", \"32951e931f5b4b65233e870156cb05b07cc269de0df6c49ab1561ea4d284dbf7\", 1257], [\"tests/pass/I2_insert_twice_in_dispatch.bpf.c\", \"ccc7aa5337b0360213c048101e1698d62af484e748d9bbddb387f425862a633b\", 1408], [\"tests/pass/I2_insert_unowned_in_dispatch.bpf.c\", \"1996e0cd4789beebecd0971678bc2bae8f0cfae31898d07202d038357fc486f7\", 1138], [\"tests/pass/I3_cpuperf_set_valid_cpu.bpf.c\", \"b171dfb9d80def86d29a4efac3bc31e70cf6923acee232ea33a92eaab95598de\", 903], [\"tests/pass/I3_insert_created_dsq.bpf.c\", \"13f9d830739e873298e7d3a0b20a342ae9463ad1390291a527796e43eefd9f5a\", 820], [\"tests/pass/I3_insert_vtime_user_dsq.bpf.c\", \"060fb22284519fdca61390da935a2aba20fec3b8a666e31810cc07e99ead1319\", 820], [\"tests/pass/I3_kick_cpu_valid_cpu.bpf.c\", \"3fd0b2ae9bbfe5198121c8f0717a16da7d4b2deba3efe0d644aa954ec4ce8ea5\", 902], [\"tests/pass/I3_local_on_allowed_cpu.bpf.c\", \"2726376d88f8c58392743811ca239c2d9af5c3d21a6903ce193bff44e69d963a\", 1226], [\"tests/pass/I3_move_to_local_skips_disallowed.bpf.c\", \"d24b81dfd2b0f980176c421e50554408b2fcb126dae811735e988a2f3e3f319b\", 1036], [\"tests/pass/I3_select_cpu_and_mask_outside_affinity.bpf.c\", \"66adade2f98e67ba13f0215656b82847aa881d418c5beea6f8af66af938eac2d\", 1361], [\"tests/pass/I3_select_cpu_dfl_valid_cpu.bpf.c\", \"4cc7420456bf4f34b5999e7cb47486e05542e4105ab02cc0f82212e92171452f\", 1033], [\"tests/pass/I3_test_and_clear_cpu_idle_valid_cpu.bpf.c\", \"b62c1cda116dddbfbd6f1532cfe879e7aea57ab77e873d98409b2cc05fa0d9b0\", 943]], \"image_sha256\": \"c82c87dd5409f3e9bd2c828667a0c9d940880abbe3e3688e1e1cc5dce1844add\", \"kernel_commit\": \"8cd9520d35a6c38db6567e97dd93b1f11f185dc6\", \"kernel_release\": \"7.1.0+\", \"kernel_version\": \"v7.1\", \"libbpf_sha256\": \"f85433bb833d37e937bc04e014e3bb215a5007eeba35b89a171d5b11fd60c9cd\", \"loader_sha256\": \"f8a986d4e4370279fc6e3f304d87bbaa019c0b0d4f2a2cfb7b91126e796ba2a7\", \"notes_sha256\": \"1448093d8891e6642240dd2e09e5b41edbb7b0c83a96b651f875074143e27b87\", \"repository\": \"scx-analyser/scx-analyzer\", \"repository_commit\": \"a0425324a0c9cb55b5d9337aae47ae902ac182f8\", \"run_attempt\": 1, \"run_id\": 48583129528, \"runtime_kernel_verification\": \"not_performed\", \"toolchain\": [[\"cc\", \"cc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0\"], [\"clang\", \"Ubuntu clang version 18.1.3 (1ubuntu1)\"], [\"libbpf\", \"1.8\"], [\"objcopy\", \"GNU objcopy (GNU Binutils for Ubuntu) 2.42\"], [\"pahole\", \"v1.30\"], [\"virtme-ng\", \"virtme-ng 1.42\"]], \"trusted_main_commit\": \"d1e4e5f9a0dd1d56d916fe34d5306ddf85b9d1bd\", \"workflow_id\": 427904152, \"workflow_path\": \".github/workflows/validation-vm.yml\"}, \"call\": {\"byte_offset\": 88, \"extern\": \"scx_bpf_dsq_move_to_local___v1\", \"object_sha256\": \"33a089d833718f808d81279c29c456a0af82322c6c7722c88235c344bbb68151\", \"program\": \"t_dispatch\", \"relocation_type\": 10, \"section\": \"struct_ops/t_dispatch\", \"section_byte_offset\": 0}, \"caller\": {\"kernel_byte_offset\": 24, \"member\": \"dispatch\", \"member_index\": 3, \"program_type\": \"BPF_PROG_TYPE_STRUCT_OPS\", \"sleepable\": false, \"stage\": \"intended_final_verifier_context\", \"struct_btf_id\": 109327, \"struct_name\": \"sched_ext_ops\"}, \"catalog_sha256\": \"31dcbd99d5aa3851f2850489ca09ccfd9ffebaade0909fab95c68803082fdfba\", \"facet\": \"requires.contexts\", \"family\": \"I1\", \"kernel_commit\": \"8cd9520d35a6c38db6567e97dd93b1f11f185dc6\", \"kernel_version\": \"v7.1\", \"root\": \"scx_bpf_dsq_move_to_local\", \"rule\": \"I1.dispatch_only.context\", \"target\": {\"btf_id\": 109854, \"btf_sha256\": \"138d64a45d251facd8b6dddd90016fb0e770ea436098f954271edfd155356938\", \"name\": \"scx_bpf_dsq_move_to_local\", \"prototype_id\": 54635}}}}",
+          "function": "scx_bpf_dsq_move_to_local"
+        },
+        {
+          "detail": "{\"context_prediction\": {\"build_origin\": \"github_actions:48583129528/16425801557@a0425324a0c9cb55b5d9337aae47ae902ac182f8\", \"catalog_sha256\": \"31dcbd99d5aa3851f2850489ca09ccfd9ffebaade0909fab95c68803082fdfba\", \"classification\": \"static\", \"family\": \"I1\", \"filter_mechanisms\": [\"verifier\"], \"filter_permission\": \"denied\", \"gaps\": [], \"model_permission\": \"denied\", \"permission\": \"denied\", \"program\": {\"dwarf_prototypes\": [{\"extern\": \"scx_bpf_consume___old\", \"parameters\": [\"base_type:unsigned long long:8\"], \"result\": \"base_type:_Bool:1\"}, {\"extern\": \"scx_bpf_dispatch___compat\", \"parameters\": [\"ptr(structure_type:task_struct:6208)\", \"base_type:unsigned long long:8\", \"base_type:unsigned long long:8\", \"base_type:unsigned long long:8\"], \"result\": \"void\"}, {\"extern\": \"scx_bpf_dsq_insert___v1\", \"parameters\": [\"ptr(structure_type:task_struct:6208)\", \"base_type:unsigned long long:8\", \"base_type:unsigned long long:8\", \"base_type:unsigned long long:8\"], \"result\": \"void\"}, {\"extern\": \"scx_bpf_dsq_insert___v2___compat\", \"parameters\": [\"ptr(structure_type:task_struct:6208)\", \"base_type:unsigned long long:8\", \"base_type:unsigned long long:8\", \"base_type:unsigned long long:8\"], \"result\": \"base_type:_Bool:1\"}, {\"extern\": \"scx_bpf_dsq_move_to_local___v1\", \"parameters\": [\"base_type:unsigned long long:8\"], \"result\": \"base_type:_Bool:1\"}, {\"extern\": \"scx_bpf_dsq_move_to_local___v2\", \"parameters\": [\"base_type:unsigned long long:8\", \"base_type:unsigned long long:8\"], \"result\": \"base_type:_Bool:1\"}], \"gaps\": [], \"instructions\": [{\"dst\": 4, \"immediate\": 0, \"offset\": 8, \"opcode\": 121, \"src\": 1}, {\"dst\": 1, \"immediate\": 0, \"offset\": 0, \"opcode\": 121, \"src\": 1}, {\"dst\": 2, \"immediate\": 0, \"offset\": 0, \"opcode\": 24, \"src\": 0}, {\"dst\": 0, \"immediate\": 0, \"offset\": 0, \"opcode\": 0, \"src\": 0}, {\"dst\": 3, \"immediate\": 0, \"offset\": 0, \"opcode\": 121, \"src\": 2}, {\"dst\": 2, \"immediate\": 0, \"offset\": 0, \"opcode\": 24, \"src\": 0}, {\"dst\": 0, \"immediate\": 0, \"offset\": 0, \"opcode\": 0, \"src\": 0}, {\"dst\": 2, \"immediate\": 0, \"offset\": 3, \"opcode\": 21, \"src\": 0}, {\"dst\": 2, \"immediate\": 0, \"offset\": 0, \"opcode\": 183, \"src\": 0}, {\"dst\": 0, \"immediate\": -1, \"offset\": 0, \"opcode\": 133, \"src\": 1}, {\"dst\": 0, \"immediate\": 0, \"offset\": 8, \"opcode\": 5, \"src\": 0}, {\"dst\": 2, \"immediate\": 0, \"offset\": 0, \"opcode\": 24, \"src\": 0}, {\"dst\": 0, \"immediate\": 0, \"offset\": 0, \"opcode\": 0, \"src\": 0}, {\"dst\": 2, \"immediate\": 0, \"offset\": 3, \"opcode\": 21, \"src\": 0}, {\"dst\": 2, \"immediate\": 0, \"offset\": 0, \"opcode\": 183, \"src\": 0}, {\"dst\": 0, \"immediate\": -1, \"offset\": 0, \"opcode\": 133, \"src\": 1}, {\"dst\": 0, \"immediate\": 0, \"offset\": 2, \"opcode\": 5, \"src\": 0}, {\"dst\": 2, \"immediate\": 0, \"offset\": 0, \"opcode\": 183, \"src\": 0}, {\"dst\": 0, \"immediate\": -1, \"offset\": 0, \"opcode\": 133, \"src\": 1}, {\"dst\": 1, \"immediate\": 0, \"offset\": 0, \"opcode\": 24, \"src\": 0}, {\"dst\": 0, \"immediate\": 0, \"offset\": 0, \"opcode\": 0, \"src\": 0}, {\"dst\": 1, \"immediate\": 0, \"offset\": 4, \"opcode\": 21, \"src\": 0}, {\"dst\": 1, \"immediate\": 0, \"offset\": 0, \"opcode\": 183, \"src\": 0}, {\"dst\": 2, \"immediate\": 0, \"offset\": 0, \"opcode\": 183, \"src\": 0}, {\"dst\": 0, \"immediate\": -1, \"offset\": 0, \"opcode\": 133, \"src\": 1}, {\"dst\": 0, \"immediate\": 0, \"offset\": 8, \"opcode\": 5, \"src\": 0}, {\"dst\": 1, \"immediate\": 0, \"offset\": 0, \"opcode\": 24, \"src\": 0}, {\"dst\": 0, \"immediate\": 0, \"offset\": 0, \"opcode\": 0, \"src\": 0}, {\"dst\": 1, \"immediate\": 0, \"offset\": 3, \"opcode\": 21, \"src\": 0}, {\"dst\": 1, \"immediate\": 0, \"offset\": 0, \"opcode\": 183, \"src\": 0}, {\"dst\": 0, \"immediate\": -1, \"offset\": 0, \"opcode\": 133, \"src\": 1}, {\"dst\": 0, \"immediate\": 0, \"offset\": 2, \"opcode\": 5, \"src\": 0}, {\"dst\": 1, \"immediate\": 0, \"offset\": 0, \"opcode\": 183, \"src\": 0}, {\"dst\": 0, \"immediate\": -1, \"offset\": 0, \"opcode\": 133, \"src\": 1}, {\"dst\": 0, \"immediate\": 0, \"offset\": 0, \"opcode\": 149, \"src\": 0}], \"members\": [{\"map_byte_offset\": 0, \"map_section\": \".struct_ops.link\", \"map_size\": 472, \"map_symbol\": \"t_ops\", \"member\": \"enqueue\", \"object_byte_offset\": 8, \"struct_name\": \"sched_ext_ops\"}], \"name\": \"t_enqueue\", \"object_btf_sha256\": \"741f08e76c5b6dd17674006dba198afde59b2916aa40da12791d9d91207fcb6d\", \"object_sha256\": \"c6bcdf58e623415a46990528f248aaa6210c7c0480cc5f9a6d047f594e95cdc9\", \"relocations\": [{\"byte_offset\": 16, \"symbol\": \"__SCX_SLICE_DFL\", \"type\": 1, \"undefined\": false, \"weak\": true}, {\"byte_offset\": 40, \"symbol\": \"scx_bpf_dsq_insert___v2___compat\", \"type\": 1, \"undefined\": true, \"weak\": true}, {\"byte_offset\": 72, \"symbol\": \"scx_bpf_dsq_insert___v2___compat\", \"type\": 10, \"undefined\": true, \"weak\": true}, {\"byte_offset\": 88, \"symbol\": \"scx_bpf_dsq_insert___v1\", \"type\": 1, \"undefined\": true, \"weak\": true}, {\"byte_offset\": 120, \"symbol\": \"scx_bpf_dsq_insert___v1\", \"type\": 10, \"undefined\": true, \"weak\": true}, {\"byte_offset\": 144, \"symbol\": \"scx_bpf_dispatch___compat\", \"type\": 10, \"undefined\": true, \"weak\": true}, {\"byte_offset\": 152, \"symbol\": \"scx_bpf_dsq_move_to_local___v2\", \"type\": 1, \"undefined\": true, \"weak\": true}, {\"byte_offset\": 192, \"symbol\": \"scx_bpf_dsq_move_to_local___v2\", \"type\": 10, \"undefined\": true, \"weak\": true}, {\"byte_offset\": 208, \"symbol\": \"scx_bpf_dsq_move_to_local___v1\", \"type\": 1, \"undefined\": true, \"weak\": true}, {\"byte_offset\": 240, \"symbol\": \"scx_bpf_dsq_move_to_local___v1\", \"type\": 10, \"undefined\": true, \"weak\": true}, {\"byte_offset\": 264, \"symbol\": \"scx_bpf_consume___old\", \"type\": 10, \"undefined\": true, \"weak\": true}], \"section\": \"struct_ops/t_enqueue\", \"section_byte_offset\": 0}, \"registration_mechanisms\": [\"kfunc_set\"], \"registration_permission\": \"allowed\", \"requested_root\": \"scx_bpf_dsq_move_to_local\", \"resolutions\": [{\"btf_id\": 109846, \"detail\": \"\", \"extern\": \"scx_bpf_dsq_insert___v2___compat\", \"kernel_name\": \"scx_bpf_dsq_insert___v2\", \"prototype_id\": 54634, \"status\": \"resolved\"}, {\"btf_id\": 109854, \"detail\": \"\", \"extern\": \"scx_bpf_dsq_move_to_local___v1\", \"kernel_name\": \"scx_bpf_dsq_move_to_local\", \"prototype_id\": 54635, \"status\": \"resolved\"}, {\"btf_id\": null, \"detail\": \"libbpf weak prototype mismatch\", \"extern\": \"scx_bpf_dsq_move_to_local___v2\", \"kernel_name\": null, \"prototype_id\": null, \"status\": \"weak_unset\"}], \"rule\": \"I1.dispatch_only.context\", \"scope\": \"requires.contexts\", \"source_references\": [{\"end_line\": 8709, \"file\": \"kernel/sched/ext.c\", \"line\": 8696, \"source_commit\": \"8cd9520d35a6c38db6567e97dd93b1f11f185dc6\", \"source_version\": \"v7.1\", \"symbol\": \"scx_kfunc_ids_dispatch\"}, {\"end_line\": 9850, \"file\": \"kernel/sched/ext.c\", \"line\": 9828, \"source_commit\": \"8cd9520d35a6c38db6567e97dd93b1f11f185dc6\", \"source_version\": \"v7.1\", \"symbol\": \"scx_kf_allow_flags\"}, {\"end_line\": 9917, \"file\": \"kernel/sched/ext.c\", \"line\": 9860, \"source_commit\": \"8cd9520d35a6c38db6567e97dd93b1f11f185dc6\", \"source_version\": \"v7.1\", \"symbol\": \"scx_kfunc_context_filter\"}, {\"end_line\": 9939, \"file\": \"kernel/sched/ext.c\", \"line\": 9936, \"source_commit\": \"8cd9520d35a6c38db6567e97dd93b1f11f185dc6\", \"source_version\": \"v7.1\", \"symbol\": \"scx_init\"}, {\"end_line\": 5742, \"file\": \"tools/lib/bpf/libbpf.c\", \"line\": 5720, \"source_commit\": \"8cd9520d35a6c38db6567e97dd93b1f11f185dc6\", \"source_version\": \"v7.1\", \"symbol\": \"bpf_core_essential_name_len\"}, {\"end_line\": 8748, \"file\": \"tools/lib/bpf/libbpf.c\", \"line\": 8677, \"source_commit\": \"8cd9520d35a6c38db6567e97dd93b1f11f185dc6\", \"source_version\": \"v7.1\", \"symbol\": \"bpf_object__resolve_ksym_func_btf_id\"}, {\"end_line\": 223, \"file\": \"tools/lib/bpf/relo_core.c\", \"line\": 145, \"source_commit\": \"8cd9520d35a6c38db6567e97dd93b1f11f185dc6\", \"source_version\": \"v7.1\", \"symbol\": \"__bpf_core_types_are_compat\"}, {\"end_line\": 19042, \"file\": \"kernel/bpf/verifier.c\", \"line\": 18974, \"source_commit\": \"8cd9520d35a6c38db6567e97dd93b1f11f185dc6\", \"source_version\": \"v7.1\", \"symbol\": \"check_struct_ops_btf_id\"}], \"subject\": {\"build_provenance\": {\"archive_sha256\": \"4c9ec3ab939a90c9ef4d4af785da78ce92f4fe5934d0d3251a4f5218419f0237\", \"artifact_id\": 16425801557, \"btf_sha256\": \"138d64a45d251facd8b6dddd90016fb0e770ea436098f954271edfd155356938\", \"config_sha256\": \"a8e6103fb47e12704ec6d108e271ff4c24b7f282557009985f29ecaecbedd2f7\", \"file_bindings\": [[\"System.map\", \"929589fc4d01383038fecb791c6de1e6e0390e276633c6c460fe49ef9afa2b43\", 8111321], [\"bzImage\", \"c82c87dd5409f3e9bd2c828667a0c9d940880abbe3e3688e1e1cc5dce1844add\", 15905792], [\"config\", \"a8e6103fb47e12704ec6d108e271ff4c24b7f282557009985f29ecaecbedd2f7\", 128256], [\"kernel.btf\", \"138d64a45d251facd8b6dddd90016fb0e770ea436098f954271edfd155356938\", 5437929], [\"libbpf.a\", \"f85433bb833d37e937bc04e014e3bb215a5007eeba35b89a171d5b11fd60c9cd\", 1797906], [\"loader\", \"f8a986d4e4370279fc6e3f304d87bbaa019c0b0d4f2a2cfb7b91126e796ba2a7\", 1160520], [\"notes\", \"1448093d8891e6642240dd2e09e5b41edbb7b0c83a96b651f875074143e27b87\", 84], [\"objects/I1_cpuperf_set_locked_cpu.bpf.o\", \"f8c207cb07a86337a508d9028391070e6a2ec918958ad21a007951ce390a9f17\", 654856], [\"objects/I1_cpuperf_set_remote_cpu.bpf.o\", \"b3be5c95824c3a312830d3ee72e058bff0f0357a94e71029a7bbb8f4bc2db4e0\", 655264], [\"objects/I1_create_dsq_in_atomic_init.bpf.o\", \"ef818b3f42897ecc11a5421c6b891b64a3e2a41ffa44ec666b8e2b4d88574722\", 653696], [\"objects/I1_create_dsq_in_dispatch.bpf.o\", \"9ac5c8e9278769771ef6b93f856069696d77379b59250db51009e8aafaf9dc14\", 653832], [\"objects/I1_create_dsq_in_init.bpf.o\", \"1c70ed856ebfb62a43edaeb43a8f3f51bfc662e29a4eb47926dffe62eee77a89\", 653672], [\"objects/I1_dispatch_buffer_overflow.bpf.o\", \"bfe92675817e981c823f912232d89ed8e8dece7b2e77be1f910567fc177203bc\", 655488], [\"objects/I1_dispatch_within_batch.bpf.o\", \"b1d9d6787d923757a9f7abd50524ee97b5e1e4d88310d1527b5bb0b08ae689dd\", 654696], [\"objects/I1_dsq_move_in_dispatch.bpf.o\", \"df8d47c7fb20291e58b079376f08be29a7ad8682e4c288d5cd83523247837ff1\", 658736], [\"objects/I1_dsq_move_in_enqueue.bpf.o\", \"605874d4def3dd567d223a297f6d70cbee5b786b6af03bf9f31e60d8929fc206\", 656408], [\"objects/I1_dsq_move_slice_vtime.bpf.o\", \"91760fbf8646e991fc6eff5936f7491bfc2d0113e09e895622099f3c9818f325\", 660736], [\"objects/I1_dsq_move_unlocked.bpf.o\", \"5eff4e2e9505ef8b8acc97211a87ad82ad3b9e9f856c6f970cc59b0d701b0741\", 658184], [\"objects/I1_insert_once_in_enqueue.bpf.o\", \"529bd2a7e24993cb0153d9dfcf12cdf508bb9fbe3db058306ccf305ff75c00d0\", 653696], [\"objects/I1_insert_twice_in_enqueue.bpf.o\", \"f0c1ca4cce9f2e9f624c636204b19228aef5c0e6e94867ea8396257d1b4253fd\", 654456], [\"objects/I1_move_to_local_in_dispatch.bpf.o\", \"33a089d833718f808d81279c29c456a0af82322c6c7722c88235c344bbb68151\", 653712], [\"objects/I1_move_to_local_in_enqueue.bpf.o\", \"c6bcdf58e623415a46990528f248aaa6210c7c0480cc5f9a6d047f594e95cdc9\", 653008], [\"objects/I2_direct_dispatch_other_task.bpf.o\", \"9ed6167ac77b2bb57c6d036eaa24ee7b25918109774b42634346ee0cefde2297\", 655160], [\"objects/I2_dsq_move_races_move_to_local.bpf.o\", \"ff6aba6d0c4b033eefe40d9595235443861a10955b51df110b6a7946c4176e57\", 659256], [\"objects/I2_dsq_move_twice.bpf.o\", \"aa4472f4379e60f876c6fbfe2aecca5d24e49d25004aca0915a5a27f3b7707ad\", 658176], [\"objects/I2_insert_twice_in_dispatch.bpf.o\", \"47cf2ccb4bed60ce94cbed681bef1c0ca1e0ac0e8df7155d3ba25edf4454ae7f\", 658120], [\"objects/I2_insert_unowned_in_dispatch.bpf.o\", \"a4e1459a79d3b0c60ed8e5d7ada222162c33d67674cfd3f0aaadab47a1d480e8\", 656136], [\"objects/I3_cpuperf_set_invalid_cpu.bpf.o\", \"504f731131c2d8a47a9e5bacec876981aae155f745762b9f6fde91c0223a970c\", 654776], [\"objects/I3_cpuperf_set_valid_cpu.bpf.o\", \"ed5c9f1817c290c9916de4a8e72002b4abccdf30886cd26fb44fe450f913798c\", 654856], [\"objects/I3_dsq_move_bogus_dsq.bpf.o\", \"3ec0d0f661c03a1274cfc0b7278643f4572047a98000e85fe89326051ecc6c50\", 656576], [\"objects/I3_dsq_move_outside_affinity.bpf.o\", \"e2ddbd908f3a4d9ad723a9c3317bcdde3722499b501f5b54b1c4f82cc867595f\", 659112], [\"objects/I3_immed_on_user_dsq.bpf.o\", \"2d74a4d7ae38bccceb0b8439dd8e57937498add6ab14925e37945c424792f4a0\", 653840], [\"objects/I3_insert_bogus_dsq.bpf.o\", \"bdac1e5787085f80e05605996501c8eca6ce19ab6995d98ee443776719ab7d92\", 650704], [\"objects/I3_insert_created_dsq.bpf.o\", \"7745bd60f322fe8c484f4b8cd183939c8e98f827f8114de784ca624ac0d81cfc\", 653672], [\"objects/I3_insert_internal_enq_flags.bpf.o\", \"132bf6cdcc570d545f7235e212f492396ddb6c1c76eae9d158e0bb7242977ee9\", 653800], [\"objects/I3_insert_vtime_builtin_dsq.bpf.o\", \"813e07ab030ce28a9e7ed6cdf78c32c4c4e036da5e9a8c8bb056d6d91393e237\", 654944], [\"objects/I3_insert_vtime_user_dsq.bpf.o\", \"e0bf2b60fd3d8999e23e4259d6d45c456a5956ae03d018c4b20dd1e679a54ad1\", 654840], [\"objects/I3_kick_cpu_idle_preempt.bpf.o\", \"82ebc625db27dbb4c4d67232240376a0148ac255860f98b1f338445d35e838d1\", 654520], [\"objects/I3_kick_cpu_invalid_cpu.bpf.o\", \"2fe1ee344b25a6ebbdff6011c5a3ed497746a0b0e33b52fb05a852aab14e22c8\", 654056], [\"objects/I3_kick_cpu_valid_cpu.bpf.o\", \"95f615ef691874b80b63c4133fe54bf42d845f27f490652cff7578c749a71738\", 654360], [\"objects/I3_local_on_allowed_cpu.bpf.o\", \"45ca6d235fb8aadc0f9edfba792e74d915d89d9ab5399431f6942d766a589d73\", 658000], [\"objects/I3_local_on_invalid_cpu.bpf.o\", \"dfa737bc58eb555abfd4c4f97e7c4b71c22ffa65c2857b0a312ab74ba80fa48e\", 653816], [\"objects/I3_local_on_outside_affinity.bpf.o\", \"43eb91d368ed9ddcd7334b845dd0e11cee09e491b5511e0edef4358b894b72c3\", 655928], [\"objects/I3_mix_fifo_vtime.bpf.o\", \"a5659d8dd281a129aae88cd857f8edfdec5aa60b72699d676eeab752fbd77e6e\", 656920], [\"objects/I3_move_to_local_bogus_dsq.bpf.o\", \"70f19e748a11dfc2064d1d7df6bf0791ffaaca7d80a19b2d21d69a41e6be06f1\", 654384], [\"objects/I3_move_to_local_skips_disallowed.bpf.o\", \"2296e6d415458920af8d7adbeb850ac2fde6c8a09d2759434e19556e79126e8c\", 653736], [\"objects/I3_select_cpu_and_mask_outside_affinity.bpf.o\", \"b23e52cfdd9f89e9d0d81abd6c9e447dd25393097df4c63b963936898a983802\", 657712], [\"objects/I3_select_cpu_dfl_invalid_cpu.bpf.o\", \"3538a6d5f082642e31d76369d5aadc378e3f4e0e0902756e16aa7d273d123f04\", 655152], [\"objects/I3_select_cpu_dfl_valid_cpu.bpf.o\", \"fa95d1d2e8491f94c6d9e88f802efab6ea623ef9459e9666f7c5ed664d64a1b6\", 655152], [\"objects/I3_test_and_clear_cpu_idle_invalid_cpu.bpf.o\", \"734b3aaaf6c461c1ca0dc94a83faead81b2e2d32c41ba79e295c42e26d5e063a\", 654064], [\"objects/I3_test_and_clear_cpu_idle_valid_cpu.bpf.o\", \"51f6a2a79043f5a18a03986da86e75bd4adf820c9e7fb9cd6bee2bcc1f2a0387\", 654384], [\"tests/fail/I1_cpuperf_set_remote_cpu.bpf.c\", \"f20a7781b108e6e18a3103112d3e89f299157df092ed6a712ad58234192d5e5f\", 1023], [\"tests/fail/I1_create_dsq_in_atomic_init.bpf.c\", \"97cbdcae905b46041e690e1873befef399754ab15f5bff360daa6a83365742f7\", 989], [\"tests/fail/I1_create_dsq_in_dispatch.bpf.c\", \"e8e4126c3353f95e97d76dfb624a50bfc76c8fcf48cf59d50cc614b8a39f1b94\", 1009], [\"tests/fail/I1_dispatch_buffer_overflow.bpf.c\", \"75e1cd8bc9aaa235965e213ac05223336cacbf53348292bd45aed1316610e239\", 1080], [\"tests/fail/I1_dsq_move_in_enqueue.bpf.c\", \"202b4c0e30e4b97e4f02ccfc15ff7b574372ccc52dfba38aaa8e672122ea744e\", 1089], [\"tests/fail/I1_insert_twice_in_enqueue.bpf.c\", \"02276cf4ed5b8d39e073131377cb7ec5eed3c89d1dd25fc1b2a4670eddfb5ff1\", 1003], [\"tests/fail/I1_move_to_local_in_enqueue.bpf.c\", \"9dc63c386d01e2c8cc90a44a3a5c91a46a23f7cfe48ad3db7a7183407369f534\", 818], [\"tests/fail/I2_direct_dispatch_other_task.bpf.c\", \"c5d3f7135fa88ed485457bdb8e2070d5136a3d77d905314369aff4be39b5e557\", 1099], [\"tests/fail/I3_cpuperf_set_invalid_cpu.bpf.c\", \"54d882ae48cccb5f7128d67a57dfa23a3beb8d1d56047e445d00928e5bf6ac4d\", 974], [\"tests/fail/I3_dsq_move_bogus_dsq.bpf.c\", \"436f443632a7a7ff399ee7d596a586407cbf6176108177aa9b5a702708c8b5ae\", 1092], [\"tests/fail/I3_dsq_move_outside_affinity.bpf.c\", \"f697bab7ba7e1b6a4a3826422bf0e855d5a6dfd990ad988b6d6a9c52efd267c4\", 1389], [\"tests/fail/I3_immed_on_user_dsq.bpf.c\", \"82a3dca40124080dd57f36c0d0ed09d8fb5d95024208c3bdaea90bc2f0293e15\", 913], [\"tests/fail/I3_insert_bogus_dsq.bpf.c\", \"3ae69f0a13a489d16a5fd233bc59b4c79fe4fe78a4fa99f02f52d89e6cbab7af\", 692], [\"tests/fail/I3_insert_internal_enq_flags.bpf.c\", \"9cc4176831c3c3a23f456b8e86f698fcfbe6aa03377e0ddf6733401763bcaaee\", 961], [\"tests/fail/I3_insert_vtime_builtin_dsq.bpf.c\", \"b6f34b47f6de5ac9e3252ac4f38f1327fc40a53f69d25bbd344eb6ba10847541\", 918], [\"tests/fail/I3_kick_cpu_idle_preempt.bpf.c\", \"292b1930d33cf57be65483f968b9c847914ef73e650be5443e53b9373eb486a5\", 1047], [\"tests/fail/I3_kick_cpu_invalid_cpu.bpf.c\", \"52eed51eeb9fce1c6ce089a04b5dbb6a3962d76e5330a325a08dcc355107c337\", 957], [\"tests/fail/I3_local_on_invalid_cpu.bpf.c\", \"c4be27fc85582513ebcbad7fd3ba956c5a897cf4618e12cf8834983ed5d2dedb\", 964], [\"tests/fail/I3_local_on_outside_affinity.bpf.c\", \"1ba96305bcf9a2e7f3528760dd4183697abcd4ae51b060d1ae22274ed38f4646\", 1181], [\"tests/fail/I3_mix_fifo_vtime.bpf.c\", \"f546a130e558cc818662eed1c60db01eb697296a6a9c007168110d88662b8a5c\", 1102], [\"tests/fail/I3_move_to_local_bogus_dsq.bpf.c\", \"1e6dc7f5e5feeae4b71b6e4ff9dbfc599b90882284de58d3f4743fc535baa98e\", 999], [\"tests/fail/I3_select_cpu_dfl_invalid_cpu.bpf.c\", \"3dcd644c1411495ed0802be0358ccc266f5a38704d5451fee6ab25f99f34ed0c\", 1079], [\"tests/fail/I3_test_and_clear_cpu_idle_invalid_cpu.bpf.c\", \"7692cd73486a16892095b32c31250e1008e822abf7d189aa74bd3ebfe424d03a\", 998], [\"tests/pass/I1_cpuperf_set_locked_cpu.bpf.c\", \"10e6a63bb961e4e1f94a5be45e2889ee69b41f1f3e116bbaff7478499de47a26\", 949], [\"tests/pass/I1_create_dsq_in_init.bpf.c\", \"b19b90eda7081cac2a6b805ad331dcf9076f2928a6970cf56e445be67bbf6a57\", 821], [\"tests/pass/I1_dispatch_within_batch.bpf.c\", \"b1d5d9727c20bef2f37a884df11f0b7570b663fa6d6f3c5e2b3b00a33bcd0e32\", 998], [\"tests/pass/I1_dsq_move_in_dispatch.bpf.c\", \"80b9403f463a8ac9f281bef39ba7af59c4a04cb070f1f75f5e2c338c9a7585f4\", 1191], [\"tests/pass/I1_dsq_move_slice_vtime.bpf.c\", \"1d5ae20da711c610f331810e15bf4a29cd9a5af7233071dd776dd26bea12309a\", 1273], [\"tests/pass/I1_dsq_move_unlocked.bpf.c\", \"fe57337cb1a3ec45be7540eeab1c19c98da69ce508cb90e9795f5406386241e6\", 1317], [\"tests/pass/I1_insert_once_in_enqueue.bpf.c\", \"52d3f2991f3c53ccf24b3a047daecab5506f23d3bfaef21e846e0a83f3df698c\", 898], [\"tests/pass/I1_move_to_local_in_dispatch.bpf.c\", \"fce80203be3980118313ac9dc32c0ac0bd7e4cf2f1d90d82830bc00cb70bb9ad\", 921], [\"tests/pass/I2_dsq_move_races_move_to_local.bpf.c\", \"4bfe9c12593c6e497445121c78f09a0e76dcc368afd8bd87b52c401020d3fffc\", 1461], [\"tests/pass/I2_dsq_move_twice.bpf.c\", \"32951e931f5b4b65233e870156cb05b07cc269de0df6c49ab1561ea4d284dbf7\", 1257], [\"tests/pass/I2_insert_twice_in_dispatch.bpf.c\", \"ccc7aa5337b0360213c048101e1698d62af484e748d9bbddb387f425862a633b\", 1408], [\"tests/pass/I2_insert_unowned_in_dispatch.bpf.c\", \"1996e0cd4789beebecd0971678bc2bae8f0cfae31898d07202d038357fc486f7\", 1138], [\"tests/pass/I3_cpuperf_set_valid_cpu.bpf.c\", \"b171dfb9d80def86d29a4efac3bc31e70cf6923acee232ea33a92eaab95598de\", 903], [\"tests/pass/I3_insert_created_dsq.bpf.c\", \"13f9d830739e873298e7d3a0b20a342ae9463ad1390291a527796e43eefd9f5a\", 820], [\"tests/pass/I3_insert_vtime_user_dsq.bpf.c\", \"060fb22284519fdca61390da935a2aba20fec3b8a666e31810cc07e99ead1319\", 820], [\"tests/pass/I3_kick_cpu_valid_cpu.bpf.c\", \"3fd0b2ae9bbfe5198121c8f0717a16da7d4b2deba3efe0d644aa954ec4ce8ea5\", 902], [\"tests/pass/I3_local_on_allowed_cpu.bpf.c\", \"2726376d88f8c58392743811ca239c2d9af5c3d21a6903ce193bff44e69d963a\", 1226], [\"tests/pass/I3_move_to_local_skips_disallowed.bpf.c\", \"d24b81dfd2b0f980176c421e50554408b2fcb126dae811735e988a2f3e3f319b\", 1036], [\"tests/pass/I3_select_cpu_and_mask_outside_affinity.bpf.c\", \"66adade2f98e67ba13f0215656b82847aa881d418c5beea6f8af66af938eac2d\", 1361], [\"tests/pass/I3_select_cpu_dfl_valid_cpu.bpf.c\", \"4cc7420456bf4f34b5999e7cb47486e05542e4105ab02cc0f82212e92171452f\", 1033], [\"tests/pass/I3_test_and_clear_cpu_idle_valid_cpu.bpf.c\", \"b62c1cda116dddbfbd6f1532cfe879e7aea57ab77e873d98409b2cc05fa0d9b0\", 943]], \"image_sha256\": \"c82c87dd5409f3e9bd2c828667a0c9d940880abbe3e3688e1e1cc5dce1844add\", \"kernel_commit\": \"8cd9520d35a6c38db6567e97dd93b1f11f185dc6\", \"kernel_release\": \"7.1.0+\", \"kernel_version\": \"v7.1\", \"libbpf_sha256\": \"f85433bb833d37e937bc04e014e3bb215a5007eeba35b89a171d5b11fd60c9cd\", \"loader_sha256\": \"f8a986d4e4370279fc6e3f304d87bbaa019c0b0d4f2a2cfb7b91126e796ba2a7\", \"notes_sha256\": \"1448093d8891e6642240dd2e09e5b41edbb7b0c83a96b651f875074143e27b87\", \"repository\": \"scx-analyser/scx-analyzer\", \"repository_commit\": \"a0425324a0c9cb55b5d9337aae47ae902ac182f8\", \"run_attempt\": 1, \"run_id\": 48583129528, \"runtime_kernel_verification\": \"not_performed\", \"toolchain\": [[\"cc\", \"cc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0\"], [\"clang\", \"Ubuntu clang version 18.1.3 (1ubuntu1)\"], [\"libbpf\", \"1.8\"], [\"objcopy\", \"GNU objcopy (GNU Binutils for Ubuntu) 2.42\"], [\"pahole\", \"v1.30\"], [\"virtme-ng\", \"virtme-ng 1.42\"]], \"trusted_main_commit\": \"d1e4e5f9a0dd1d56d916fe34d5306ddf85b9d1bd\", \"workflow_id\": 427904152, \"workflow_path\": \".github/workflows/validation-vm.yml\"}, \"call\": {\"byte_offset\": 240, \"extern\": \"scx_bpf_dsq_move_to_local___v1\", \"object_sha256\": \"c6bcdf58e623415a46990528f248aaa6210c7c0480cc5f9a6d047f594e95cdc9\", \"program\": \"t_enqueue\", \"relocation_type\": 10, \"section\": \"struct_ops/t_enqueue\", \"section_byte_offset\": 0}, \"caller\": {\"kernel_byte_offset\": 8, \"member\": \"enqueue\", \"member_index\": 1, \"program_type\": \"BPF_PROG_TYPE_STRUCT_OPS\", \"sleepable\": false, \"stage\": \"intended_final_verifier_context\", \"struct_btf_id\": 109327, \"struct_name\": \"sched_ext_ops\"}, \"catalog_sha256\": \"31dcbd99d5aa3851f2850489ca09ccfd9ffebaade0909fab95c68803082fdfba\", \"facet\": \"requires.contexts\", \"family\": \"I1\", \"kernel_commit\": \"8cd9520d35a6c38db6567e97dd93b1f11f185dc6\", \"kernel_version\": \"v7.1\", \"root\": \"scx_bpf_dsq_move_to_local\", \"rule\": \"I1.dispatch_only.context\", \"target\": {\"btf_id\": 109854, \"btf_sha256\": \"138d64a45d251facd8b6dddd90016fb0e770ea436098f954271edfd155356938\", \"name\": \"scx_bpf_dsq_move_to_local\", \"prototype_id\": 54635}}}}",
+          "function": "scx_bpf_dsq_move_to_local"
+        },
+        {
+          "detail": "C1 envelope graph digest: 5b7d43a8d0563b981bf51ca37963dc6e10aa9522d1d2e10112914ba3994be4f9",
+          "function": "scx_bpf_dsq_move_to_local"
+        }
+      ],
+      "explanation": "Scoped calling-context prediction only; memory protection and whole-I1 enforcement unassessed.",
+      "invariant": "I1",
+      "kfunc": "scx_bpf_dsq_move_to_local",
+      "static_or_runtime": "unknown",
+      "verdict": "unknown"
+    },
+    {
+      "enforcement": [
+        "unknown"
+      ],
+      "evidence": [
+        {
+          "c6": {
+            "assurance": "unverified",
+            "classification": "unknown",
+            "coverage": {
+              "alternatives_complete": false,
+              "assumptions": [],
+              "assurance": "unverified",
+              "gaps": [
+                "no_verified_path_or_mechanism_completeness"
+              ],
+              "paths": [
+                {
+                  "call_events": [],
+                  "functions": [
+                    "scx_bpf_cpuperf_set"
+                  ],
+                  "id": "recorded_root_access_candidate"
+                }
+              ],
+              "paths_complete": false,
+              "provenance": {
+                "commit": "8cd9520d35a6c38db6567e97dd93b1f11f185dc6",
+                "config_digest": null,
+                "graph_digest": "5b7d43a8d0563b981bf51ca37963dc6e10aa9522d1d2e10112914ba3994be4f9",
+                "version": "v7.1"
+              },
+              "requirements_complete": false,
+              "subject_digest": "4c1e9c53c68d0f7e913ba4f1b613b85c936f998a39c2883ee3b4e05aca106e2b"
+            },
+            "mechanisms": [
+              "unknown"
+            ],
+            "observations": [
+              {
+                "assurance": "unverified",
+                "basis": "unsupported",
+                "detail": "C3 model assessment unknown; lock catalog_requirement:cpuperf_target/locks/0, state unknown. C3 does not certify field-object identity, full configuration, catalog policy or source completeness.",
+                "fact": "unknown",
+                "mechanism": "lock",
+                "path": {
+                  "call_events": [],
+                  "functions": [
+                    "scx_bpf_cpuperf_set"
+                  ],
+                  "id": "recorded_root_access_candidate"
+                },
+                "provenance": {
+                  "commit": "8cd9520d35a6c38db6567e97dd93b1f11f185dc6",
+                  "config_digest": null,
+                  "graph_digest": "5b7d43a8d0563b981bf51ca37963dc6e10aa9522d1d2e10112914ba3994be4f9",
+                  "version": "v7.1"
+                },
+                "references": [],
+                "requirement": {
+                  "expression": "{\"instance\":\"rq\",\"lock\":\"rq\",\"state\":\"held\"}",
+                  "id": "cpuperf_target/locks/0",
+                  "kind": "object_lock",
+                  "obligation_id": "cpuperf_target"
+                },
+                "site": {
+                  "event_index": 12,
+                  "field": "rq.scx.cpuperf_target",
+                  "file": "kernel/sched/ext.c",
+                  "function": "scx_bpf_cpuperf_set",
+                  "kind": "write",
+                  "line": 9458,
+                  "object": "rq"
+                },
+                "subject_digest": "4c1e9c53c68d0f7e913ba4f1b613b85c936f998a39c2883ee3b4e05aca106e2b"
+              },
+              {
+                "assurance": "unverified",
+                "basis": "unsupported",
+                "detail": "No independently verified producer for this exact conjunct. C4 GuardPolicy supports I3, not this I1 predicate; no surrogate rule is invented.",
+                "fact": "unknown",
+                "mechanism": "guard",
+                "path": {
+                  "call_events": [],
+                  "functions": [
+                    "scx_bpf_cpuperf_set"
+                  ],
+                  "id": "recorded_root_access_candidate"
+                },
+                "provenance": {
+                  "commit": "8cd9520d35a6c38db6567e97dd93b1f11f185dc6",
+                  "config_digest": null,
+                  "graph_digest": "5b7d43a8d0563b981bf51ca37963dc6e10aa9522d1d2e10112914ba3994be4f9",
+                  "version": "v7.1"
+                },
+                "references": [],
+                "requirement": {
+                  "expression": "{\"captures\":[{\"expr\":\"scx_locked_rq()\",\"file\":\"kernel/sched/ext.c\",\"function\":\"scx_bpf_cpuperf_set\",\"line\":9437,\"var\":\"locked_rq\"}],\"checked_by\":[\"scx_bpf_cpuperf_set\"],\"evaluated_at\":{\"file\":\"kernel/sched/ext.c\",\"function\":\"scx_bpf_cpuperf_set\",\"line\":9444},\"expr\":\"!locked_rq || rq == locked_rq\",\"note\":\"scx_error('Invalid target CPU') at 9445, return at 9446 (ABBA prevention)\",\"on_failure\":\"return\"}",
+                  "id": "cpuperf_target/predicates/0",
+                  "kind": "access_predicate",
+                  "obligation_id": "cpuperf_target"
+                },
+                "site": {
+                  "event_index": 12,
+                  "field": "rq.scx.cpuperf_target",
+                  "file": "kernel/sched/ext.c",
+                  "function": "scx_bpf_cpuperf_set",
+                  "kind": "write",
+                  "line": 9458,
+                  "object": "rq"
+                },
+                "subject_digest": "4c1e9c53c68d0f7e913ba4f1b613b85c936f998a39c2883ee3b4e05aca106e2b"
+              }
+            ],
+            "reasons": [
+              "I1_predicate_producer_missing",
+              "cfg_aliases_and_call_effects_not_verified",
+              "coverage_not_independently_verified",
+              "graph_or_configuration_provenance_missing",
+              "mechanism_alternatives_unresolved",
+              "no_verified_path_or_mechanism_completeness",
+              "opaque_or_indirect_call_effects",
+              "paths_or_conjuncts_incomplete",
+              "rule_level_preconditions_not_analyzed",
+              "source_and_configuration_not_verified",
+              "unresolved_call_event"
+            ],
+            "subject": {
+              "blockers": [
+                "I1_predicate_producer_missing",
+                "cfg_aliases_and_call_effects_not_verified",
+                "rule_level_preconditions_not_analyzed",
+                "source_and_configuration_not_verified"
+              ],
+              "expectation": {
+                "expected": "runtime",
+                "mechanisms": [
+                  "lock",
+                  "lockdep",
+                  "scx_error"
+                ]
+              },
+              "family": "I1",
+              "provenance": {
+                "commit": "8cd9520d35a6c38db6567e97dd93b1f11f185dc6",
+                "config_digest": null,
+                "graph_digest": "5b7d43a8d0563b981bf51ca37963dc6e10aa9522d1d2e10112914ba3994be4f9",
+                "version": "v7.1"
+              },
+              "requirements": [
+                {
+                  "expression": "{\"instance\":\"rq\",\"lock\":\"rq\",\"state\":\"held\"}",
+                  "id": "cpuperf_target/locks/0",
+                  "kind": "object_lock",
+                  "obligation_id": "cpuperf_target"
+                },
+                {
+                  "expression": "{\"captures\":[{\"expr\":\"scx_locked_rq()\",\"file\":\"kernel/sched/ext.c\",\"function\":\"scx_bpf_cpuperf_set\",\"line\":9437,\"var\":\"locked_rq\"}],\"checked_by\":[\"scx_bpf_cpuperf_set\"],\"evaluated_at\":{\"file\":\"kernel/sched/ext.c\",\"function\":\"scx_bpf_cpuperf_set\",\"line\":9444},\"expr\":\"!locked_rq || rq == locked_rq\",\"note\":\"scx_error('Invalid target CPU') at 9445, return at 9446 (ABBA prevention)\",\"on_failure\":\"return\"}",
+                  "id": "cpuperf_target/predicates/0",
+                  "kind": "access_predicate",
+                  "obligation_id": "cpuperf_target"
+                }
+              ],
+              "root": "scx_bpf_cpuperf_set",
+              "rule_id": "I1.rq_scx.rq_lock",
+              "site": {
+                "event_index": 12,
+                "field": "rq.scx.cpuperf_target",
+                "file": "kernel/sched/ext.c",
+                "function": "scx_bpf_cpuperf_set",
+                "kind": "write",
+                "line": 9458,
+                "object": "rq"
+              }
+            }
+          },
+          "detail": "Catalog expectation, observations, scope and classification remain separate.",
+          "file": "kernel/sched/ext.c",
+          "function": "scx_bpf_cpuperf_set",
+          "line": 9458
+        },
+        {
+          "bridge": {
+            "analysis_view_digest": "b92a4c6cb265183e088280ca5a4ee9b4ccf58918b2976c82bf451b2d10001ee8",
+            "analysis_view_roots": [
+              "scx_bpf_cpuperf_set"
+            ],
+            "analyzers_called": [
+              "C3.lockset.analyze",
+              "C6.classify"
+            ],
+            "c3": {
+              "accesses": [
+                {
+                  "assessment": "unknown",
+                  "event_index": 12,
+                  "observed_lock": "unknown",
+                  "required_symbolic_lock": "catalog_requirement:cpuperf_target/locks/0"
+                }
+              ],
+              "condition_codes": [
+                "conditional_event",
+                "no_write_policy",
+                "opaque_callee",
+                "unknown_control_flow",
+                "unproven_precondition",
+                "unresolved_call",
+                "unresolved_lock",
+                "untrusted_event_model"
+              ],
+              "work": {
+                "consumed": 131,
+                "events": 31,
+                "exhausted": false,
+                "function_visits": 14,
+                "limit": 2000,
+                "metadata": 86
+              }
+            },
+            "catalog_digest": "31dcbd99d5aa3851f2850489ca09ccfd9ffebaade0909fab95c68803082fdfba",
+            "catalog_instance": "rq",
+            "event_index": 12,
+            "extracted_event": {
+              "expr": "rq",
+              "field": "rq.scx.cpuperf_target",
+              "kind": "write",
+              "line": 9458,
+              "op": "set"
+            },
+            "graph_digest": "5b7d43a8d0563b981bf51ca37963dc6e10aa9522d1d2e10112914ba3994be4f9",
+            "input_generator": "scxa-extract 0.1 (Ubuntu clang version 18.1.3 (1ubuntu1); config sha256 eff72ca65cb9)",
+            "kernel_commit": "8cd9520d35a6c38db6567e97dd93b1f11f185dc6",
+            "kernel_version": "v7.1",
+            "obligation_id": "cpuperf_target",
+            "provenance_status": "metadata_matches_pin; extraction/source/configuration_not_verified",
+            "rule_id": "I1.rq_scx.rq_lock",
+            "scope": "one_access_not_complete_I1"
+          },
+          "detail": "Recorded source event and unverified adapter scope.",
+          "file": "kernel/sched/ext.c",
+          "function": "scx_bpf_cpuperf_set",
+          "line": 9458
+        }
+      ],
+      "explanation": "Access bridge on supplied graph: C3/C6 candidate reasoning only. One cpuperf_target access; no complete I1/root or kernel-safety verdict. UNKNOWN: I1_predicate_producer_missing, cfg_aliases_and_call_effects_not_verified, coverage_not_independently_verified, graph_or_configuration_provenance_missing, mechanism_alternatives_unresolved, no_verified_path_or_mechanism_completeness, opaque_or_indirect_call_effects, paths_or_conjuncts_incomplete, rule_level_preconditions_not_analyzed, source_and_configuration_not_verified, unresolved_call_event",
+      "invariant": "I1",
+      "kfunc": "scx_bpf_cpuperf_set",
+      "path": [
+        "scx_bpf_cpuperf_set"
+      ],
+      "static_or_runtime": "unknown",
+      "verdict": "unknown"
+    },
+    {
+      "enforcement": [
+        "unknown"
+      ],
+      "evidence": [
+        {
+          "c6": {
+            "assurance": "unverified",
+            "classification": "unknown",
+            "coverage": {
+              "alternatives_complete": false,
+              "assumptions": [],
+              "assurance": "unverified",
+              "gaps": [
+                "static_mechanism_alternatives_unresolved",
+                "C6_feasible_path_producer_acceptance_pending"
+              ],
+              "paths": [
+                {
+                  "call_events": [
+                    6
+                  ],
+                  "functions": [
+                    "scx_bpf_test_and_clear_cpu_idle",
+                    "scx_idle_test_and_clear_cpu"
+                  ],
+                  "id": "idle:all-structural-prefixes"
+                }
+              ],
+              "paths_complete": false,
+              "provenance": {
+                "commit": "8cd9520d35a6c38db6567e97dd93b1f11f185dc6",
+                "config_digest": "eff72ca65cb9d386713c2a4fc5a3b16e764c1f2fcf96593cec17269f126ceae4",
+                "graph_digest": "5b7d43a8d0563b981bf51ca37963dc6e10aa9522d1d2e10112914ba3994be4f9",
+                "version": "v7.1"
+              },
+              "requirements_complete": false,
+              "subject_digest": "8be29199c95d4df28d9c382907b222e4fc01def086633b7b88abce6c55fbcae2"
+            },
+            "mechanisms": [
+              "unknown"
+            ],
+            "observations": [
+              {
+                "assurance": "unverified",
+                "basis": "predicate_dominates_access",
+                "detail": "Computed from reference IR: every structural access-reaching prefix passes the historical check; checked CPU SSA is the final bit index. Persistent mutable truth is not proved. This new producer has not acquired independently reviewed C6 ANALYSIS assurance.",
+                "fact": "established",
+                "mechanism": "guard",
+                "path": {
+                  "call_events": [
+                    6
+                  ],
+                  "functions": [
+                    "scx_bpf_test_and_clear_cpu_idle",
+                    "scx_idle_test_and_clear_cpu"
+                  ],
+                  "id": "idle:all-structural-prefixes"
+                },
+                "provenance": {
+                  "commit": "8cd9520d35a6c38db6567e97dd93b1f11f185dc6",
+                  "config_digest": "eff72ca65cb9d386713c2a4fc5a3b16e764c1f2fcf96593cec17269f126ceae4",
+                  "graph_digest": "5b7d43a8d0563b981bf51ca37963dc6e10aa9522d1d2e10112914ba3994be4f9",
+                  "version": "v7.1"
+                },
+                "references": [
+                  {
+                    "end_line": 1275,
+                    "file": "kernel/sched/ext_idle.c",
+                    "line": 1275,
+                    "source_commit": "8cd9520d35a6c38db6567e97dd93b1f11f185dc6",
+                    "source_version": "v7.1",
+                    "symbol": "scx_bpf_test_and_clear_cpu_idle"
+                  }
+                ],
+                "requirement": {
+                  "expression": "{\"checked_by\":[\"scx_bpf_test_and_clear_cpu_idle\",\"ops_cpu_valid\"],\"evaluated_at\":{\"file\":\"kernel/sched/ext_idle.c\",\"function\":\"scx_bpf_test_and_clear_cpu_idle\",\"line\":1275},\"expr\":\"ops_cpu_valid(sch, cpu, NULL)\",\"note\":\"guard 1275 -> return false 1276 -> call 1278 -> atomic clear 109\",\"on_failure\":\"return\"}",
+                  "id": "test_and_clear/predicates/0",
+                  "kind": "access_predicate",
+                  "obligation_id": "test_and_clear"
+                },
+                "site": {
+                  "event_index": 5,
+                  "field": "scx_idle_cpus.cpu",
+                  "file": "kernel/sched/ext_idle.c",
+                  "function": "scx_idle_test_and_clear_cpu",
+                  "kind": "atomic",
+                  "line": 109,
+                  "object": "idle_cpus"
+                },
+                "subject_digest": "8be29199c95d4df28d9c382907b222e4fc01def086633b7b88abce6c55fbcae2"
+              },
+              {
+                "assurance": "unverified",
+                "basis": "predicate_dominates_access",
+                "detail": "Computed from reference IR: every structural access-reaching prefix passes the historical check; checked CPU SSA is the final bit index. Persistent mutable truth is not proved. This new producer has not acquired independently reviewed C6 ANALYSIS assurance.",
+                "fact": "established",
+                "mechanism": "guard",
+                "path": {
+                  "call_events": [
+                    6
+                  ],
+                  "functions": [
+                    "scx_bpf_test_and_clear_cpu_idle",
+                    "scx_idle_test_and_clear_cpu"
+                  ],
+                  "id": "idle:all-structural-prefixes"
+                },
+                "provenance": {
+                  "commit": "8cd9520d35a6c38db6567e97dd93b1f11f185dc6",
+                  "config_digest": "eff72ca65cb9d386713c2a4fc5a3b16e764c1f2fcf96593cec17269f126ceae4",
+                  "graph_digest": "5b7d43a8d0563b981bf51ca37963dc6e10aa9522d1d2e10112914ba3994be4f9",
+                  "version": "v7.1"
+                },
+                "references": [
+                  {
+                    "end_line": 1272,
+                    "file": "kernel/sched/ext_idle.c",
+                    "line": 1272,
+                    "source_commit": "8cd9520d35a6c38db6567e97dd93b1f11f185dc6",
+                    "source_version": "v7.1",
+                    "symbol": "scx_bpf_test_and_clear_cpu_idle"
+                  }
+                ],
+                "requirement": {
+                  "expression": "{\"checked_by\":[\"check_builtin_idle_enabled\"],\"evaluated_at\":{\"file\":\"kernel/sched/ext_idle.c\",\"function\":\"scx_bpf_test_and_clear_cpu_idle\",\"line\":1272},\"expr\":\"check_builtin_idle_enabled(sch)\",\"note\":\"scx_error('built-in idle tracking is disabled') 875, return false 1273\",\"on_failure\":\"return\"}",
+                  "id": "test_and_clear/predicates/1",
+                  "kind": "access_predicate",
+                  "obligation_id": "test_and_clear"
+                },
+                "site": {
+                  "event_index": 5,
+                  "field": "scx_idle_cpus.cpu",
+                  "file": "kernel/sched/ext_idle.c",
+                  "function": "scx_idle_test_and_clear_cpu",
+                  "kind": "atomic",
+                  "line": 109,
+                  "object": "idle_cpus"
+                },
+                "subject_digest": "8be29199c95d4df28d9c382907b222e4fc01def086633b7b88abce6c55fbcae2"
+              }
+            ],
+            "reasons": [
+              "C6_feasible_path_producer_acceptance_pending",
+              "coverage_not_independently_verified",
+              "mechanism_alternatives_unresolved",
+              "opaque_or_indirect_call_effects",
+              "paths_or_conjuncts_incomplete",
+              "static_mechanism_alternatives_unresolved"
+            ],
+            "subject": {
+              "blockers": [],
+              "expectation": {
+                "expected": "runtime",
+                "mechanisms": [
+                  "guard",
+                  "scx_error"
+                ]
+              },
+              "family": "I3",
+              "provenance": {
+                "commit": "8cd9520d35a6c38db6567e97dd93b1f11f185dc6",
+                "config_digest": "eff72ca65cb9d386713c2a4fc5a3b16e764c1f2fcf96593cec17269f126ceae4",
+                "graph_digest": "5b7d43a8d0563b981bf51ca37963dc6e10aa9522d1d2e10112914ba3994be4f9",
+                "version": "v7.1"
+              },
+              "requirements": [
+                {
+                  "expression": "{\"checked_by\":[\"scx_bpf_test_and_clear_cpu_idle\",\"ops_cpu_valid\"],\"evaluated_at\":{\"file\":\"kernel/sched/ext_idle.c\",\"function\":\"scx_bpf_test_and_clear_cpu_idle\",\"line\":1275},\"expr\":\"ops_cpu_valid(sch, cpu, NULL)\",\"note\":\"guard 1275 -> return false 1276 -> call 1278 -> atomic clear 109\",\"on_failure\":\"return\"}",
+                  "id": "test_and_clear/predicates/0",
+                  "kind": "access_predicate",
+                  "obligation_id": "test_and_clear"
+                },
+                {
+                  "expression": "{\"checked_by\":[\"check_builtin_idle_enabled\"],\"evaluated_at\":{\"file\":\"kernel/sched/ext_idle.c\",\"function\":\"scx_bpf_test_and_clear_cpu_idle\",\"line\":1272},\"expr\":\"check_builtin_idle_enabled(sch)\",\"note\":\"scx_error('built-in idle tracking is disabled') 875, return false 1273\",\"on_failure\":\"return\"}",
+                  "id": "test_and_clear/predicates/1",
+                  "kind": "access_predicate",
+                  "obligation_id": "test_and_clear"
+                }
+              ],
+              "root": "scx_bpf_test_and_clear_cpu_idle",
+              "rule_id": "I3.idle.cpu_arg",
+              "site": {
+                "event_index": 5,
+                "field": "scx_idle_cpus.cpu",
+                "file": "kernel/sched/ext_idle.c",
+                "function": "scx_idle_test_and_clear_cpu",
+                "kind": "atomic",
+                "line": 109,
+                "object": "idle_cpus"
+              }
+            }
+          },
+          "detail": "Catalog expectation, observations, scope and classification remain separate.",
+          "file": "kernel/sched/ext_idle.c",
+          "function": "scx_idle_test_and_clear_cpu",
+          "line": 109
+        },
+        {
+          "detail": "Scoped historical-check IR evidence; no whole-family claim",
+          "file": "kernel/sched/ext_idle.c",
+          "function": "scx_idle_test_and_clear_cpu",
+          "historical_check": {
+            "aggregate_enforcement": "unknown",
+            "applicability": [
+              {
+                "decision": "applicable",
+                "obligation": "test_and_clear",
+                "reason": "actual_CFG_evaluated_at_reachability"
+              }
+            ],
+            "assurance_upgrade": false,
+            "catalog_sha256": "31dcbd99d5aa3851f2850489ca09ccfd9ffebaade0909fab95c68803082fdfba",
+            "event_index": 5,
+            "experimental_execution": false,
+            "gaps": [],
+            "graph_sha256": "5b7d43a8d0563b981bf51ca37963dc6e10aa9522d1d2e10112914ba3994be4f9",
+            "historical_check": "established",
+            "inputs": {
+              ".config": "eff72ca65cb9d386713c2a4fc5a3b16e764c1f2fcf96593cec17269f126ceae4",
+              "kernel/sched/build_policy.ll": "b459386730dcc4fe370dc577b8ba0bd607d8a810ff66b32a745f26450ac6ba6f",
+              "kernel/sched/core.ll": "414f274a03fadabca98d47a3516934c2abfdd7a7922c9ae720adce92d6bd06ab",
+              "manifest": "6c793049da2ea0cebbdf3c6dabe1b76b7795027036aeccbf31cec2b7d18975f7"
+            },
+            "limitations": [
+              "mutable_static_key_TOCTOU_not_resolved",
+              "no_whole_family_or_D7_claim",
+              "build_association_is_attested_not_authenticated",
+              "static_mechanism_alternatives_unresolved"
+            ],
+            "obligation": "test_and_clear",
+            "persistent_truth": "unknown",
+            "policy_agreement": "https://github.com/scx-analyser/scx-analyzer/issues/35#issuecomment-7464673405",
+            "proof": {
+              "access": {
+                "block": "scx_idle_test_and_clear_cpu.exit",
+                "debug": 50571,
+                "field": "scx_idle_cpus.cpu",
+                "file": "kernel/sched/ext_idle.c",
+                "function": "scx_idle_test_and_clear_cpu",
+                "instruction": "%17 = tail call i8 asm sideeffect \".pushsection .smp_locks,\\22a\\22\\0A.balign 4\\0A.long 671f - .\\0A.popsection\\0A671:\\0A\\09lock  btrq  $2, $0\", \"=*m,={@ccc},Ir,*m,~{memory},~{dirflag},~{fpsr},~{flags}\"(ptr elementtype(i64) %cond.i.i, i64 %conv.i.i.i.i, ptr elementtype(i64) %cond.i.i) #46, !dbg !50571, !srcloc !48694",
+                "instruction_index": 168,
+                "kind": "atomic",
+                "line": 109,
+                "object": "idle_cpus"
+              },
+              "basic_blocks": 28,
+              "bindings": [
+                [
+                  "scx_bpf_test_and_clear_cpu_idle",
+                  "cpu",
+                  "i32 %cpu",
+                  "entry"
+                ],
+                [
+                  "scx_bpf_test_and_clear_cpu_idle",
+                  "aux",
+                  "ptr %aux",
+                  "entry"
+                ],
+                [
+                  "scx_bpf_test_and_clear_cpu_idle",
+                  "sch",
+                  "ptr null",
+                  "entry"
+                ],
+                [
+                  "scx_bpf_test_and_clear_cpu_idle",
+                  "__UNIQUE_ID_guard_2288",
+                  "ptr null",
+                  "entry"
+                ],
+                [
+                  "class_rcu_constructor",
+                  "_t",
+                  "ptr inttoptr (i64 1 to ptr)",
+                  "entry"
+                ],
+                [
+                  "class_rcu_constructor",
+                  "_T",
+                  "ptr undef",
+                  "entry"
+                ],
+                [
+                  "rcu_lock_acquire",
+                  "map",
+                  "ptr @rcu_lock_map",
+                  "entry"
+                ],
+                [
+                  "rcu_lock_acquire",
+                  "__here",
+                  "i64 0",
+                  "entry"
+                ],
+                [
+                  "rcu_lock_acquire",
+                  "__here",
+                  "i64 %0",
+                  "entry"
+                ],
+                [
+                  "scx_bpf_test_and_clear_cpu_idle",
+                  "__UNIQUE_ID_guard_2288",
+                  "ptr inttoptr (i64 1 to ptr)",
+                  "class_rcu_constructor.exit"
+                ],
+                [
+                  "scx_bpf_test_and_clear_cpu_idle",
+                  "sch",
+                  "ptr %call1",
+                  "class_rcu_constructor.exit"
+                ],
+                [
+                  "check_builtin_idle_enabled",
+                  "sch",
+                  "ptr %call1",
+                  "if.end"
+                ],
+                [
+                  "check_builtin_idle_enabled",
+                  "branch",
+                  "i8 0",
+                  "if.end"
+                ],
+                [
+                  "arch_static_branch_jump",
+                  "key",
+                  "ptr @scx_builtin_idle_enabled",
+                  "if.end"
+                ],
+                [
+                  "arch_static_branch_jump",
+                  "branch",
+                  "i8 1",
+                  "if.end"
+                ],
+                [
+                  "ops_cpu_valid",
+                  "sch",
+                  "ptr %call1",
+                  "if.end7"
+                ],
+                [
+                  "ops_cpu_valid",
+                  "cpu",
+                  "i32 %cpu",
+                  "if.end7"
+                ],
+                [
+                  "ops_cpu_valid",
+                  "where",
+                  "ptr null",
+                  "if.end7"
+                ],
+                [
+                  "__cpu_valid",
+                  "cpu",
+                  "i32 %cpu",
+                  "if.end7"
+                ],
+                [
+                  "cpu_possible",
+                  "cpu",
+                  "i32 %cpu",
+                  "land.rhs.i.i"
+                ],
+                [
+                  "cpumask_test_cpu",
+                  "cpu",
+                  "i32 %cpu",
+                  "land.rhs.i.i"
+                ],
+                [
+                  "cpumask_test_cpu",
+                  "cpumask",
+                  "ptr @__cpu_possible_mask",
+                  "land.rhs.i.i"
+                ],
+                [
+                  "_test_bit",
+                  "nr",
+                  "i64 %conv.i.i.i.i",
+                  "land.rhs.i.i"
+                ],
+                [
+                  "_test_bit",
+                  "addr",
+                  "ptr @__cpu_possible_mask",
+                  "land.rhs.i.i"
+                ],
+                [
+                  "arch_test_bit",
+                  "nr",
+                  "i64 %conv.i.i.i.i",
+                  "land.rhs.i.i"
+                ],
+                [
+                  "arch_test_bit",
+                  "addr",
+                  "ptr @__cpu_possible_mask",
+                  "land.rhs.i.i"
+                ],
+                [
+                  "variable_test_bit",
+                  "nr",
+                  "i64 %conv.i.i.i.i",
+                  "land.rhs.i.i"
+                ],
+                [
+                  "variable_test_bit",
+                  "addr",
+                  "ptr @__cpu_possible_mask",
+                  "land.rhs.i.i"
+                ],
+                [
+                  "variable_test_bit",
+                  "oldbit",
+                  "i8 0",
+                  "land.rhs.i.i"
+                ],
+                [
+                  "variable_test_bit",
+                  "oldbit",
+                  "i8 %2",
+                  "land.rhs.i.i"
+                ],
+                [
+                  "scx_idle_test_and_clear_cpu",
+                  "cpu",
+                  "i32 %cpu",
+                  "if.end10"
+                ],
+                [
+                  "scx_idle_test_and_clear_cpu",
+                  "node",
+                  "i32 0",
+                  "if.end10"
+                ],
+                [
+                  "scx_cpu_node_if_enabled",
+                  "cpu",
+                  "i32 %cpu",
+                  "if.end10"
+                ],
+                [
+                  "scx_cpu_node_if_enabled",
+                  "branch",
+                  "i8 0",
+                  "if.end10"
+                ],
+                [
+                  "arch_static_branch_jump",
+                  "key",
+                  "ptr @scx_builtin_idle_per_node",
+                  "if.end10"
+                ],
+                [
+                  "arch_static_branch_jump",
+                  "branch",
+                  "i8 1",
+                  "if.end10"
+                ],
+                [
+                  "cpu_to_node",
+                  "cpu",
+                  "i32 %cpu",
+                  "scx_cpu_node_if_enabled.exit.i"
+                ],
+                [
+                  "scx_idle_test_and_clear_cpu",
+                  "node",
+                  "i32 %6",
+                  "scx_cpu_node_if_enabled.exit.i"
+                ],
+                [
+                  "scx_idle_test_and_clear_cpu",
+                  "idle_cpus",
+                  "ptr null",
+                  "scx_cpu_node_if_enabled.exit.i"
+                ],
+                [
+                  "idle_cpumask",
+                  "node",
+                  "i32 %6",
+                  "scx_cpu_node_if_enabled.exit.i"
+                ],
+                [
+                  "scx_idle_test_and_clear_cpu",
+                  "idle_cpus",
+                  "ptr %cond.i.i",
+                  "idle_cpumask.exit.i"
+                ],
+                [
+                  "sched_smt_active",
+                  "branch",
+                  "i8 0",
+                  "idle_cpumask.exit.i"
+                ],
+                [
+                  "arch_static_branch_jump",
+                  "key",
+                  "ptr @sched_smt_present",
+                  "idle_cpumask.exit.i"
+                ],
+                [
+                  "arch_static_branch_jump",
+                  "branch",
+                  "i8 1",
+                  "idle_cpumask.exit.i"
+                ],
+                [
+                  "scx_idle_test_and_clear_cpu",
+                  "smt",
+                  "ptr null",
+                  "if.then.i17"
+                ],
+                [
+                  "cpu_smt_mask",
+                  "cpu",
+                  "i32 %cpu",
+                  "if.then.i17"
+                ],
+                [
+                  "scx_idle_test_and_clear_cpu",
+                  "smt",
+                  "ptr %10",
+                  "if.then.i17"
+                ],
+                [
+                  "scx_idle_test_and_clear_cpu",
+                  "idle_smts",
+                  "ptr null",
+                  "if.then.i17"
+                ],
+                [
+                  "idle_cpumask",
+                  "node",
+                  "i64 %retval.0.i52.i",
+                  "if.then.i17"
+                ],
+                [
+                  "scx_idle_test_and_clear_cpu",
+                  "idle_smts",
+                  "ptr %smt6.i",
+                  "idle_cpumask.exit49.i"
+                ],
+                [
+                  "cpumask_intersects",
+                  "src1p",
+                  "ptr %10",
+                  "idle_cpumask.exit49.i"
+                ],
+                [
+                  "cpumask_intersects",
+                  "src2p",
+                  "ptr %smt6.i",
+                  "idle_cpumask.exit49.i"
+                ],
+                [
+                  "bitmap_intersects",
+                  "src1",
+                  "ptr %10",
+                  "idle_cpumask.exit49.i"
+                ],
+                [
+                  "bitmap_intersects",
+                  "src2",
+                  "ptr %smt6.i",
+                  "idle_cpumask.exit49.i"
+                ],
+                [
+                  "bitmap_intersects",
+                  "nbits",
+                  "i32 64",
+                  "idle_cpumask.exit49.i"
+                ],
+                [
+                  "cpumask_andnot",
+                  "dstp",
+                  "ptr %smt6.i",
+                  "if.then9.i"
+                ],
+                [
+                  "cpumask_andnot",
+                  "src1p",
+                  "ptr %smt6.i",
+                  "if.then9.i"
+                ],
+                [
+                  "cpumask_andnot",
+                  "src2p",
+                  "ptr %10",
+                  "if.then9.i"
+                ],
+                [
+                  "bitmap_andnot",
+                  "dst",
+                  "ptr %smt6.i",
+                  "if.then9.i"
+                ],
+                [
+                  "bitmap_andnot",
+                  "src1",
+                  "ptr %smt6.i",
+                  "if.then9.i"
+                ],
+                [
+                  "bitmap_andnot",
+                  "src2",
+                  "ptr %10",
+                  "if.then9.i"
+                ],
+                [
+                  "bitmap_andnot",
+                  "nbits",
+                  "i32 64",
+                  "if.then9.i"
+                ],
+                [
+                  "cpumask_test_cpu",
+                  "cpu",
+                  "i32 %cpu",
+                  "arch_test_bit.exit.i"
+                ],
+                [
+                  "cpumask_test_cpu",
+                  "cpumask",
+                  "ptr %smt6.i",
+                  "arch_test_bit.exit.i"
+                ],
+                [
+                  "_test_bit",
+                  "nr",
+                  "i64 %conv.i.i.i.i",
+                  "arch_test_bit.exit.i"
+                ],
+                [
+                  "_test_bit",
+                  "addr",
+                  "ptr %smt6.i",
+                  "arch_test_bit.exit.i"
+                ],
+                [
+                  "arch_test_bit",
+                  "nr",
+                  "i64 %conv.i.i.i.i",
+                  "arch_test_bit.exit.i"
+                ],
+                [
+                  "arch_test_bit",
+                  "addr",
+                  "ptr %smt6.i",
+                  "arch_test_bit.exit.i"
+                ],
+                [
+                  "variable_test_bit",
+                  "nr",
+                  "i64 %conv.i.i.i.i",
+                  "arch_test_bit.exit.i"
+                ],
+                [
+                  "variable_test_bit",
+                  "addr",
+                  "ptr %smt6.i",
+                  "arch_test_bit.exit.i"
+                ],
+                [
+                  "variable_test_bit",
+                  "oldbit",
+                  "i8 0",
+                  "arch_test_bit.exit.i"
+                ],
+                [
+                  "variable_test_bit",
+                  "oldbit",
+                  "i8 %15",
+                  "arch_test_bit.exit.i"
+                ],
+                [
+                  "__cpumask_clear_cpu",
+                  "cpu",
+                  "i32 %cpu",
+                  "if.then12.i"
+                ],
+                [
+                  "__cpumask_clear_cpu",
+                  "dstp",
+                  "ptr %smt6.i",
+                  "if.then12.i"
+                ],
+                [
+                  "___clear_bit",
+                  "nr",
+                  "i64 %conv.i.i.i.i",
+                  "if.then12.i"
+                ],
+                [
+                  "___clear_bit",
+                  "addr",
+                  "ptr %smt6.i",
+                  "if.then12.i"
+                ],
+                [
+                  "arch___clear_bit",
+                  "nr",
+                  "i64 %conv.i.i.i.i",
+                  "if.then12.i"
+                ],
+                [
+                  "arch___clear_bit",
+                  "addr",
+                  "ptr %smt6.i",
+                  "if.then12.i"
+                ],
+                [
+                  "cpumask_test_and_clear_cpu",
+                  "cpu",
+                  "i32 %cpu",
+                  "scx_idle_test_and_clear_cpu.exit"
+                ],
+                [
+                  "cpumask_test_and_clear_cpu",
+                  "cpumask",
+                  "ptr %cond.i.i",
+                  "scx_idle_test_and_clear_cpu.exit"
+                ],
+                [
+                  "test_and_clear_bit",
+                  "nr",
+                  "i64 %conv.i.i.i.i",
+                  "scx_idle_test_and_clear_cpu.exit"
+                ],
+                [
+                  "test_and_clear_bit",
+                  "addr",
+                  "ptr %cond.i.i",
+                  "scx_idle_test_and_clear_cpu.exit"
+                ],
+                [
+                  "arch_test_and_clear_bit",
+                  "nr",
+                  "i64 %conv.i.i.i.i",
+                  "scx_idle_test_and_clear_cpu.exit"
+                ],
+                [
+                  "arch_test_and_clear_bit",
+                  "addr",
+                  "ptr %cond.i.i",
+                  "scx_idle_test_and_clear_cpu.exit"
+                ],
+                [
+                  "arch_test_and_clear_bit",
+                  "c",
+                  "i8 0",
+                  "scx_idle_test_and_clear_cpu.exit"
+                ],
+                [
+                  "arch_test_and_clear_bit",
+                  "c",
+                  "i8 %17",
+                  "scx_idle_test_and_clear_cpu.exit"
+                ],
+                [
+                  "class_rcu_destructor",
+                  "_T",
+                  "ptr undef",
+                  "if.then.i"
+                ],
+                [
+                  "rcu_lock_release",
+                  "map",
+                  "ptr @rcu_lock_map",
+                  "class_rcu_destructor.exit"
+                ]
+              ],
+              "cfg": {
+                "edges": [
+                  [
+                    "entry",
+                    [
+                      "class_rcu_constructor.exit",
+                      "land.lhs.true.i.i"
+                    ]
+                  ],
+                  [
+                    "land.lhs.true.i.i",
+                    [
+                      "class_rcu_constructor.exit",
+                      "land.lhs.true3.i.i"
+                    ]
+                  ],
+                  [
+                    "land.lhs.true3.i.i",
+                    [
+                      "class_rcu_constructor.exit",
+                      "land.lhs.true6.i.i"
+                    ]
+                  ],
+                  [
+                    "land.lhs.true6.i.i",
+                    [
+                      "class_rcu_constructor.exit",
+                      "if.then.i.i"
+                    ]
+                  ],
+                  [
+                    "if.then.i.i",
+                    [
+                      "class_rcu_constructor.exit"
+                    ]
+                  ],
+                  [
+                    "class_rcu_constructor.exit",
+                    [
+                      "if.then.i",
+                      "if.end"
+                    ]
+                  ],
+                  [
+                    "if.end",
+                    [
+                      "if.end7",
+                      "check_builtin_idle_enabled.exit"
+                    ]
+                  ],
+                  [
+                    "check_builtin_idle_enabled.exit",
+                    [
+                      "if.then.i"
+                    ]
+                  ],
+                  [
+                    "if.end7",
+                    [
+                      "land.rhs.i.i",
+                      "ops_cpu_valid.exit"
+                    ]
+                  ],
+                  [
+                    "land.rhs.i.i",
+                    [
+                      "ops_cpu_valid.exit",
+                      "if.end10"
+                    ]
+                  ],
+                  [
+                    "ops_cpu_valid.exit",
+                    [
+                      "if.then.i"
+                    ]
+                  ],
+                  [
+                    "if.end10",
+                    [
+                      "scx_cpu_node_if_enabled.exit.i",
+                      "idle_cpumask.exit.i"
+                    ]
+                  ],
+                  [
+                    "scx_cpu_node_if_enabled.exit.i",
+                    [
+                      "idle_cpumask.exit.i",
+                      "cond.false.i40.i"
+                    ]
+                  ],
+                  [
+                    "cond.false.i40.i",
+                    [
+                      "idle_cpumask.exit.i"
+                    ]
+                  ],
+                  [
+                    "idle_cpumask.exit.i",
+                    [
+                      "if.then.i17",
+                      "scx_idle_test_and_clear_cpu.exit"
+                    ]
+                  ],
+                  [
+                    "if.then.i17",
+                    [
+                      "idle_cpumask.exit49.i",
+                      "cond.false.i45.i"
+                    ]
+                  ],
+                  [
+                    "cond.false.i45.i",
+                    [
+                      "idle_cpumask.exit49.i"
+                    ]
+                  ],
+                  [
+                    "idle_cpumask.exit49.i",
+                    [
+                      "arch_test_bit.exit.i",
+                      "if.then9.i"
+                    ]
+                  ],
+                  [
+                    "if.then9.i",
+                    [
+                      "scx_idle_test_and_clear_cpu.exit"
+                    ]
+                  ],
+                  [
+                    "arch_test_bit.exit.i",
+                    [
+                      "scx_idle_test_and_clear_cpu.exit",
+                      "if.then12.i"
+                    ]
+                  ],
+                  [
+                    "if.then12.i",
+                    [
+                      "scx_idle_test_and_clear_cpu.exit"
+                    ]
+                  ],
+                  [
+                    "scx_idle_test_and_clear_cpu.exit",
+                    [
+                      "if.then.i"
+                    ]
+                  ],
+                  [
+                    "if.then.i",
+                    [
+                      "class_rcu_destructor.exit",
+                      "land.lhs.true.i"
+                    ]
+                  ],
+                  [
+                    "land.lhs.true.i",
+                    [
+                      "class_rcu_destructor.exit",
+                      "land.lhs.true2.i"
+                    ]
+                  ],
+                  [
+                    "land.lhs.true2.i",
+                    [
+                      "class_rcu_destructor.exit",
+                      "land.lhs.true5.i"
+                    ]
+                  ],
+                  [
+                    "land.lhs.true5.i",
+                    [
+                      "class_rcu_destructor.exit",
+                      "if.then.i21"
+                    ]
+                  ],
+                  [
+                    "if.then.i21",
+                    [
+                      "class_rcu_destructor.exit"
+                    ]
+                  ],
+                  [
+                    "class_rcu_destructor.exit",
+                    []
+                  ]
+                ],
+                "entry": "entry"
+              },
+              "checks": [
+                {
+                  "block": "if.end",
+                  "debug": 50471,
+                  "failure": "check_builtin_idle_enabled.exit",
+                  "instruction": "callbr void asm sideeffect \"1:jmp ${2:l}\\0A\\09.pushsection __jump_table,  \\22aw\\22 \\0A\\09 .balign 8 \\0A\\09912: .pushsection .discard.annotate_data, \\22M\\22, @progbits, 8; .long 912b - ., 1; .popsection\\0A.long 1b - . \\0A\\09.long ${2:l} - . \\0A\\09 .quad  ${0:c} + ${1:c} - . \\0A\\09.popsection \\0A\\09\", \"i,i,!i,~{dirflag},~{fpsr},~{flags}\"(ptr nonnull @scx_builtin_idle_enabled, i1 true) #46 to label %if.end7 [label %check_builtin_idle_enabled.exit], !dbg !50471, !srcloc !31269",
+                  "predicate": "check_builtin_idle_enabled(sch)",
+                  "success": "if.end7"
+                },
+                {
+                  "block": "if.end7",
+                  "debug": 50480,
+                  "failure": "ops_cpu_valid.exit",
+                  "instruction": "br i1 %or.cond.i.i, label %land.rhs.i.i, label %ops_cpu_valid.exit, !dbg !50480, !prof !39089",
+                  "predicate": "ops_cpu_valid(sch, cpu, NULL)",
+                  "success": "land.rhs.i.i"
+                },
+                {
+                  "block": "land.rhs.i.i",
+                  "debug": 50494,
+                  "failure": "ops_cpu_valid.exit",
+                  "instruction": "br i1 %tobool.i.i.i.not.i, label %ops_cpu_valid.exit, label %if.end10, !dbg !50494",
+                  "predicate": "ops_cpu_valid(sch, cpu, NULL)",
+                  "success": "if.end10"
+                }
+              ],
+              "failure_phi": "%retval.0 = phi i1 [ %tobool.i.i.i, %scx_idle_test_and_clear_cpu.exit ], [ false, %class_rcu_constructor.exit ], [ false, %check_builtin_idle_enabled.exit ], [ false, %ops_cpu_valid.exit ], !dbg !50448",
+              "intervening_effects": [
+                {
+                  "block": "if.end10",
+                  "instruction": "callbr void asm sideeffect \"1:jmp ${2:l}\\0A\\09.pushsection __jump_table,  \\22aw\\22 \\0A\\09 .balign 8 \\0A\\09912: .pushsection .discard.annotate_data, \\22M\\22, @progbits, 8; .long 912b - ., 1; .popsection\\0A.long 1b - . \\0A\\09.long ${2:l} - . \\0A\\09 .quad  ${0:c} + ${1:c} - . \\0A\\09.popsection \\0A\\09\", \"i,i,!i,~{dirflag},~{fpsr},~{flags}\"(ptr nonnull @scx_builtin_idle_per_node, i1 true) #46 to label %scx_cpu_node_if_enabled.exit.i [label %idle_cpumask.exit.i], !dbg !50504, !srcloc !31269"
+                },
+                {
+                  "block": "idle_cpumask.exit.i",
+                  "instruction": "callbr void asm sideeffect \"1:jmp ${2:l}\\0A\\09.pushsection __jump_table,  \\22aw\\22 \\0A\\09 .balign 8 \\0A\\09912: .pushsection .discard.annotate_data, \\22M\\22, @progbits, 8; .long 912b - ., 1; .popsection\\0A.long 1b - . \\0A\\09.long ${2:l} - . \\0A\\09 .quad  ${0:c} + ${1:c} - . \\0A\\09.popsection \\0A\\09\", \"i,i,!i,~{dirflag},~{fpsr},~{flags}\"(ptr nonnull @sched_smt_present, i1 true) #46 to label %if.then.i17 [label %scx_idle_test_and_clear_cpu.exit], !dbg !50518, !srcloc !31269"
+                },
+                {
+                  "block": "if.then9.i",
+                  "instruction": "store i64 %and.i34.i, ptr %smt6.i, align 8, !dbg !50543"
+                },
+                {
+                  "block": "arch_test_bit.exit.i",
+                  "instruction": "%15 = tail call i8 asm sideeffect \" btq  $2,$1\", \"={@ccc},*m,Ir,~{memory},~{dirflag},~{fpsr},~{flags}\"(ptr elementtype(i64) %smt6.i, i64 %conv.i.i.i.i) #46, !dbg !50553, !srcloc !18291"
+                },
+                {
+                  "block": "arch_test_bit.exit.i",
+                  "instruction": "tail call void @llvm.assume(i1 %16), !dbg !50553"
+                },
+                {
+                  "block": "if.then12.i",
+                  "instruction": "tail call void asm sideeffect \" btrq  $1,$0\", \"*m,Ir,~{memory},~{dirflag},~{fpsr},~{flags}\"(ptr elementtype(i64) %smt6.i, i64 %conv.i.i.i.i) #46, !dbg !50562, !srcloc !19853"
+                }
+              ],
+              "mask_SSA": "%cond.i.i",
+              "mask_definitions": {
+                "%4": "%4 = load i64, ptr %arrayidx.i.i.i, align 8, !dbg !50507",
+                "%5": "%5 = inttoptr i64 %add.i.i.i to ptr, !dbg !50507",
+                "%6": "%6 = load i32, ptr %5, align 4, !dbg !50508",
+                "%7": "%7 = load ptr, ptr @scx_idle_node_masks, align 8, !dbg !50513",
+                "%8": "%8 = load ptr, ptr %arrayidx.i41.i, align 8, !dbg !50513",
+                "%add.i.i.i": "%add.i.i.i = add i64 %4, ptrtoint (ptr @numa_node to i64), !dbg !50507",
+                "%arrayidx.i.i.i": "%arrayidx.i.i.i = getelementptr [64 x i64], ptr @__per_cpu_offset, i64 0, i64 %conv.i.i.i.i, !dbg !50507",
+                "%arrayidx.i41.i": "%arrayidx.i41.i = getelementptr ptr, ptr %7, i64 %idxprom.i.i, !dbg !50513",
+                "%cond.i.i": "%cond.i.i = phi ptr [ %8, %cond.false.i40.i ], [ @scx_idle_global_masks, %scx_cpu_node_if_enabled.exit.i ], [ @scx_idle_global_masks, %if.end10 ], !dbg !50512",
+                "%conv.i.i.i.i": "%conv.i.i.i.i = zext nneg i32 %cpu to i64, !dbg !50485",
+                "%idxprom.i.i": "%idxprom.i.i = sext i32 %6 to i64, !dbg !50513"
+              },
+              "opaque_prefix_calls": [
+                "__rcu_read_lock",
+                "debug_lockdep_rcu_enabled",
+                "lock_acquire",
+                "lockdep_rcu_suspicious",
+                "rcu_is_watching",
+                "scx_prog_sched"
+              ],
+              "reachable_evaluations": [
+                [
+                  "___clear_bit",
+                  "include/asm-generic/bitops/instrumented-non-atomic.h",
+                  0
+                ],
+                [
+                  "___clear_bit",
+                  "include/asm-generic/bitops/instrumented-non-atomic.h",
+                  45
+                ],
+                [
+                  "__cpu_valid",
+                  "kernel/sched/ext.c",
+                  0
+                ],
+                [
+                  "__cpu_valid",
+                  "kernel/sched/ext.c",
+                  1085
+                ],
+                [
+                  "__cpumask_clear_cpu",
+                  "include/linux/cpumask.h",
+                  0
+                ],
+                [
+                  "__cpumask_clear_cpu",
+                  "include/linux/cpumask.h",
+                  636
+                ],
+                [
+                  "_test_bit",
+                  "include/asm-generic/bitops/instrumented-non-atomic.h",
+                  0
+                ],
+                [
+                  "_test_bit",
+                  "include/asm-generic/bitops/instrumented-non-atomic.h",
+                  142
+                ],
+                [
+                  "arch___clear_bit",
+                  "arch/x86/include/asm/bitops.h",
+                  0
+                ],
+                [
+                  "arch___clear_bit",
+                  "arch/x86/include/asm/bitops.h",
+                  94
+                ],
+                [
+                  "arch_static_branch_jump",
+                  "arch/x86/include/asm/jump_label.h",
+                  0
+                ],
+                [
+                  "arch_static_branch_jump",
+                  "arch/x86/include/asm/jump_label.h",
+                  47
+                ],
+                [
+                  "arch_test_and_clear_bit",
+                  "arch/x86/include/asm/bitops.h",
+                  0
+                ],
+                [
+                  "arch_test_bit",
+                  "arch/x86/include/asm/bitops.h",
+                  0
+                ],
+                [
+                  "arch_test_bit",
+                  "arch/x86/include/asm/bitops.h",
+                  233
+                ],
+                [
+                  "bitmap_andnot",
+                  "include/linux/bitmap.h",
+                  0
+                ],
+                [
+                  "bitmap_andnot",
+                  "include/linux/bitmap.h",
+                  386
+                ],
+                [
+                  "bitmap_intersects",
+                  "include/linux/bitmap.h",
+                  0
+                ],
+                [
+                  "bitmap_intersects",
+                  "include/linux/bitmap.h",
+                  440
+                ],
+                [
+                  "check_builtin_idle_enabled",
+                  "kernel/sched/ext_idle.c",
+                  0
+                ],
+                [
+                  "check_builtin_idle_enabled",
+                  "kernel/sched/ext_idle.c",
+                  872
+                ],
+                [
+                  "class_rcu_constructor",
+                  "include/linux/rcupdate.h",
+                  0
+                ],
+                [
+                  "class_rcu_constructor",
+                  "include/linux/rcupdate.h",
+                  1181
+                ],
+                [
+                  "cpu_possible",
+                  "include/linux/cpumask.h",
+                  0
+                ],
+                [
+                  "cpu_possible",
+                  "include/linux/cpumask.h",
+                  1241
+                ],
+                [
+                  "cpu_smt_mask",
+                  "include/linux/topology.h",
+                  0
+                ],
+                [
+                  "cpu_smt_mask",
+                  "include/linux/topology.h",
+                  236
+                ],
+                [
+                  "cpu_to_node",
+                  "include/linux/topology.h",
+                  0
+                ],
+                [
+                  "cpu_to_node",
+                  "include/linux/topology.h",
+                  93
+                ],
+                [
+                  "cpumask_andnot",
+                  "include/linux/cpumask.h",
+                  0
+                ],
+                [
+                  "cpumask_andnot",
+                  "include/linux/cpumask.h",
+                  776
+                ],
+                [
+                  "cpumask_intersects",
+                  "include/linux/cpumask.h",
+                  0
+                ],
+                [
+                  "cpumask_intersects",
+                  "include/linux/cpumask.h",
+                  822
+                ],
+                [
+                  "cpumask_test_and_clear_cpu",
+                  "include/linux/cpumask.h",
+                  0
+                ],
+                [
+                  "cpumask_test_and_clear_cpu",
+                  "include/linux/cpumask.h",
+                  679
+                ],
+                [
+                  "cpumask_test_cpu",
+                  "include/linux/cpumask.h",
+                  0
+                ],
+                [
+                  "cpumask_test_cpu",
+                  "include/linux/cpumask.h",
+                  649
+                ],
+                [
+                  "idle_cpumask",
+                  "kernel/sched/ext_idle.c",
+                  0
+                ],
+                [
+                  "idle_cpumask",
+                  "kernel/sched/ext_idle.c",
+                  62
+                ],
+                [
+                  "ops_cpu_valid",
+                  "kernel/sched/ext.c",
+                  0
+                ],
+                [
+                  "ops_cpu_valid",
+                  "kernel/sched/ext.c",
+                  1100
+                ],
+                [
+                  "rcu_lock_acquire",
+                  "include/linux/rcupdate.h",
+                  0
+                ],
+                [
+                  "rcu_lock_acquire",
+                  "include/linux/rcupdate.h",
+                  300
+                ],
+                [
+                  "rcu_read_lock",
+                  "include/linux/rcupdate.h",
+                  836
+                ],
+                [
+                  "rcu_read_lock",
+                  "include/linux/rcupdate.h",
+                  838
+                ],
+                [
+                  "rcu_read_lock",
+                  "include/linux/rcupdate.h",
+                  839
+                ],
+                [
+                  "sched_smt_active",
+                  "include/linux/sched/smt.h",
+                  0
+                ],
+                [
+                  "sched_smt_active",
+                  "include/linux/sched/smt.h",
+                  12
+                ],
+                [
+                  "scx_bpf_test_and_clear_cpu_idle",
+                  "kernel/sched/ext_idle.c",
+                  0
+                ],
+                [
+                  "scx_bpf_test_and_clear_cpu_idle",
+                  "kernel/sched/ext_idle.c",
+                  1266
+                ],
+                [
+                  "scx_bpf_test_and_clear_cpu_idle",
+                  "kernel/sched/ext_idle.c",
+                  1268
+                ],
+                [
+                  "scx_bpf_test_and_clear_cpu_idle",
+                  "kernel/sched/ext_idle.c",
+                  1269
+                ],
+                [
+                  "scx_bpf_test_and_clear_cpu_idle",
+                  "kernel/sched/ext_idle.c",
+                  1272
+                ],
+                [
+                  "scx_bpf_test_and_clear_cpu_idle",
+                  "kernel/sched/ext_idle.c",
+                  1275
+                ],
+                [
+                  "scx_bpf_test_and_clear_cpu_idle",
+                  "kernel/sched/ext_idle.c",
+                  1278
+                ],
+                [
+                  "scx_cpu_node_if_enabled",
+                  "kernel/sched/ext_idle.c",
+                  0
+                ],
+                [
+                  "scx_cpu_node_if_enabled",
+                  "kernel/sched/ext_idle.c",
+                  71
+                ],
+                [
+                  "scx_cpu_node_if_enabled",
+                  "kernel/sched/ext_idle.c",
+                  74
+                ],
+                [
+                  "scx_idle_test_and_clear_cpu",
+                  "kernel/sched/ext_idle.c",
+                  0
+                ],
+                [
+                  "scx_idle_test_and_clear_cpu",
+                  "kernel/sched/ext_idle.c",
+                  79
+                ],
+                [
+                  "scx_idle_test_and_clear_cpu",
+                  "kernel/sched/ext_idle.c",
+                  80
+                ],
+                [
+                  "scx_idle_test_and_clear_cpu",
+                  "kernel/sched/ext_idle.c",
+                  88
+                ],
+                [
+                  "scx_idle_test_and_clear_cpu",
+                  "kernel/sched/ext_idle.c",
+                  89
+                ],
+                [
+                  "scx_idle_test_and_clear_cpu",
+                  "kernel/sched/ext_idle.c",
+                  90
+                ],
+                [
+                  "scx_idle_test_and_clear_cpu",
+                  "kernel/sched/ext_idle.c",
+                  102
+                ],
+                [
+                  "scx_idle_test_and_clear_cpu",
+                  "kernel/sched/ext_idle.c",
+                  103
+                ],
+                [
+                  "scx_idle_test_and_clear_cpu",
+                  "kernel/sched/ext_idle.c",
+                  104
+                ],
+                [
+                  "scx_idle_test_and_clear_cpu",
+                  "kernel/sched/ext_idle.c",
+                  105
+                ],
+                [
+                  "scx_idle_test_and_clear_cpu",
+                  "kernel/sched/ext_idle.c",
+                  109
+                ],
+                [
+                  "test_and_clear_bit",
+                  "include/asm-generic/bitops/instrumented-atomic.h",
+                  0
+                ],
+                [
+                  "test_and_clear_bit",
+                  "include/asm-generic/bitops/instrumented-atomic.h",
+                  86
+                ],
+                [
+                  "variable_test_bit",
+                  "arch/x86/include/asm/bitops.h",
+                  0
+                ],
+                [
+                  "variable_test_bit",
+                  "arch/x86/include/asm/bitops.h",
+                  222
+                ],
+                [
+                  "variable_test_bit",
+                  "arch/x86/include/asm/bitops.h",
+                  226
+                ]
+              ],
+              "return": "ret i1 %retval.0, !dbg !50583",
+              "structural_prefixes": 105,
+              "work_used": 1358
+            },
+            "root": "scx_bpf_test_and_clear_cpu_idle",
+            "rule": "I3.idle.cpu_arg",
+            "runtime_guard_protection": "established_in_exact_IR",
+            "semantics": "successful_historical_check",
+            "source": {
+              "commit": "8cd9520d35a6c38db6567e97dd93b1f11f185dc6",
+              "version": "v7.1"
+            },
+            "source_files": {
+              "arch/x86/include/asm/jump_label.h": "b2eb72f2567afb3f683935efadab01d297b9134abbbba4c33f062c93c60da791",
+              "include/linux/jump_label.h": "d32ac8042b2c7bbeffc716d77177e6acb3dbffb8448bc18bd2cc1ea2997288cd",
+              "kernel/sched/ext.c": "a2c72d918df33b9968b703294d98f2e8c9d350aa9cad2855505ea21482e060f0",
+              "kernel/sched/ext_idle.c": "6da814d949fc9bb01665503ffed3338a3c2ea5178cea29969543182e801a27a7"
+            },
+            "static_review": {
+              "decision": "unknown",
+              "reason": "C2 registration/filter facts do not prove or exclude static validation of this dynamic CPU argument; no program/verifier evidence or exhaustive static inventory",
+              "registered_program_types": [
+                "STRUCT_OPS",
+                "TRACING",
+                "SYSCALL"
+              ],
+              "registration_lines": [
+                1515,
+                1516,
+                1517
+              ],
+              "root_registration": {
+                "file": "kernel/sched/ext_idle.c",
+                "flags": [
+                  "KF_IMPLICIT_ARGS"
+                ],
+                "line": 1475,
+                "set": "scx_kfunc_ids_idle"
+              }
+            }
+          },
+          "line": 109
+        }
+      ],
+      "explanation": "C6 classifies enforcement at one bound access; no invariant safety verdict.",
+      "invariant": "I3",
+      "kfunc": "scx_bpf_test_and_clear_cpu_idle",
+      "static_or_runtime": "unknown",
+      "verdict": "unknown"
+    }
+  ],
+  "kernel_version": "v7.1"
+}

@@ -119,8 +119,9 @@ mock kallsyms file and a BTF built in the test; CI builds it against the selftes
 every dumped program has exactly one resolution line, at an index that is a kfunc call), `none` (no dump: the load
 or attach failed, or the loader predates the dump), or `incomplete: ...` / `invalid: ...`. `kfuncs_called`
 (`prog:function#btf_id`) is filled only when `complete`, so a missing dump never reads as "calls nothing". An empty
-list means "calls no kfunc" only when `dump` is `complete`: on a verifier reject or failed attach (`dump: none`) the
-program was never loaded, so nothing was observed and it must not be scored as a negative.
+list means "calls no kfunc" only when `dump` is `complete`. With `dump: none` nothing was observed, and it must not be
+scored as a negative: on a verifier reject the program was never loaded, and on a failed attach it may have loaded,
+but no attached-program dump was observed.
 
 Replay: `harness.py --replay DIR [TEST ...]` runs the objects, loader and test sources of a `kernel-build` capture
 (see Test VM) on its own kernel image, with nothing rebuilt:
@@ -138,3 +139,55 @@ Unit tests for the classifier: `python3 -m unittest discover -s validation/harne
 
 Test naming: `tests/{pass,fail}/<invariant>_<short_name>.bpf.c`, e.g. `fail/I3_local_on_invalid_cpu.bpf.c`.
 Tests in `pass/` expect `ok`. The upstream `tools/testing/selftests/sched_ext` suite is a good template.
+
+## Results and scoring (D6, D7)
+
+[`scoring/results.py`](scoring/results.py) compares three sources per `(kfunc, invariant)`: the checker's findings,
+the A7 ground truth (`catalog/ground_truth.csv`, `family` rows) and the harness outcomes. It writes
+`docs/report/04-results.md`:
+
+```sh
+python3 validation/scoring/results.py         # score the inputs kept in scoring/inputs/
+python3 validation/scoring/results.py --run   # run checker.execute on the call graph and every catalog family first
+```
+
+Inputs, in [`scoring/inputs/`](scoring/inputs/) so the report can be regenerated:
+- `scoped-findings.json`: the `scoped_findings` envelope of C's `checker.execute` run on main `d1e4e5f`, handed off on
+  #80 (sha256 `75790dc3...aacd8`, validated against `contracts/findings.schema.json`). That run had inputs D cannot
+  recompute locally: the original IR for the idle analysis, and the authenticated capture of run 48583129528 /
+  artifact 16425801557 for the context subjects. `--run` uses only what is in the checkout, so it runs fewer analyzers.
+- `outcomes.jsonl`: the harness outcomes of the same main run 48583129528 (artifact `harness-results`).
+
+`--findings` takes a findings envelope or a whole `checker.execute` report; either is validated before scoring. The
+report's input line carries the sha256 of the findings and ground truth it used, and the report's scope accounting.
+
+A scoped finding covers one access, rule or context, not the whole family: a positive class for one access does not
+discharge the family's other accesses, entry constraints or obligations, and a report's own claims
+(`family_verdicts_claimed`, `accounting`) cannot show that no scope was left out. Until a reviewed producer of
+whole-family results exists, every finding is a scoped diagnostic, whatever the input claims: it is shown per pair
+("scoped only") and counted on its own line, but is left out of coverage, verdicts, mechanisms, class and the
+fail-test columns.
+
+Several findings for one pair merge: verdict `violated` > `unknown` > `holds` > `not_applicable`, mechanisms
+unioned, class as in the ground truth's family rows (`static+runtime` if both appear, `unknown` if any is `unknown`).
+Verdicts and enforcement are scored separately, because the Epic C checkers classify enforcement but report
+`verdict: unknown`.
+
+- **Coverage**: ground-truth `holds` pairs for which the tool gives a class other than `unknown`. The ground truth's
+  `unknown` and `not_applicable` pairs are left out (there is nothing to compare against).
+- **Verdict agreement** over pairs where neither the tool nor the ground truth says `unknown`, and a truth x tool
+  confusion matrix over all pairs. A ground-truth `unknown` is an open question, not a negative label: pairs the tool
+  decides there are listed apart ("tool decided, ground truth open"), as input for A, not as C7 mismatches.
+- **Mechanism precision / recall** and **class agreement** over the covered pairs. `warn` and `lockdep` do not count
+  as enforcement (catalog "Enforcement semantics"), so they are dropped from both sides; a separate line counts
+  covered pairs where the tool lists them. `none` and `unknown` are not mechanisms.
+- **Tests**: a fail test's outcome maps to mechanisms as above (`runtime_error` -> `scx_error`, ...; `warn` also
+  matches `lockdep`, since a failed `lockdep_assert_held()` is a plain WARN). The report says whether the ground truth
+  and the tool list that mechanism for the test's `(kfunc, invariant)`.
+- **Mismatches for C7**: pairs where the tool's verdict, or its class or mechanisms on a covered pair, differ from the
+  ground truth; findings for pairs the ground truth does not have; and fail tests whose mechanism the tool does not
+  report.
+
+The ground truth (`catalog/ground_truth.csv`) comes from A7 (#72).
+
+Unit tests: `python3 -m unittest discover -s validation/scoring`.

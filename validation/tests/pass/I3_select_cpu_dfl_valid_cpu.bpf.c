@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0 */
 /*
- * scxa: invariant=I3 expect=ok kfunc=scx_bpf_select_cpu_dfl rule=I3.idle.cpu_arg
+ * scxa: invariant=I3 expect=ok kfunc=scx_bpf_select_cpu_dfl rule=I3.idle.prev_cpu
  *
  * scx_bpf_select_cpu_dfl() validates prev_cpu before using it; the kernel-supplied prev_cpu passes.
  */
