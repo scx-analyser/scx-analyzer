@@ -21,7 +21,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
-HANDOFF = REPO / "validation/scoring/inputs/scoped-findings.json"
+HANDOFF = REPO / "validation/scoring/inputs/scoped-findings-f196750d.json"
 # harness outcome -> findings `enforcement` values that explain it (validation/README.md).
 # A failed lockdep_assert_held() is a plain WARN, so `warn` also matches a `lockdep` site.
 OUTCOME_MECH = {"verifier_reject": {"verifier", "kfunc_set"}, "runtime_error": {"scx_error"},
