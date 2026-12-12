@@ -16,6 +16,12 @@ python -m checker.execute --callgraph extractor/out/v7.1.callgraph.json \
 
 I1 invokes the merged CPUperf bridge when applicable. I3 invokes the merged
 historical IR producer and C6 adapter with the original supported inputs.
+With the pinned SMT-enabled IR, I3 also checks the two branch-specific
+`scx_idle_cpus.smt` writes at ext_idle.c:103 and :105. These are separate
+plain writes under one idle root: the analysis verifies their historical
+built-in-idle and CPU-validity checks, CPU/mask SSA, and exact branch conditions.
+It does not claim atomic SMT writes, persistent mask truth, complete family
+enforcement or a D7 verdict. Missing or changed evidence stays UNKNOWN.
 Missing components in a partial deployment still fail conservatively; there is
 no fallback that manufactures a producer. Input hashes identify data; the
 entry point confers no assurance or new proof authority. Re-run against a final
