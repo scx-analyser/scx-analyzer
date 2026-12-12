@@ -1,9 +1,10 @@
 # Reproducing the checker: clean clone, models and real inputs
 
-This guide describes published main **064a16e8b1714a1b065084c09715b55741e67e66**
+Sections 1–4 preserve the audited published-main snapshot **064a16e8b1714a1b065084c09715b55741e67e66**
 (December 10, 2026). Kernel policy is Linux v7.1, full commit
 **8cd9520d35a6c38db6567e97dd93b1f11f185dc6**. Later inputs require new identities
-and output files; do not relabel the snapshots below.
+and output files; do not relabel the snapshots below. Section 7 records the newer
+published baseline and frozen experiment; section 5 now uses the verified release.
 
 ## 1. Install without a kernel build
 
@@ -210,7 +211,7 @@ The production interface independently verifies repository/workflow/run/artifact
 association, trusted-main ancestry, pin/configuration, API archive digest,
 manifest and all payload hashes. A local ZIP or consistent hashes alone cannot
 replace it. Install tools in the same environment as Python/gh. On Windows main
-064's API decoder has a known locale edge fixed by pending #95; if running there,
+064's API decoder has a known locale edge later fixed by merged #95; if running that old snapshot,
 `$env:PYTHONUTF8='1'` is required in addition to a real compatible decoder.
 
 ```sh
@@ -295,7 +296,7 @@ trusted-main capture, replace the run/artifact/archive identities as a consisten
 pair, authenticate, resolve, freeze NEW reports/hashes, then hand the exact capture
 identity to Epic D for same-build replay. No expected outcomes/logs are prediction
 inputs. Booted BTF/notes, translated targets, intended rejection reason and positive
-attachment belong to the later experiment. Those observations remain pending.
+attachment belong to the later experiment, now verified separately in section 7.
 
 The first frozen prediction files do not themselves embed an analyzer Git commit;
 keep them unchanged and retain their contemporaneous #84 audit attribution. The
@@ -307,30 +308,63 @@ its changes rather than claiming that the baseline commit alone reproduces it.
 
 ## 5. Historical guard analysis — separate original-IR handoff
 
-No kernel build or installed LLVM is needed to parse the supplied text IR. The
-required reference bundle is `ir-reproduction-bundle.zip`, **2,865,025 bytes**,
-SHA-256 `cd35a2fc2d7f08b08f9594a726105a292eb38a549bb89ae37c888d17e86d7e30`.
-**There is currently no recorded public download URL for it.** Obtain those exact
-bytes from Epic B/Haytam or the project artifact custodian; a missing durable
-handoff is a real submission-reproducibility blocker, not something a CLI flag
-can repair. Save it as `.dist/evidence/idle-reference.zip`:
+No kernel build or installed LLVM is needed to parse the supplied text IR.
+The original four files are now available in the verified
+[IR prerelease](https://github.com/scx-analyser/scx-analyzer/releases/tag/ir-v7.1-8cd9520).
+Use GitHub CLI installed as in section 4. The release archive is
+`scxa-v7.1-ir-artifacts.tar.gz`, **2,736,316 bytes**, SHA-256
+`831db4a9ba94320c0aaad3463ce36bed5089239d21e930b42d325c99fced2b11`.
+It contains only the two IR files, `.config` and `ir-manifest.txt`; obtain the four
+pinned source files separately. No catalog, graph or kernel source tree is bundled.
 
 ```sh
-python -c "import hashlib,pathlib; p=pathlib.Path('.dist/evidence/idle-reference.zip'); assert hashlib.sha256(p.read_bytes()).hexdigest() == 'cd35a2fc2d7f08b08f9594a726105a292eb38a549bb89ae37c888d17e86d7e30'"
-python -m zipfile -e .dist/evidence/idle-reference.zip .dist/evidence/idle-reference
-python -m checker.idle_ir \
-  --build-dir .dist/evidence/idle-reference/build \
-  --source-dir .dist/evidence/idle-reference/source \
-  --catalog catalog/invariants/I3.yaml \
-  --callgraph extractor/out/v7.1.callgraph.json --c6 \
-  --output .dist/repro-results/idle-historical-new.json
+python -c "from pathlib import Path; Path('.dist/evidence').mkdir(parents=True, exist_ok=True); Path('.dist/repro-results').mkdir(parents=True, exist_ok=True)"
+gh release download ir-v7.1-8cd9520 -R scx-analyser/scx-analyzer \
+  -p scxa-v7.1-ir-artifacts.tar.gz -D .dist/evidence
+python -c "import hashlib,pathlib; p=pathlib.Path('.dist/evidence/scxa-v7.1-ir-artifacts.tar.gz'); assert hashlib.sha256(p.read_bytes()).hexdigest() == '831db4a9ba94320c0aaad3463ce36bed5089239d21e930b42d325c99fced2b11'; pathlib.Path('.dist/evidence/idle-build-release').mkdir()"
+python -m tarfile -e .dist/evidence/scxa-v7.1-ir-artifacts.tar.gz .dist/evidence/idle-build-release
 ```
 
-The bundle's `catalog/` and `graph/` directories are versioned pending snapshots;
-**do not copy them over the checkout's published inputs**. The command deliberately
-uses this checkout's graph/catalog. The four source files needed by the producer
-are ext.c, ext_idle.c, include/linux/jump_label.h and arch/x86/include/asm/jump_label.h
-at the pinned commit. Preserve raw file bytes and line endings.
+Fetch exact public source bytes and verify against the bounded producer's source
+identities; no kernel checkout/build or original machine paths are required:
+
+```sh
+python - <<'PY'
+from pathlib import Path
+import hashlib, urllib.request
+from checker.context import SOURCE_COMMIT
+from checker.idle_ir import SOURCES
+source = Path('.dist/evidence/idle-source-release')
+source.mkdir()  # never overwrite a previous handoff
+for name, expected in sorted(SOURCES.items()):
+    url = f'https://raw.githubusercontent.com/torvalds/linux/{SOURCE_COMMIT}/{name}'
+    raw = urllib.request.urlopen(url, timeout=60).read()
+    if hashlib.sha256(raw).hexdigest() != expected:
+        raise ValueError('pinned source identity mismatch: ' + name)
+    target = source / name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with target.open('xb') as out:
+        out.write(raw)
+print('Pinned source bytes verified; no build or producer authentication claimed.')
+PY
+python -m checker.idle_ir \
+  --build-dir .dist/evidence/idle-build-release \
+  --source-dir .dist/evidence/idle-source-release \
+  --catalog catalog/invariants/I3.yaml \
+  --callgraph extractor/out/v7.1.callgraph.json --c6 \
+  --output .dist/repro-results/idle-historical-release-new.json
+```
+
+The release manifest is byte-identical to the published Git blob; Windows Git
+checkout line-ending conversion is not a raw-byte identity check. Its four file
+hashes were independently verified against the original received artifacts.
+This archive is **not** the earlier 2,865,025-byte local
+`ir-reproduction-bundle.zip` (SHA-256 `cd35a2fc2d7f08b08f9594a726105a292eb38a549bb89ae37c888d17e86d7e30`),
+which also contained then-pending catalog/graph snapshots. Do not apply that old
+archive hash to the release, or copy its snapshots over published checkout inputs.
+Preserve source license notices. Release hashes identify bytes, not authenticated
+source-to-IR build provenance. Re-extraction of the entire graph still requires
+suitable source-path mapping; this recipe is for the bounded historical checker.
 
 | Reference input under build/ | SHA-256 |
 |---|---|
@@ -346,8 +380,9 @@ authenticated source-to-binary rebuild. Different IR/configurations fail closed.
 Expected exit **3**. Exact scope: `I3.idle.cpu_arg / test_and_clear`, root
 `scx_bpf_test_and_clear_cpu_idle`, atomic in `scx_idle_test_and_clear_cpu` at
 ext_idle.c:109. Both historical checks are established; persistent mutable truth
-and aggregate C6 remain UNKNOWN. Main's unsplit catalog retains foreign-scope
-uncertainty. #94 splits that scope; it does not automatically justify RUNTIME.
+and aggregate C6 remain UNKNOWN. The section 1–4 baseline's unsplit catalog retains foreign-scope uncertainty.
+Current main includes #94's exact-root split and excludes that foreign scope;
+it does not automatically justify RUNTIME.
 
 The result recomputes CFG/SSA evidence, not just textual event ordering. B8's
 graph does not contain a complete CFG or argument bindings. Re-extracting the
@@ -372,18 +407,236 @@ pin, but do not pretend the IR and D3 capture are one build or configuration.
 | Standalone authenticated context subject | 0 or 3 | Definite scoped permission or UNKNOWN; not observed acceptance |
 | Missing IR with --no-build; ordinary invalid input/collision | 2 | No successful extraction/analysis for that input |
 
-Known main-only edges fixed by pending #95: schema-invalid inputs to some scoped
+In the section 1–4 pre-#95 snapshot, known edges later fixed by merged #95: schema-invalid inputs to some scoped
 CLIs can still traceback, and Windows Actions JSON can need UTF-8 mode. Do not
 weaken authentication to bypass either. The reconstructed unsplit fixture in
 #95 must be described as a **synthetic applicability control**, not an exact
 historical pre-#94 catalog; it inherits the revised predicates/routes. This
 terminology correction is acknowledged without changing the approved code head.
 
-The current published-main clean-clone run without external inputs observed one
-CPUperf analysis and one UNKNOWN finding. A prior complete-input run of pending
+The recorded main-064 clean-clone run without external inputs observed one
+CPUperf analysis and one UNKNOWN finding. A prior complete-input run of then-pending
 #95 code against main-064 data retained four semantic subjects/eight invocation
 records/two context predictions/three flat UNKNOWN findings/zero real C5 paths.
 That compatibility result is **not** relabeled as a run of pure published main.
-Final graph/catalog integration, fresh same-build replay and A7/D7 evaluation
-remain pending. No precision/recall, whole-family HOLDS or kernel-wide proof is
+Graph #97 and the final split catalog are merged. Published-input execution and
+prospective same-build replay are now recorded; final published-main A7/D7
+evaluation awaits owner merges (sections 7–8). No precision/recall, whole-family HOLDS or kernel-wide proof is
 established by passing a schema, model test or these smoke commands.
+
+## 7. Published baseline, frozen predictions and prospective replay (December 10–12)
+
+Current exact main `d1e4e5f9a0dd1d56d916fe34d5306ddf85b9d1bd` includes merged #94
+and the regular merges of
+#95 (`3ab2ff0d7bdd746af92573df4dec79b92aef363f`) and
+#96 (`1aa8b78386af2a7739ff56717b90bb57cd13cf27`), after #92 and graph #97
+(`228db23dde481d5e2e6bb44e7959f7577b9c41fa`). Post-merge CI passed 9/9.
+The graph has 840 events / 202 guards, canonical SHA-256
+`5b7d43a8d0563b981bf51ca37963dc6e10aa9522d1d2e10112914ba3994be4f9`.
+#94 is published: final catalog canonical identity is
+`31dcbd99d5aa3851f2850489ca09ccfd9ffebaade0909fab95c68803082fdfba`.
+Do not relabel earlier 825/187 graph snapshots or pending-catalog records.
+
+The fresh authenticated capture is run **48583129528**, artifact **16425801557**,
+producer `a0425324a0c9cb55b5d9337aae47ae902ac182f8`, archive **31,405,402 bytes**,
+SHA-256 `4c9ec3ab939a90c9ef4d4af785da78ce92f4fe5934d0d3251a4f5218419f0237`.
+It includes the replay-capable loader and captured sources; it does not replace
+or repair the older capture. Production admission checked all 95 payloads,
+main/workflow/run/artifact association and the pinned libbpf 1.8 profile.
+
+At clean analyzer revision `228db23dde481d5e2e6bb44e7959f7577b9c41fa`, independent
+ELF/BTF/member resolution selected scx_bpf_dsq_move_to_local for each program
+(this build: BTF109854). Frozen predictions, before outcome inspection:
+
+| Program | Permission / enforcement | Original frozen prediction SHA-256 |
+|---|---|---|
+| t_enqueue | DENIED / STATIC | 9225f8c24f93755b4d989b2cb188852e9d7fb26fc3590d959326b1c1dc04fe3f |
+| t_dispatch | ALLOWED / STATIC | 69d7620ea91dd3b096534d6a0f005f80fe90d4f68b2ccf787fd86e088ada52d2 |
+
+Freeze index SHA-256:
+`6ad60a1ecb35fbf9ff73b260e5711dd65b5331cb183d1b32e2a3aaa0265af652`.
+Handoff receipt SHA-256:
+`ad3f036147d3b391d92b728b392f4dae1f9a3fb86194d82c34ce7b9c7082893a`.
+The original frozen files remain unchanged; current-main reruns have different
+analyzer/trusted-main provenance and need new output names and receipts. Do not
+use identical prediction hashes as a requirement for a later independently bound run.
+
+To exercise this newer capture, repeat section 4's acquisition, admission and
+freeze procedure with run **48583129528**, artifact **16425801557** and its archive
+hash above, using a fresh directory (e.g. `.dist/evidence/capture-48583129528`).
+Update every run/artifact/directory binding together; never merely replace a hash
+in an old receipt. The existing `checker.execute --context-ci-run ...
+--context-ci-artifact ... --context-program ...` interface performs production
+admission. Do not supply outcomes, verifier logs, expected results or trust flags.
+
+**Retrospective observation, inspected after freezing:** capture-time artifact
+16425183450 records enqueue verifier rejection for “calling kernel function
+scx_bpf_dsq_move_to_local is not allowed”, and successful dispatch attachment with
+a complete translated dump selecting the same target. Object/loader and booted
+BTF/notes identities match. The translated dispatch CALL at instruction 7 also
+matches captured System.map-relative semantics. Both rows have `replay: null`.
+These observations were generated before the freeze and are not prospective
+replay success. A rejected program's missing dump proves no target absence.
+
+**Verified prospective replay:** run **48971003505**, harness revision
+`d1e4e5f9a0dd1d56d916fe34d5306ddf85b9d1bd`, reuses capture run48583129528 /
+artifact16425801557 without recompilation. Replay harness-results artifact
+**16615682200** is **50,060 bytes**, SHA-256
+`62883c63756f4251104d9d752b776899c2410d8b8268c6a3023ce8157f1ce663`.
+Independent verification checked GitHub producer/run/artifact association,
+skipped rebuild steps, all payload identities, captured source Git bindings,
+guest BTF/notes and raw selected verifier/attachment/translated-call evidence.
+
+Both frozen permission predictions are prospectively consistent: enqueue is
+rejected specifically for scx_bpf_dsq_move_to_local; dispatch attaches and its
+translated CALL at instruction7 resolves independently to BTF109854. This is
+**2/2 selected same-build consistency**, not generalization accuracy or prediction
+of whole-program acceptance. All 14 frozen payload hashes remain unchanged; the
+December 10 public freeze precedes the December 12 replay.
+
+All **44 replay outcome labels**, booted identities, dump statuses and kfunc sets
+agree with the original capture. There are 40 complete dumps, four absent after
+verifier rejection, and 216 independently resolved translated kfunc calls.
+Seven reason strings vary (CPU/task/flags, plus FIFO/PRIQ first-error branch);
+both originals are preserved. These are not byte-identical outcomes, 44 analyzer
+predictions or whole-family results. Missing rejected-program dumps do not prove
+that no call existed.
+
+[Verification and exact provenance](https://github.com/scx-analyser/scx-analyzer/pull/92#issuecomment-7651438762)
+are public. A checksum-verified durable evidence package is prepared locally;
+its publication location remains **pending authorization**, not an invented
+download URL. It separates published-main execution, original immutable freeze,
+retrospective outcomes and prospective comparison. Reading those records is
+offline inspection, not a new production admission or rerun. Do not substitute
+the new replay outcomes into the original scoring snapshot.
+
+**Final evaluation placeholder:** final published-input execution and #72
+review are complete (below); await owner merge of the oracle and scope-compatible
+D6/D7 execution. C5 still has zero admitted real paths. No program or
+access subject becomes whole-family HOLDS, precision/recall or kernel-wide safety.
+
+### Final published-input execution
+
+The existing programmatic dispatcher was executed at exact clean main d1e4e5f
+with final catalogs/graph, release IR and authenticated capture. The input pair
+exactly matches the previously tested pending combination; accounting and invocation
+order match too. It produced four semantic subjects, eight invocation records and
+three schema-valid flat UNKNOWN findings. Routing totals 6,667 (5,986 outside-rule,
+502 applicability unresolved, 177 unsupported, one analyzed historical, one analyzed
+unresolved); context accounting separately has two analyzed_scoped. These are not
+proof-coverage or accuracy counts. C5 still has zero admitted real paths.
+
+The final report SHA-256 is
+`0d0f08e7bf6c8568e3c92038b6d4fa0639a04b397e5b6c69c893e451043f0615`;
+the exact findings envelope SHA-256 is
+`75790dc389c87f40702dcfe81639b4b00b9de9230a1ada08ffaf46cd829aacd8`.
+Both context predictions agree with their immutable frozen records. The idle proof
+retains both historical predicates and no foreign select_cpu_prev obligation;
+persistent truth and aggregate enforcement remain UNKNOWN. CPUperf is unresolved.
+
+Equivalent public CLI recipe after acquiring section 5's IR/source and section 7's
+capture objects (use fresh output paths and authenticate live artifact association):
+
+```sh
+git checkout --detach d1e4e5f9a0dd1d56d916fe34d5306ddf85b9d1bd
+python -m checker.execute --callgraph extractor/out/v7.1.callgraph.json \
+  --catalog catalog/invariants/I1.yaml --catalog catalog/invariants/I2.yaml \
+  --catalog catalog/invariants/I3.yaml \
+  --idle-build .dist/evidence/idle-build-release \
+  --idle-source .dist/evidence/idle-source-release \
+  --context-ci-run 48583129528 --context-ci-artifact 16425801557 \
+  --context-program .dist/evidence/capture-48583129528/objects/I1_move_to_local_in_enqueue.bpf.o t_enqueue \
+  --context-program .dist/evidence/capture-48583129528/objects/I1_move_to_local_in_dispatch.bpf.o t_dispatch \
+  --output .dist/repro-results/final-scoped-new.json
+```
+
+This recipe calls the same public dispatcher; it was not run a second time merely
+to duplicate the recorded programmatic execution. Expected CLI exit is 3 for the
+remaining unresolved scopes, not a kernel-safety success code. A later rerun can
+have different trusted-main provenance/report hashes and must not overwrite the
+original freezes. Do not ingest A7 or runtime outcomes as analyzer prediction input.
+
+Regenerated A7 #72 at fdaf5885 was independently reviewed: 318 rows = 177 family,
+131 rule, 10 gap; 186 distinct cited reference strings; manual family verdicts
+80 holds, 10 unknown, 87 not_applicable. These are **oracle statistics**, not C tool
+coverage or accuracy. The generator's Git-blob CSV SHA-256 is
+`01361aa4d0ec670461cc16f5e005ba211d78498c8aa67b09efe93443bb176940`.
+Owner merges of #72/#80 and final published-main D6/D7 evaluation remain pending.
+Prospective same-build replay is verified separately above; preserve the original
+capture-time observations and frozen prediction identities.
+
+## 8. Preliminary D7 reproduction, distinct from full analyzer execution
+
+For the reviewed preliminary snapshot, use D7 #80 commit
+`343bcfc7ebf341f0821588b96a9aab29a0eb5228` and A7 #72 commit
+`fdaf5885efda75cbcd4f84e6636a1e03444fcd7e`. Both were pending PRs when reviewed;
+do not assume these files exist at main d1e4e5f. In a separate clean review copy,
+fetch the exact A7 CSV into a separate directory without merging it into main:
+
+```sh
+git fetch origin pull/80/head:refs/remotes/origin/reproduce-d7
+git worktree add --detach .dist/reproduce-d7 343bcfc7ebf341f0821588b96a9aab29a0eb5228
+```
+
+Obtain the A7 CSV from its exact public Git commit using bytes, preserving its
+SHA-256, then run the scorer without re-running analyzers or a kernel:
+
+```sh
+python - <<'PY'
+from pathlib import Path
+import hashlib, urllib.request
+out = Path('.dist/d7-reproduction')
+out.mkdir()  # fresh output directory
+url = 'https://raw.githubusercontent.com/scx-analyser/scx-analyzer/fdaf5885efda75cbcd4f84e6636a1e03444fcd7e/catalog/ground_truth.csv'
+raw = urllib.request.urlopen(url, timeout=60).read()
+assert hashlib.sha256(raw).hexdigest() == '01361aa4d0ec670461cc16f5e005ba211d78498c8aa67b09efe93443bb176940'
+(out/'ground_truth.csv').write_bytes(raw)
+PY
+python .dist/reproduce-d7/validation/scoring/results.py \
+  --ground-truth .dist/d7-reproduction/ground_truth.csv \
+  --out .dist/d7-reproduction/preliminary-results.md
+```
+
+Expected: 44/44 harness expectations, 23/23 oracle failure-mechanism matches,
+0/80 family classification coverage; precision/recall and decided agreement
+are **undefined**, rendered `0/0 (-)`, not zero accuracy. These checks were
+independently reproduced against the exact snapshots with fourteen passing scorer
+tests. The committed findings Git blob matches handoff SHA-256
+`75790dc389c87f40702dcfe81639b4b00b9de9230a1ada08ffaf46cd829aacd8`;
+outcomes match main run 48583129528 / harness artifact 16425183450, Git-blob
+SHA-256 `2d8780320693f8322dfc3af949221d225286d825325bd6ca9bc08857487e037e`.
+Checkout newline conversion can change file-byte digests without changing parsed
+rows; use Git blobs/original artifacts for committed-byte identity checks.
+
+Do not add `--run` to reproduce the saved artifact-backed handoff. `--run` creates
+a new artifact-free checker.execute result: one bridge invocation/one UNKNOWN,
+no context inputs, no historical IR proof, no real C5 path. It is a separately
+verified smoke check, not an equivalent analysis despite the same 0/80 coverage.
+
+The corrected #80 head always keeps current findings as scoped diagnostics,
+regardless of family_verdicts_claimed or scope-accounting contents. No reviewed
+whole-family producer exists. The original promotion probe and eight independent
+accounting controls now preserve zero family coverage while retaining scoped
+classes. Keep program STATIC predictions and historical witnesses separate from
+the flat UNKNOWN envelope.
+
+These 44 **scoring-input** observations predate prediction freezing and retain
+replay:null. Section 7 records the different prospective replay artifact; it is
+not silently substituted into the scoring input. Both #72 and #80 remain pending
+owner merge, so this recipe is preliminary rather than final published-main D7.
+The docs and durable evidence package remain unpublished local proposals.
+
+
+## Final published CPUperf integration (December 12)
+
+Implementation main: `f196750d4818c0cf262b4390478ce1c30c0f411a` (#99 regular merge). The historical CPUperf extension is now published. Exact artifact-backed execution produced five semantic subjects, ten invocation records, four flat UNKNOWN findings, two historical scopes, 6,667 routing rows and 501 applicability-unresolved rows. C5 admits zero real paths. Routing is accounting, not proof coverage.
+
+CPUperf validates the historical `ops_cpu_valid(sch, cpu, NULL)` requirement at ext.c:9436 for both physical stores corresponding to ext.c:9458. The computed CFG has 36 blocks/57 edges; acquired-path store instruction 142 has 40 structural prefixes and caller-held instruction 198 has five. Both range and possible-mask success branches are necessary, failure successors cannot reach either store, and the checked immutable CPU SSA value derives both rq field addresses. No static-key value or scx_error termination is assumed. Persistent truth, locking, hidden accesses, interference and aggregate enforcement remain UNKNOWN.
+
+The additional pinned sources are kernel/sched/sched.h, arch/x86/include/asm/bitops.h and include/linux/cpumask.h. Their exact SHA-256 identities are enforced by checker.cpuperf_ir.SOURCES; the union with idle_ir.SOURCES comprises seven files. Use the existing --idle-build/--idle-source execution options with the original release and this source union; see checker/README-cpuperf-ir.md. Exit 3 remains expected.
+
+Graph canonical SHA-256: 5b7d43a8d0563b981bf51ca37963dc6e10aa9522d1d2e10112914ba3994be4f9. Combined catalog: 31dcbd99d5aa3851f2850489ca09ccfd9ffebaade0909fab95c68803082fdfba. Execution: 4afd393ff4dc059d72ddd0e44349a18f9a6bf56f749a7d95c00be5a0a9050b85. New findings: 7252ec1bf71b3a72c9c11baa2fbce78558357bfb745862139ec94da16b962471.
+
+[Exact versioned handoff and full provenance](https://github.com/scx-analyser/scx-analyzer/pull/80#issuecomment-7653108996). The old 75790dc3 findings and frozen predictions are preserved. Context permissions/targets and idle evidence are unchanged; reauthentication advances only the trusted-main ancestry anchor. No prospective replay was repeated.
+
+The published scorer and oracle reproduce 0/80 family classification coverage, four scoped diagnostic pairs, 44/44 recorded harness expectation matches, 23/23 oracle reporting-mechanism matches and 0/23 flat tool mechanisms. Undefined precision/agreement denominators remain undefined. These measures describe different evidence; the historical proof does not imply family coverage. The committed 04-results.md still records the earlier three-diagnostic baseline pending Othmane's regeneration from the new handoff.
