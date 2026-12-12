@@ -951,13 +951,13 @@ def _evaluate_i3_root(root: str, graph: dict, catalog: dict, policy: SourcePolic
         from . import idle_ir
         idle_smt_ir = importlib.import_module("checker.idle_smt_ir")
         r_cpu = idle_ir.analyze(build_dir, source_dir, catalog, graph).to_dict()
-        r_smt = idle_smt_ir.analyze(build_dir, source_dir, catalog, graph).to_dict()
+        r_sib = idle_smt_ir.analyze(build_dir, source_dir, catalog, graph, "test_and_clear_smt_siblings").to_dict()
+        r_smt = idle_smt_ir.analyze(build_dir, source_dir, catalog, graph, "test_and_clear_smt_cpu").to_dict()
         if proofs is not None:
             proofs["idle"] = r_cpu
-            proofs["idle_smt"] = r_smt
-        if r_cpu.get("historical_check") != "established" or r_cpu.get("gaps"):
-            return None
-        if r_smt.get("historical_check") != "established" or r_smt.get("gaps"):
+            proofs["idle_smt_siblings"] = r_sib
+            proofs["idle_smt_cpu"] = r_smt
+        if any(r.get("historical_check") != "established" or r.get("gaps") for r in (r_cpu, r_sib, r_smt)):
             return None
         ok_err, _, err_ev = _verify_idle_scx_error_ir(ir_module, ir_di)
         if not ok_err:
