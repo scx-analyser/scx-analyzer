@@ -13,6 +13,8 @@ from .idle_ir import FILE, HELPER, OBLIGATION, PREDICATES, ROOT, RULE, Semantics
 def integrate(result, catalog, graph):
     if result.data.get('root') == 'scx_bpf_cpuperf_set':
         return _cpuperf_integrate(result, catalog, graph)
+    if result.data.get('rule') == 'I3.idle.prev_cpu':
+        return _prev_cpu_integrate(result, catalog, graph)
     if result.data.get('obligation') in ('test_and_clear_smt_siblings', 'test_and_clear_smt_cpu'):
         return _smt_integrate(result, catalog, graph)
     from .enforcement import (AccessSite, Assurance, Basis, Coverage, ExecutionPath, Fact, Mechanism,
@@ -61,6 +63,52 @@ def integrate(result, catalog, graph):
         paths_complete=False, requirements_complete=False, alternatives_complete=False,
         gaps=('static_mechanism_alternatives_unresolved', 'C6_feasible_path_producer_acceptance_pending'))
     return classify(subject, tuple(observations), callgraph=graph, coverage=coverage)
+
+
+def _prev_cpu_integrate(result, catalog, graph):
+    """Keep a proven direct-path historical check separate from family proof."""
+    from . import prev_cpu_ir as prev
+    from .enforcement import (AccessSite, Assurance, Basis, Coverage, ExecutionPath, Fact,
+                              Mechanism, Observation, Provenance, bind_catalog, classify, subject_digest)
+    result.check(catalog, graph)
+    data = result.to_dict()
+    require(data['semantics'] == Semantics.HISTORICAL.value and
+            data['root'] in prev.ROOTS and data['obligation'] in prev.OBLIGATIONS and
+            data['proof']['scope'] == 'direct_select_cpu_from_kfunc_960_only',
+            'unsupported_prev_cpu_subject')
+    access = data['proof']['access']
+    line, field, kind, _ = prev.OBLIGATIONS[data['obligation']]
+    require(data['historical_check'] == 'established' and
+            (access['line'], access['field'], access['kind']) == (line, field, kind),
+            'prev_cpu_historical_proof_missing')
+    provenance = Provenance(SOURCE_VERSION, SOURCE_COMMIT, data['graph_sha256'], data['inputs']['.config'])
+    site = AccessSite(prev.ACCESS, prev.FILE, line, data['event_index'], field,
+                      'idle_cpus' if line == 109 else 'idle_smts', kind)
+    subject = bind_catalog(catalog, data['root'], prev.RULE, site, provenance)
+    require(len(subject.requirements) == 2 and
+            {json.loads(r.expression).get('expr') for r in subject.requirements} == set(prev.PREDICATES),
+            'prev_cpu_C6_conjuncts_changed')
+    root_calls = [(i, e) for i, e in enumerate(graph['nodes'][data['root']].get('events', []))
+                  if e.get('kind') == 'call' and e.get('target') == prev.HELPER]
+    helper_calls = [(i, e) for i, e in enumerate(graph['nodes'][prev.HELPER].get('events', []))
+                    if (e.get('kind'), e.get('target'), e.get('line')) == ('call', prev.ACCESS, 960)]
+    require(len(root_calls) == len(helper_calls) == 1,
+            'prev_cpu_graph_call_path_missing_or_ambiguous')
+    path = ExecutionPath('prev_cpu:direct_960:' + data['root'] + ':' + data['obligation'],
+                         (data['root'], prev.HELPER, prev.ACCESS),
+                         (root_calls[0][0], helper_calls[0][0]))
+    observations = tuple(Observation(subject_digest(subject), requirement, path, site, provenance,
+        Mechanism.GUARD, Fact.ESTABLISHED, Basis.DOMINANCE, Assurance.UNVERIFIED,
+        (SourceReference(prev.FILE, prev.HELPER,
+                         920 if json.loads(requirement.expression)['expr'] == prev.PREDICATES[0] else 923,
+                         920 if json.loads(requirement.expression)['expr'] == prev.PREDICATES[0] else 923),),
+        'Pinned IR establishes this historical check for the direct prev_cpu path at ext_idle.c:960. '
+        'Indirect default selection and complete family protection remain unresolved.')
+        for requirement in subject.requirements)
+    coverage = Coverage(provenance, subject_digest(subject), (path,), Assurance.UNVERIFIED,
+        paths_complete=False, requirements_complete=False, alternatives_complete=False,
+        gaps=tuple(data['limitations']))
+    return classify(subject, observations, callgraph=graph, coverage=coverage)
 
 
 def _smt_integrate(result, catalog, graph):

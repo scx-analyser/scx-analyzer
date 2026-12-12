@@ -22,6 +22,14 @@ plain writes under one idle root: the analysis verifies their historical
 built-in-idle and CPU-validity checks, CPU/mask SSA, and exact branch conditions.
 It does not claim atomic SMT writes, persistent mask truth, complete family
 enforcement or a D7 verdict. Missing or changed evidence stays UNKNOWN.
+The `I3.idle.prev_cpu` profile additionally recomputes the three physical
+idle-mask writes reached by the **direct** `select_cpu_from_kfunc()` continuation
+at ext_idle.c:960 for each of its three catalog roots. The bounded IR proof
+checks the passed `prev_cpu` value, both historical guards and their return
+branches, the exact three-way migration switch, SMT conditions and target
+addresses. The separate `scx_select_cpu_dfl()` call can choose another CPU;
+its paths remain unresolved. These nine scoped witnesses therefore remain
+UNKNOWN for aggregate enforcement and do not establish an I3 family verdict.
 Missing components in a partial deployment still fail conservatively; there is
 no fallback that manufactures a producer. Input hashes identify data; the
 entry point confers no assurance or new proof authority. Re-run against a final
