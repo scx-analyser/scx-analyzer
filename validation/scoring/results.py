@@ -47,18 +47,34 @@ def run_checker(callgraph: Path, catalog_dir: Path, report: Path) -> Path:
     return report
 
 
-def load_findings(path: Path) -> tuple[dict, dict, object]:
+def load_findings(path: Path, *, callgraph: Path | None = None,
+                  catalog_dir: Path | None = None) -> tuple[dict, dict, object]:
     """Family results, scoped diagnostics and scope accounting of a checker.execute report or a bare envelope.
 
     A finding for one access, rule or context does not discharge the rest of its family, and a report's own
-    claims (`family_verdicts_claimed`, `accounting`) cannot show that no scope was left out. Until a reviewed
-    producer of whole-family results exists, every finding is a scoped diagnostic, whatever the input claims.
+    claims (`family_verdicts_claimed`, `accounting`) cannot show that no scope was left out. Family results are
+    admitted ONLY after independent structural verification against the repository's pinned call graph and
+    catalog files via checker.family.verify_family_results(). Scoped findings always remain scoped.
     """
-    data = json.loads(path.read_text())
+    data = json.loads(path.read_text(encoding="utf-8"))
     env = data.get("scoped_findings", data)
-    from checker.runner import validate
+    from checker.runner import load_data, validate
     validate("findings", env)
-    return {}, merge(env["findings"]), data.get("accounting") if env is not data else None
+    scoped = merge(env["findings"])
+    accounting = data.get("accounting") if env is not data else None
+    family = {}
+    if isinstance(data, dict) and "family_results" in data and "family_findings" in data:
+        cg_path = callgraph or (REPO / "extractor/out/v7.1.callgraph.json")
+        cat_dir = catalog_dir or (REPO / "catalog/invariants")
+        cat_files = sorted(cat_dir.glob("I*.yaml"))
+        if cg_path.is_file() and cat_files:
+            from checker.execute import merge_catalogs
+            from checker.family import verify_family_results
+            cg = load_data(cg_path)
+            catalog = merge_catalogs([load_data(p) for p in cat_files])
+            verified = verify_family_results(data, cg, catalog)
+            family = merge(verified)
+    return family, scoped, accounting
 
 
 def merge_class(classes: set) -> str:
@@ -240,16 +256,17 @@ def main(argv=None) -> int:
     if a.run:
         a.findings = run_checker(a.callgraph, a.catalog_dir, a.findings or REPO / "validation/results/execution.json")
     a.findings = a.findings or HANDOFF
-    tool, scoped, accounting = load_findings(a.findings)
+    tool, scoped, accounting = load_findings(a.findings, callgraph=a.callgraph, catalog_dir=a.catalog_dir)
     truth = load_truth(a.ground_truth)
     tests = load_outcomes(a.outcomes)
     s = score(tool, truth, tests)
     rel = lambda p: str(p.resolve().relative_to(REPO)) if p.resolve().is_relative_to(REPO) else str(p)
     sha = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()[:12]
+    scope_prefix = "verified family results + scoped diagnostics, " if tool else "scoped diagnostics only, "
     inputs = {"findings": f"{rel(a.findings)} (sha256 {sha(a.findings)})",
               "ground truth": f"{rel(a.ground_truth)} (sha256 {sha(a.ground_truth)})",
-              "scope": "scoped diagnostics only, " + (f"accounting {json.dumps(accounting, sort_keys=True)}"
-                                               if accounting is not None else "bare envelope, no accounting"),
+              "scope": scope_prefix + (f"accounting {json.dumps(accounting, sort_keys=True)}"
+                                       if accounting is not None else "bare envelope, no accounting"),
               "outcomes": rel(a.outcomes) if tests else "none"}
     a.out.parent.mkdir(parents=True, exist_ok=True)
     a.out.write_text(render(tool, scoped, truth, tests, s, inputs))

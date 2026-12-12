@@ -134,6 +134,59 @@ class Findings(unittest.TestCase):
             with self.assertRaises(Exception):
                 load_findings(write(d, {"kernel_version": "7.1", "findings": [{"kfunc": "k"}]}))
 
+    def test_verified_family_results_admitted_while_scoped_stay_scoped(self):
+        from checker.context import SOURCE_COMMIT, SOURCE_VERSION
+        from checker.execute import merge_catalogs
+        from checker import family as fam
+        from checker.runner import ROOT, load_data
+
+        graph = load_data(ROOT / "extractor/out/v7.1.callgraph.json")
+        catalog = merge_catalogs([load_data(ROOT / f"catalog/invariants/I{i}.yaml") for i in (1, 2, 3)])
+        rules = fam._applicable_rules(catalog, "I1", "scx_bpf_nr_cpu_ids")
+        rids = sorted(r["id"] for r in rules)
+        rule_results = {
+            r["id"]: {"status": "discharged",
+                      "mechanisms": ["verifier"] if r["id"] == "I1.bpf_spin_lock.no_calls" else ["kfunc_set", "verifier"],
+                      "obligations": {}, "gaps": []}
+            for r in rules
+        }
+        scopes = [{"family": "I1", "root": "scx_bpf_nr_cpu_ids", "rule": rid, "obligation": None,
+                   "status": "discharged"} for rid in rids]
+        entry = {
+            "kfunc": "scx_bpf_nr_cpu_ids", "invariant": "I1", "verdict": "unknown",
+            "static_or_runtime": "static", "mechanisms": ["kfunc_set", "verifier"],
+            "excluded_phases": ["runtime"], "applicable_rules": rids, "rule_results": rule_results,
+            "unmodeled_writes": [], "unresolved_facets": [],
+            "provenance": {"version": SOURCE_VERSION, "commit": SOURCE_COMMIT,
+                           "source_files": dict(fam.POLICY_SOURCES)},
+            "evidence": [{"function": "scx_kfunc_ids_any", "file": "kernel/sched/ext.c", "line": 9784, "detail": "btf"}],
+            "explanation": "verified I1 family result",
+        }
+        rep = {
+            "format": "scxa.scoped-execution.v1",
+            "source": {"version": SOURCE_VERSION, "commit": SOURCE_COMMIT},
+            "graph_sha256": fam.graph_digest(graph),
+            "catalog_sha256": fam.graph_digest(catalog),
+            "scopes": scopes,
+            "accounting": {"discharged": len(scopes)},
+            "scoped_findings": {"kernel_version": SOURCE_VERSION, "findings": [ACCESS]},
+            "family_results": [entry],
+            "family_findings": {"kernel_version": SOURCE_VERSION, "findings": [fam._to_finding(entry)]},
+            "family_verdicts_claimed": False,
+        }
+        with tempfile.TemporaryDirectory() as d:
+            tool, scoped, _ = load_findings(write(d, rep))
+        self.assertEqual(set(tool), {("scx_bpf_nr_cpu_ids", "I1")})
+        self.assertEqual(tool["scx_bpf_nr_cpu_ids", "I1"]["static_or_runtime"], "static")
+        self.assertEqual(set(scoped), {("k", "I1")})  # scoped stays strictly scoped!
+
+        # Tampering with applicable rules or scope status blocks admission completely.
+        tampered = json.loads(json.dumps(rep))
+        tampered["scopes"][0]["status"] = "unsupported"
+        with tempfile.TemporaryDirectory() as d:
+            tool_bad, _, _ = load_findings(write(d, tampered))
+        self.assertEqual(tool_bad, {})
+
 
 if __name__ == "__main__":
     unittest.main()
