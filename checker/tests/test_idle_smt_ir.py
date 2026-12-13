@@ -135,7 +135,9 @@ class ActualIdleSMTTests(unittest.TestCase):
         with patch('checker.checkers._REGISTRY', {}):
             result=execute.execute(self.graph,[self.catalog],idle_build=self.build,idle_source=self.source)
         self.assertEqual(result['dispatchers'],['I3'])
-        self.assertEqual(len([x for x in result['analyzer_invocations'] if 'historical CFG/SSA' in x]),4)
+        for profile in ('idle', 'idle_smt_siblings', 'idle_smt_cpu', 'cpuperf'):
+            self.assertIn('I3.' + profile + '_ir (historical CFG/SSA analysis)',
+                          result['analyzer_invocations'])
         for ob in smt.PROFILES:
             rows=[r for r in result['scopes'] if (r['root'],r['rule'],r['obligation']) ==
                   (smt.ROOT,smt.RULE,ob)]

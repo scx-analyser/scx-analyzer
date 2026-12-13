@@ -206,6 +206,13 @@ def execute(graph, catalogs, *, idle_build=None, idle_source=None, source_dir=No
              ('scx_bpf_test_and_clear_cpu_idle', 'I3.idle.cpu_arg', 'test_and_clear_smt_cpu')),
             ('cpuperf', 'checker.cpuperf_ir', ('scx_bpf_cpuperf_set', 'I3.cpu_arg.cpuperf_set', 'cpuperf_target')),
         ]
+        # One bounded producer handles the cross-product. These are direct
+        # ext_idle.c:960 paths; indirect default selection remains unresolved.
+        if _available('checker.prev_cpu_ir'):
+            from .prev_cpu_ir import ROOTS, OBLIGATIONS, RULE
+            profiles.extend((('prev_cpu:' + root + ':' + obligation, 'checker.prev_cpu_ir',
+                              (root, RULE, obligation))
+                             for root in ROOTS for obligation in OBLIGATIONS))
         for key, module, target in profiles:
             if not any((r['root'],r['rule'],r['obligation']) == target and r['status'] in
                        ('unsupported','applicability_unresolved') for r in rows):
@@ -216,9 +223,13 @@ def execute(graph, catalogs, *, idle_build=None, idle_source=None, source_dir=No
             from importlib import import_module
             from .idle_enforcement import checker_factory
             producer = import_module(module)
-            result = (producer.analyze(Path(idle_build), Path(idle_source), c, g, target[2])
-                      if module == 'checker.idle_smt_ir' else
-                      producer.analyze(Path(idle_build), Path(idle_source), c, g))
+            if module == 'checker.prev_cpu_ir':
+                result = producer.analyze(Path(idle_build), Path(idle_source), c, g,
+                                          target[0], target[2])
+            elif module == 'checker.idle_smt_ir':
+                result = producer.analyze(Path(idle_build), Path(idle_source), c, g, target[2])
+            else:
+                result = producer.analyze(Path(idle_build), Path(idle_source), c, g)
             calls.append('I3.'+key+'_ir (historical CFG/SSA analysis)')
             proofs[key] = result.to_dict()
             if result.data['historical_check'] != 'established':
@@ -226,7 +237,12 @@ def execute(graph, catalogs, *, idle_build=None, idle_source=None, source_dir=No
                 continue
             findings.extend(checker_factory(result)(g, c))
             calls.append('I3.C6.classify')
-            mark(*target, 'analyzed_historical', 'all bound historical checks established; aggregate enforcement unresolved')
+            if module == 'checker.prev_cpu_ir':
+                mark(*target, 'analyzed_unresolved',
+                     'direct ext_idle.c:960 historical check established; indirect default-selector paths unresolved')
+            else:
+                mark(*target, 'analyzed_historical',
+                     'all bound historical checks established; aggregate enforcement unresolved')
         return findings
 
     for family, dispatcher in [('I1',dispatch_i1),('I2',dispatch_i2),('I3',dispatch_i3)]:
