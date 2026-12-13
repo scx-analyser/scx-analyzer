@@ -12,8 +12,9 @@ REPO = Path(__file__).resolve().parents[2]
 INPUTS = ["extractor/out/v7.1.callgraph.json", "catalog/ground_truth.csv",
           "catalog/invariants/I1.yaml", "catalog/invariants/I2.yaml", "catalog/invariants/I3.yaml",
           "checker/family.py"]
-IR = ["kernel/sched/build_policy.ll", "kernel/sched/core.ll", "ir-manifest.txt"]
-SOURCES = ["kernel/sched/ext.c", "kernel/sched/ext_idle.c", "kernel/sched/ext_internal.h"]
+IR = ["kernel/sched/build_policy.ll", "kernel/sched/core.ll", "ir-manifest.txt", ".config"]
+SOURCES = ["kernel/sched/ext.c", "kernel/sched/ext_idle.c", "kernel/sched/ext_internal.h", "kernel/sched/ext.h",
+           "kernel/bpf/verifier.c", "kernel/bpf/btf.c", "include/linux/btf.h"]
 
 
 def sha256(path: Path) -> str | None:
