@@ -267,10 +267,10 @@ def render(tool: dict, scoped: dict, truth: dict, tests: list[dict], s: dict, in
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--run", action="store_true", help="run checker.execute first and score its findings")
+    ap.add_argument("--run", action="store_true", help="run checker.execute first and score its findings; needs --source-dir and --build-dir")
     ap.add_argument("--callgraph", type=Path, default=REPO / "extractor/out/v7.1.callgraph.json")
     ap.add_argument("--catalog-dir", type=Path, default=REPO / "catalog/invariants")
-    ap.add_argument("--findings", type=Path, help="default: the C handoff, or with --run validation/results/execution.json")
+    ap.add_argument("--findings", type=Path, help="default: scoring/inputs/family-execution-b684a3b.json, or with --run validation/results/execution.json")
     ap.add_argument("--source-dir", type=Path, default=None,
                     help="pinned v7.1 Linux source tree for deterministic family-result recomputation")
     ap.add_argument("--build-dir", type=Path, default=None,
@@ -282,6 +282,9 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     if (a.source_dir is None) != (a.build_dir is None):
         sys.exit("results: --source-dir and --build-dir must be provided together")
+    if a.run and a.source_dir is None:
+        # Without the artifacts checker.execute produces no family results, so the report would read 0/80.
+        sys.exit("results: --run needs --source-dir and --build-dir (validation/README.md)")
     if a.run:
         a.findings = run_checker(
             a.callgraph, a.catalog_dir, a.findings or REPO / "validation/results/execution.json",

@@ -216,6 +216,14 @@ class Findings(unittest.TestCase):
             self.assertIn("none were admitted", str(cm.exception.code))
             self.assertFalse(out.exists())
 
+    def test_run_without_artifacts_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "04.md"
+            with self.assertRaises(SystemExit) as cm:
+                main(["--run", "--findings", str(Path(d) / "x.json"), "-o", str(out)])
+            self.assertIn("--run needs", str(cm.exception.code))
+            self.assertFalse(out.exists())
+
     def test_forged_cpuperf_set_i1_report_rejected_even_with_real_artifacts(self):
         import os
         from checker import family as fam
