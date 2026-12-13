@@ -1,0 +1,1610 @@
+{
+ "admitted": [
+  [
+   "bpf_iter_scx_dsq_new",
+   "I1"
+  ],
+  [
+   "scx_bpf_cpu_curr",
+   "I1"
+  ],
+  [
+   "scx_bpf_cpu_node",
+   "I1"
+  ],
+  [
+   "scx_bpf_cpu_rq",
+   "I1"
+  ],
+  [
+   "scx_bpf_cpuperf_cap",
+   "I1"
+  ],
+  [
+   "scx_bpf_cpuperf_cur",
+   "I1"
+  ],
+  [
+   "scx_bpf_cpuperf_set",
+   "I3"
+  ],
+  [
+   "scx_bpf_create_dsq",
+   "I1"
+  ],
+  [
+   "scx_bpf_dispatch_cancel",
+   "I1"
+  ],
+  [
+   "scx_bpf_dispatch_nr_slots",
+   "I1"
+  ],
+  [
+   "scx_bpf_dsq_move_set_slice",
+   "I1"
+  ],
+  [
+   "scx_bpf_dsq_move_set_vtime",
+   "I1"
+  ],
+  [
+   "scx_bpf_dsq_nr_queued",
+   "I1"
+  ],
+  [
+   "scx_bpf_dsq_peek",
+   "I1"
+  ],
+  [
+   "scx_bpf_events",
+   "I1"
+  ],
+  [
+   "scx_bpf_get_idle_cpumask",
+   "I1"
+  ],
+  [
+   "scx_bpf_get_idle_cpumask_node",
+   "I1"
+  ],
+  [
+   "scx_bpf_get_idle_smtmask",
+   "I1"
+  ],
+  [
+   "scx_bpf_get_idle_smtmask_node",
+   "I1"
+  ],
+  [
+   "scx_bpf_get_online_cpumask",
+   "I1"
+  ],
+  [
+   "scx_bpf_get_possible_cpumask",
+   "I1"
+  ],
+  [
+   "scx_bpf_kick_cpu",
+   "I1"
+  ],
+  [
+   "scx_bpf_kick_cpu",
+   "I3"
+  ],
+  [
+   "scx_bpf_locked_rq",
+   "I1"
+  ],
+  [
+   "scx_bpf_now",
+   "I1"
+  ],
+  [
+   "scx_bpf_nr_cpu_ids",
+   "I1"
+  ],
+  [
+   "scx_bpf_nr_node_ids",
+   "I1"
+  ],
+  [
+   "scx_bpf_put_cpumask",
+   "I1"
+  ],
+  [
+   "scx_bpf_put_idle_cpumask",
+   "I1"
+  ],
+  [
+   "scx_bpf_task_cpu",
+   "I1"
+  ],
+  [
+   "scx_bpf_task_running",
+   "I1"
+  ],
+  [
+   "scx_bpf_test_and_clear_cpu_idle",
+   "I3"
+  ]
+ ],
+ "wrong": [],
+ "pairs": [
+  {
+   "kfunc": "__scx_bpf_dsq_insert_vtime",
+   "family": "I1",
+   "status": "not covered",
+   "blocker": "protection",
+   "state": {
+    "rules": [
+     {
+      "id": "I1.dsq_insert.commit_guards",
+      "status": "source_verified",
+      "role": "protection"
+     },
+     {
+      "id": "I1.task_slice_vtime.unlocked_writers",
+      "status": "draft",
+      "role": "protection"
+     },
+     {
+      "id": "I1.dsq_insert.context",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.bpf_spin_lock.no_calls",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.prog_type.gate",
+      "status": "source_verified",
+      "role": "entry_state"
+     }
+    ]
+   }
+  },
+  {
+   "kfunc": "__scx_bpf_dsq_insert_vtime",
+   "family": "I2",
+   "status": "not covered",
+   "blocker": "no_checker",
+   "state": null
+  },
+  {
+   "kfunc": "__scx_bpf_dsq_insert_vtime",
+   "family": "I3",
+   "status": "not covered",
+   "blocker": "no_i3_proof",
+   "state": {
+    "rules": [
+     {
+      "id": "I3.dsq_id.vtime_ordering",
+      "status": "source_verified",
+      "role": "protection"
+     },
+     {
+      "id": "I3.enq_flags.dsq_insert",
+      "status": "source_verified",
+      "role": "protection"
+     }
+    ]
+   }
+  },
+  {
+   "kfunc": "__scx_bpf_select_cpu_and",
+   "family": "I1",
+   "status": "not covered",
+   "blocker": "predicate",
+   "state": {
+    "rules": [
+     {
+      "id": "I1.select_cpu.context",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.bpf_spin_lock.no_calls",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.prog_type.gate",
+      "status": "source_verified",
+      "role": "entry_state"
+     }
+    ],
+    "rule_gaps": [
+     "unsupported_entry_state_predicate:!this_rq()->scx.in_select_cpu || p == current->scx.kf_tasks[0] || p == current->scx.kf_tasks[1]",
+     "unsupported_entry_state_predicate:!scx_locked_rq() || task_rq(p) == scx_locked_rq()"
+    ]
+   }
+  },
+  {
+   "kfunc": "__scx_bpf_select_cpu_and",
+   "family": "I3",
+   "status": "not covered",
+   "blocker": "draft",
+   "state": {
+    "rules": [
+     {
+      "id": "I3.idle.prev_cpu",
+      "status": "source_verified",
+      "role": "protection"
+     },
+     {
+      "id": "I3.idle.kfunc_allowed_mask",
+      "status": "draft",
+      "role": "protection"
+     }
+    ]
+   }
+  },
+  {
+   "kfunc": "bpf_iter_scx_dsq_destroy",
+   "family": "I1",
+   "status": "not covered",
+   "blocker": "unproved_effects",
+   "state": {
+    "rules": [
+     {
+      "id": "I1.any.context",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.bpf_spin_lock.no_calls",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.prog_type.gate",
+      "status": "source_verified",
+      "role": "entry_state"
+     }
+    ],
+    "rule_gaps": [],
+    "audit": {
+     "nodes": 1,
+     "writes": 0,
+     "locks": 2,
+     "asserts": 0,
+     "indirects": 0,
+     "boundaries": 0,
+     "externals": 0,
+     "missing_events": 0
+    }
+   }
+  },
+  {
+   "kfunc": "bpf_iter_scx_dsq_new",
+   "family": "I1",
+   "status": "automated",
+   "blocker": null
+  },
+  {
+   "kfunc": "bpf_iter_scx_dsq_next",
+   "family": "I1",
+   "status": "not covered",
+   "blocker": "unproved_effects",
+   "state": {
+    "rules": [
+     {
+      "id": "I1.any.context",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.bpf_spin_lock.no_calls",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.prog_type.gate",
+      "status": "source_verified",
+      "role": "entry_state"
+     }
+    ],
+    "rule_gaps": [],
+    "audit": {
+     "nodes": 4,
+     "writes": 0,
+     "locks": 2,
+     "asserts": 2,
+     "indirects": 0,
+     "boundaries": 0,
+     "externals": 0,
+     "missing_events": 0
+    }
+   }
+  },
+  {
+   "kfunc": "scx_bpf_cpu_curr",
+   "family": "I1",
+   "status": "automated",
+   "blocker": null
+  },
+  {
+   "kfunc": "scx_bpf_cpu_node",
+   "family": "I1",
+   "status": "automated",
+   "blocker": null
+  },
+  {
+   "kfunc": "scx_bpf_cpu_rq",
+   "family": "I1",
+   "status": "automated",
+   "blocker": null
+  },
+  {
+   "kfunc": "scx_bpf_cpuperf_cap",
+   "family": "I1",
+   "status": "automated",
+   "blocker": null
+  },
+  {
+   "kfunc": "scx_bpf_cpuperf_cur",
+   "family": "I1",
+   "status": "automated",
+   "blocker": null
+  },
+  {
+   "kfunc": "scx_bpf_cpuperf_set",
+   "family": "I1",
+   "status": "not covered",
+   "blocker": "protection",
+   "state": {
+    "rules": [
+     {
+      "id": "I1.rq_scx.rq_lock",
+      "status": "source_verified",
+      "role": "protection"
+     },
+     {
+      "id": "I1.any.context",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.bpf_spin_lock.no_calls",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.prog_type.gate",
+      "status": "source_verified",
+      "role": "entry_state"
+     }
+    ]
+   }
+  },
+  {
+   "kfunc": "scx_bpf_cpuperf_set",
+   "family": "I3",
+   "status": "automated",
+   "blocker": null
+  },
+  {
+   "kfunc": "scx_bpf_create_dsq",
+   "family": "I1",
+   "status": "automated",
+   "blocker": null
+  },
+  {
+   "kfunc": "scx_bpf_dispatch_cancel",
+   "family": "I1",
+   "status": "automated",
+   "blocker": null
+  },
+  {
+   "kfunc": "scx_bpf_dispatch_nr_slots",
+   "family": "I1",
+   "status": "automated",
+   "blocker": null
+  },
+  {
+   "kfunc": "scx_bpf_dsq_insert",
+   "family": "I1",
+   "status": "not covered",
+   "blocker": "protection",
+   "state": {
+    "rules": [
+     {
+      "id": "I1.dsq_insert.commit_guards",
+      "status": "source_verified",
+      "role": "protection"
+     },
+     {
+      "id": "I1.task_slice_vtime.unlocked_writers",
+      "status": "draft",
+      "role": "protection"
+     },
+     {
+      "id": "I1.dsq_insert.context",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.bpf_spin_lock.no_calls",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.prog_type.gate",
+      "status": "source_verified",
+      "role": "entry_state"
+     }
+    ]
+   }
+  },
+  {
+   "kfunc": "scx_bpf_dsq_insert",
+   "family": "I2",
+   "status": "not covered",
+   "blocker": "no_checker",
+   "state": null
+  },
+  {
+   "kfunc": "scx_bpf_dsq_insert",
+   "family": "I3",
+   "status": "not covered",
+   "blocker": "no_i3_proof",
+   "state": {
+    "rules": [
+     {
+      "id": "I3.dsq_id.vtime_ordering",
+      "status": "source_verified",
+      "role": "protection"
+     },
+     {
+      "id": "I3.enq_flags.dsq_insert",
+      "status": "source_verified",
+      "role": "protection"
+     }
+    ]
+   }
+  },
+  {
+   "kfunc": "scx_bpf_dsq_insert___v2",
+   "family": "I1",
+   "status": "not covered",
+   "blocker": "protection",
+   "state": {
+    "rules": [
+     {
+      "id": "I1.dsq_insert.commit_guards",
+      "status": "source_verified",
+      "role": "protection"
+     },
+     {
+      "id": "I1.task_slice_vtime.unlocked_writers",
+      "status": "draft",
+      "role": "protection"
+     },
+     {
+      "id": "I1.dsq_insert.context",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.bpf_spin_lock.no_calls",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.prog_type.gate",
+      "status": "source_verified",
+      "role": "entry_state"
+     }
+    ]
+   }
+  },
+  {
+   "kfunc": "scx_bpf_dsq_insert___v2",
+   "family": "I2",
+   "status": "not covered",
+   "blocker": "no_checker",
+   "state": null
+  },
+  {
+   "kfunc": "scx_bpf_dsq_insert___v2",
+   "family": "I3",
+   "status": "not covered",
+   "blocker": "no_i3_proof",
+   "state": {
+    "rules": [
+     {
+      "id": "I3.dsq_id.vtime_ordering",
+      "status": "source_verified",
+      "role": "protection"
+     },
+     {
+      "id": "I3.enq_flags.dsq_insert",
+      "status": "source_verified",
+      "role": "protection"
+     }
+    ]
+   }
+  },
+  {
+   "kfunc": "scx_bpf_dsq_insert_vtime",
+   "family": "I1",
+   "status": "not covered",
+   "blocker": "protection",
+   "state": {
+    "rules": [
+     {
+      "id": "I1.dsq_insert.commit_guards",
+      "status": "source_verified",
+      "role": "protection"
+     },
+     {
+      "id": "I1.task_slice_vtime.unlocked_writers",
+      "status": "draft",
+      "role": "protection"
+     },
+     {
+      "id": "I1.dsq_insert.context",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.bpf_spin_lock.no_calls",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.prog_type.gate",
+      "status": "source_verified",
+      "role": "entry_state"
+     }
+    ]
+   }
+  },
+  {
+   "kfunc": "scx_bpf_dsq_insert_vtime",
+   "family": "I2",
+   "status": "not covered",
+   "blocker": "no_checker",
+   "state": null
+  },
+  {
+   "kfunc": "scx_bpf_dsq_insert_vtime",
+   "family": "I3",
+   "status": "not covered",
+   "blocker": "no_i3_proof",
+   "state": {
+    "rules": [
+     {
+      "id": "I3.dsq_id.vtime_ordering",
+      "status": "source_verified",
+      "role": "protection"
+     },
+     {
+      "id": "I3.enq_flags.dsq_insert",
+      "status": "source_verified",
+      "role": "protection"
+     }
+    ]
+   }
+  },
+  {
+   "kfunc": "scx_bpf_dsq_move",
+   "family": "I1",
+   "status": "not covered",
+   "blocker": "protection",
+   "state": {
+    "rules": [
+     {
+      "id": "I1.nonlocal_dsq.dsq_lock",
+      "status": "source_verified",
+      "role": "protection"
+     },
+     {
+      "id": "I1.local_dsq.rq_lock",
+      "status": "source_verified",
+      "role": "protection"
+     },
+     {
+      "id": "I1.rq_scx.rq_lock",
+      "status": "source_verified",
+      "role": "protection"
+     },
+     {
+      "id": "I1.dsq_move.slice_vtime",
+      "status": "source_verified",
+      "role": "protection"
+     },
+     {
+      "id": "I1.dsq_move.context",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.bpf_spin_lock.no_calls",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.prog_type.gate",
+      "status": "source_verified",
+      "role": "entry_state"
+     }
+    ]
+   }
+  },
+  {
+   "kfunc": "scx_bpf_dsq_move",
+   "family": "I2",
+   "status": "not covered",
+   "blocker": "no_checker",
+   "state": null
+  },
+  {
+   "kfunc": "scx_bpf_dsq_move",
+   "family": "I3",
+   "status": "not covered",
+   "blocker": "no_i3_proof",
+   "state": {
+    "rules": [
+     {
+      "id": "I3.affinity.remote_local_dsq",
+      "status": "source_verified",
+      "role": "protection"
+     },
+     {
+      "id": "I3.dsq_id.dispatch_target",
+      "status": "source_verified",
+      "role": "protection"
+     },
+     {
+      "id": "I3.dsq_id.vtime_ordering",
+      "status": "source_verified",
+      "role": "protection"
+     }
+    ]
+   }
+  },
+  {
+   "kfunc": "scx_bpf_dsq_move_set_slice",
+   "family": "I1",
+   "status": "automated",
+   "blocker": null
+  },
+  {
+   "kfunc": "scx_bpf_dsq_move_set_vtime",
+   "family": "I1",
+   "status": "automated",
+   "blocker": null
+  },
+  {
+   "kfunc": "scx_bpf_dsq_move_to_local",
+   "family": "I1",
+   "status": "not covered",
+   "blocker": "protection",
+   "state": {
+    "rules": [
+     {
+      "id": "I1.nonlocal_dsq.dsq_lock",
+      "status": "source_verified",
+      "role": "protection"
+     },
+     {
+      "id": "I1.local_dsq.rq_lock",
+      "status": "source_verified",
+      "role": "protection"
+     },
+     {
+      "id": "I1.rq_scx.rq_lock",
+      "status": "source_verified",
+      "role": "protection"
+     },
+     {
+      "id": "I1.ops_state.atomic",
+      "status": "source_verified",
+      "role": "protection"
+     },
+     {
+      "id": "I1.dispatch_only.context",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.bpf_spin_lock.no_calls",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.prog_type.gate",
+      "status": "source_verified",
+      "role": "entry_state"
+     }
+    ]
+   }
+  },
+  {
+   "kfunc": "scx_bpf_dsq_move_to_local",
+   "family": "I2",
+   "status": "not covered",
+   "blocker": "no_checker",
+   "state": null
+  },
+  {
+   "kfunc": "scx_bpf_dsq_move_to_local",
+   "family": "I3",
+   "status": "not covered",
+   "blocker": "no_i3_proof",
+   "state": {
+    "rules": [
+     {
+      "id": "I3.affinity.remote_local_dsq",
+      "status": "source_verified",
+      "role": "protection"
+     },
+     {
+      "id": "I3.dsq_id.dispatch_target",
+      "status": "source_verified",
+      "role": "protection"
+     }
+    ]
+   }
+  },
+  {
+   "kfunc": "scx_bpf_dsq_move_to_local___v2",
+   "family": "I1",
+   "status": "not covered",
+   "blocker": "protection",
+   "state": {
+    "rules": [
+     {
+      "id": "I1.nonlocal_dsq.dsq_lock",
+      "status": "source_verified",
+      "role": "protection"
+     },
+     {
+      "id": "I1.local_dsq.rq_lock",
+      "status": "source_verified",
+      "role": "protection"
+     },
+     {
+      "id": "I1.rq_scx.rq_lock",
+      "status": "source_verified",
+      "role": "protection"
+     },
+     {
+      "id": "I1.ops_state.atomic",
+      "status": "source_verified",
+      "role": "protection"
+     },
+     {
+      "id": "I1.dispatch_only.context",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.bpf_spin_lock.no_calls",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.prog_type.gate",
+      "status": "source_verified",
+      "role": "entry_state"
+     }
+    ]
+   }
+  },
+  {
+   "kfunc": "scx_bpf_dsq_move_to_local___v2",
+   "family": "I2",
+   "status": "not covered",
+   "blocker": "no_checker",
+   "state": null
+  },
+  {
+   "kfunc": "scx_bpf_dsq_move_to_local___v2",
+   "family": "I3",
+   "status": "not covered",
+   "blocker": "no_i3_proof",
+   "state": {
+    "rules": [
+     {
+      "id": "I3.affinity.remote_local_dsq",
+      "status": "source_verified",
+      "role": "protection"
+     },
+     {
+      "id": "I3.dsq_id.dispatch_target",
+      "status": "source_verified",
+      "role": "protection"
+     }
+    ]
+   }
+  },
+  {
+   "kfunc": "scx_bpf_dsq_move_vtime",
+   "family": "I1",
+   "status": "not covered",
+   "blocker": "protection",
+   "state": {
+    "rules": [
+     {
+      "id": "I1.nonlocal_dsq.dsq_lock",
+      "status": "source_verified",
+      "role": "protection"
+     },
+     {
+      "id": "I1.local_dsq.rq_lock",
+      "status": "source_verified",
+      "role": "protection"
+     },
+     {
+      "id": "I1.rq_scx.rq_lock",
+      "status": "source_verified",
+      "role": "protection"
+     },
+     {
+      "id": "I1.dsq_move.slice_vtime",
+      "status": "source_verified",
+      "role": "protection"
+     },
+     {
+      "id": "I1.dsq_move.context",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.bpf_spin_lock.no_calls",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.prog_type.gate",
+      "status": "source_verified",
+      "role": "entry_state"
+     }
+    ]
+   }
+  },
+  {
+   "kfunc": "scx_bpf_dsq_move_vtime",
+   "family": "I2",
+   "status": "not covered",
+   "blocker": "no_checker",
+   "state": null
+  },
+  {
+   "kfunc": "scx_bpf_dsq_move_vtime",
+   "family": "I3",
+   "status": "not covered",
+   "blocker": "no_i3_proof",
+   "state": {
+    "rules": [
+     {
+      "id": "I3.affinity.remote_local_dsq",
+      "status": "source_verified",
+      "role": "protection"
+     },
+     {
+      "id": "I3.dsq_id.dispatch_target",
+      "status": "source_verified",
+      "role": "protection"
+     },
+     {
+      "id": "I3.dsq_id.vtime_ordering",
+      "status": "source_verified",
+      "role": "protection"
+     }
+    ]
+   }
+  },
+  {
+   "kfunc": "scx_bpf_dsq_nr_queued",
+   "family": "I1",
+   "status": "automated",
+   "blocker": null
+  },
+  {
+   "kfunc": "scx_bpf_dsq_peek",
+   "family": "I1",
+   "status": "automated",
+   "blocker": null
+  },
+  {
+   "kfunc": "scx_bpf_dsq_reenq",
+   "family": "I1",
+   "status": "not covered",
+   "blocker": "unproved_effects",
+   "state": {
+    "rules": [
+     {
+      "id": "I1.any.context",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.bpf_spin_lock.no_calls",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.prog_type.gate",
+      "status": "source_verified",
+      "role": "entry_state"
+     }
+    ],
+    "rule_gaps": [],
+    "audit": {
+     "nodes": 18,
+     "writes": 3,
+     "locks": 4,
+     "asserts": 1,
+     "indirects": 0,
+     "boundaries": 0,
+     "externals": 5,
+     "missing_events": 0
+    }
+   }
+  },
+  {
+   "kfunc": "scx_bpf_dsq_reenq",
+   "family": "I3",
+   "status": "not covered",
+   "blocker": "no_i3_proof",
+   "state": {
+    "rules": [
+     {
+      "id": "I3.dsq_id.dispatch_target",
+      "status": "source_verified",
+      "role": "protection"
+     }
+    ]
+   }
+  },
+  {
+   "kfunc": "scx_bpf_dump_bstr",
+   "family": "I1",
+   "status": "not covered",
+   "blocker": "predicate",
+   "state": {
+    "rules": [
+     {
+      "id": "I1.dump.context",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.bpf_spin_lock.no_calls",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.prog_type.gate",
+      "status": "source_verified",
+      "role": "entry_state"
+     }
+    ],
+    "rule_gaps": [
+     "unsupported_entry_state_predicate:raw_smp_processor_id() == dd->cpu",
+     "callbacks_mismatch:missing=[]:extra=['ops.cgroup_cancel_move', 'ops.cgroup_exit', 'ops.cgroup_init', 'ops.cgroup_move', 'ops.cgroup_prep_move', 'ops.cgroup_set_bandwidth', 'ops.cgroup_set_idle', 'ops.cgroup_set_weight', 'ops.core_sched_before', 'ops.cpu_acquire', 'ops.cpu_offline', 'ops.cpu_online', 'ops.cpu_release', 'ops.dequeue', 'ops.disable', 'ops.dispatch', 'ops.enable', 'ops.enqueue', 'ops.exit', 'ops.exit_task', 'ops.init', 'ops.init_task', 'ops.quiescent', 'ops.runnable', 'ops.running', 'ops.select_cpu', 'ops.set_cpumask', 'ops.set_weight', 'ops.stopping', 'ops.sub_attach', 'ops.sub_detach', 'ops.tick', 'ops.update_idle', 'ops.yield']"
+    ]
+   }
+  },
+  {
+   "kfunc": "scx_bpf_error_bstr",
+   "family": "I1",
+   "status": "not covered",
+   "blocker": "unproved_effects",
+   "state": {
+    "rules": [
+     {
+      "id": "I1.any.context",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.bpf_spin_lock.no_calls",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.prog_type.gate",
+      "status": "source_verified",
+      "role": "entry_state"
+     }
+    ],
+    "rule_gaps": [],
+    "audit": {
+     "nodes": 10,
+     "writes": 0,
+     "locks": 2,
+     "asserts": 0,
+     "indirects": 0,
+     "boundaries": 0,
+     "externals": 6,
+     "missing_events": 0
+    }
+   }
+  },
+  {
+   "kfunc": "scx_bpf_events",
+   "family": "I1",
+   "status": "automated",
+   "blocker": null
+  },
+  {
+   "kfunc": "scx_bpf_exit_bstr",
+   "family": "I1",
+   "status": "not covered",
+   "blocker": "unproved_effects",
+   "state": {
+    "rules": [
+     {
+      "id": "I1.any.context",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.bpf_spin_lock.no_calls",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.prog_type.gate",
+      "status": "source_verified",
+      "role": "entry_state"
+     }
+    ],
+    "rule_gaps": [],
+    "audit": {
+     "nodes": 10,
+     "writes": 0,
+     "locks": 2,
+     "asserts": 0,
+     "indirects": 0,
+     "boundaries": 0,
+     "externals": 6,
+     "missing_events": 0
+    }
+   }
+  },
+  {
+   "kfunc": "scx_bpf_get_idle_cpumask",
+   "family": "I1",
+   "status": "automated",
+   "blocker": null
+  },
+  {
+   "kfunc": "scx_bpf_get_idle_cpumask_node",
+   "family": "I1",
+   "status": "automated",
+   "blocker": null
+  },
+  {
+   "kfunc": "scx_bpf_get_idle_smtmask",
+   "family": "I1",
+   "status": "automated",
+   "blocker": null
+  },
+  {
+   "kfunc": "scx_bpf_get_idle_smtmask_node",
+   "family": "I1",
+   "status": "automated",
+   "blocker": null
+  },
+  {
+   "kfunc": "scx_bpf_get_online_cpumask",
+   "family": "I1",
+   "status": "automated",
+   "blocker": null
+  },
+  {
+   "kfunc": "scx_bpf_get_possible_cpumask",
+   "family": "I1",
+   "status": "automated",
+   "blocker": null
+  },
+  {
+   "kfunc": "scx_bpf_kick_cpu",
+   "family": "I1",
+   "status": "automated",
+   "blocker": null
+  },
+  {
+   "kfunc": "scx_bpf_kick_cpu",
+   "family": "I3",
+   "status": "automated",
+   "blocker": null
+  },
+  {
+   "kfunc": "scx_bpf_locked_rq",
+   "family": "I1",
+   "status": "automated",
+   "blocker": null
+  },
+  {
+   "kfunc": "scx_bpf_now",
+   "family": "I1",
+   "status": "automated",
+   "blocker": null
+  },
+  {
+   "kfunc": "scx_bpf_nr_cpu_ids",
+   "family": "I1",
+   "status": "automated",
+   "blocker": null
+  },
+  {
+   "kfunc": "scx_bpf_nr_node_ids",
+   "family": "I1",
+   "status": "automated",
+   "blocker": null
+  },
+  {
+   "kfunc": "scx_bpf_pick_any_cpu",
+   "family": "I1",
+   "status": "not covered",
+   "blocker": "unproved_effects",
+   "state": {
+    "rules": [
+     {
+      "id": "I1.idle.context",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.bpf_spin_lock.no_calls",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.prog_type.gate",
+      "status": "source_verified",
+      "role": "entry_state"
+     }
+    ],
+    "rule_gaps": [],
+    "audit": {
+     "nodes": 13,
+     "writes": 2,
+     "locks": 0,
+     "asserts": 0,
+     "indirects": 0,
+     "boundaries": 0,
+     "externals": 5,
+     "missing_events": 0
+    }
+   }
+  },
+  {
+   "kfunc": "scx_bpf_pick_any_cpu_node",
+   "family": "I1",
+   "status": "not covered",
+   "blocker": "unproved_effects",
+   "state": {
+    "rules": [
+     {
+      "id": "I1.idle.context",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.bpf_spin_lock.no_calls",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.prog_type.gate",
+      "status": "source_verified",
+      "role": "entry_state"
+     }
+    ],
+    "rule_gaps": [],
+    "audit": {
+     "nodes": 14,
+     "writes": 2,
+     "locks": 0,
+     "asserts": 0,
+     "indirects": 0,
+     "boundaries": 0,
+     "externals": 5,
+     "missing_events": 0
+    }
+   }
+  },
+  {
+   "kfunc": "scx_bpf_pick_idle_cpu",
+   "family": "I1",
+   "status": "not covered",
+   "blocker": "unproved_effects",
+   "state": {
+    "rules": [
+     {
+      "id": "I1.idle.context",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.bpf_spin_lock.no_calls",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.prog_type.gate",
+      "status": "source_verified",
+      "role": "entry_state"
+     }
+    ],
+    "rule_gaps": [],
+    "audit": {
+     "nodes": 13,
+     "writes": 2,
+     "locks": 0,
+     "asserts": 0,
+     "indirects": 0,
+     "boundaries": 0,
+     "externals": 4,
+     "missing_events": 0
+    }
+   }
+  },
+  {
+   "kfunc": "scx_bpf_pick_idle_cpu_node",
+   "family": "I1",
+   "status": "not covered",
+   "blocker": "unproved_effects",
+   "state": {
+    "rules": [
+     {
+      "id": "I1.idle.context",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.bpf_spin_lock.no_calls",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.prog_type.gate",
+      "status": "source_verified",
+      "role": "entry_state"
+     }
+    ],
+    "rule_gaps": [],
+    "audit": {
+     "nodes": 13,
+     "writes": 2,
+     "locks": 0,
+     "asserts": 0,
+     "indirects": 0,
+     "boundaries": 0,
+     "externals": 4,
+     "missing_events": 0
+    }
+   }
+  },
+  {
+   "kfunc": "scx_bpf_put_cpumask",
+   "family": "I1",
+   "status": "automated",
+   "blocker": null
+  },
+  {
+   "kfunc": "scx_bpf_put_idle_cpumask",
+   "family": "I1",
+   "status": "automated",
+   "blocker": null
+  },
+  {
+   "kfunc": "scx_bpf_reenqueue_local___v2",
+   "family": "I1",
+   "status": "not covered",
+   "blocker": "unproved_effects",
+   "state": {
+    "rules": [
+     {
+      "id": "I1.any.context",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.bpf_spin_lock.no_calls",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.prog_type.gate",
+      "status": "source_verified",
+      "role": "entry_state"
+     }
+    ],
+    "rule_gaps": [],
+    "audit": {
+     "nodes": 19,
+     "writes": 3,
+     "locks": 4,
+     "asserts": 1,
+     "indirects": 0,
+     "boundaries": 0,
+     "externals": 5,
+     "missing_events": 0
+    }
+   }
+  },
+  {
+   "kfunc": "scx_bpf_select_cpu_and",
+   "family": "I1",
+   "status": "not covered",
+   "blocker": "predicate",
+   "state": {
+    "rules": [
+     {
+      "id": "I1.select_cpu.context",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.bpf_spin_lock.no_calls",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.prog_type.gate",
+      "status": "source_verified",
+      "role": "entry_state"
+     }
+    ],
+    "rule_gaps": [
+     "unsupported_entry_state_predicate:!this_rq()->scx.in_select_cpu || p == current->scx.kf_tasks[0] || p == current->scx.kf_tasks[1]",
+     "unsupported_entry_state_predicate:!scx_locked_rq() || task_rq(p) == scx_locked_rq()"
+    ]
+   }
+  },
+  {
+   "kfunc": "scx_bpf_select_cpu_and",
+   "family": "I3",
+   "status": "not covered",
+   "blocker": "draft",
+   "state": {
+    "rules": [
+     {
+      "id": "I3.idle.prev_cpu",
+      "status": "source_verified",
+      "role": "protection"
+     },
+     {
+      "id": "I3.idle.kfunc_allowed_mask",
+      "status": "draft",
+      "role": "protection"
+     }
+    ]
+   }
+  },
+  {
+   "kfunc": "scx_bpf_select_cpu_dfl",
+   "family": "I1",
+   "status": "not covered",
+   "blocker": "predicate",
+   "state": {
+    "rules": [
+     {
+      "id": "I1.select_cpu.context",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.bpf_spin_lock.no_calls",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.prog_type.gate",
+      "status": "source_verified",
+      "role": "entry_state"
+     }
+    ],
+    "rule_gaps": [
+     "unsupported_entry_state_predicate:!this_rq()->scx.in_select_cpu || p == current->scx.kf_tasks[0] || p == current->scx.kf_tasks[1]",
+     "unsupported_entry_state_predicate:!scx_locked_rq() || task_rq(p) == scx_locked_rq()"
+    ]
+   }
+  },
+  {
+   "kfunc": "scx_bpf_select_cpu_dfl",
+   "family": "I3",
+   "status": "not covered",
+   "blocker": "no_i3_proof",
+   "state": {
+    "rules": [
+     {
+      "id": "I3.idle.prev_cpu",
+      "status": "source_verified",
+      "role": "protection"
+     }
+    ]
+   }
+  },
+  {
+   "kfunc": "scx_bpf_sub_dispatch",
+   "family": "I1",
+   "status": "not covered",
+   "blocker": "indirect",
+   "state": {
+    "rules": [
+     {
+      "id": "I1.dispatch_only.context",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.bpf_spin_lock.no_calls",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.prog_type.gate",
+      "status": "source_verified",
+      "role": "entry_state"
+     }
+    ],
+    "rule_gaps": [],
+    "audit": {
+     "nodes": 67,
+     "writes": 46,
+     "locks": 25,
+     "asserts": 11,
+     "indirects": 3,
+     "boundaries": 6,
+     "externals": 11,
+     "missing_events": 0
+    }
+   }
+  },
+  {
+   "kfunc": "scx_bpf_task_cgroup",
+   "family": "I1",
+   "status": "not covered",
+   "blocker": "predicate",
+   "state": {
+    "rules": [
+     {
+      "id": "I1.task_cgroup.subject_task",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.bpf_spin_lock.no_calls",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.prog_type.gate",
+      "status": "source_verified",
+      "role": "entry_state"
+     }
+    ],
+    "rule_gaps": [
+     "unsupported_entry_state_predicate:p == current->scx.kf_tasks[0] || p == current->scx.kf_tasks[1]",
+     "callbacks_mismatch:missing=[]:extra=['ops.cgroup_cancel_move', 'ops.cgroup_exit', 'ops.cgroup_init', 'ops.cgroup_prep_move', 'ops.cgroup_set_bandwidth', 'ops.cgroup_set_idle', 'ops.cgroup_set_weight', 'ops.cpu_acquire', 'ops.cpu_offline', 'ops.cpu_online', 'ops.cpu_release', 'ops.dispatch', 'ops.dump', 'ops.dump_cpu', 'ops.dump_task', 'ops.exit', 'ops.init', 'ops.init_task', 'ops.sub_attach', 'ops.sub_detach', 'ops.update_idle']"
+    ]
+   }
+  },
+  {
+   "kfunc": "scx_bpf_task_cpu",
+   "family": "I1",
+   "status": "automated",
+   "blocker": null
+  },
+  {
+   "kfunc": "scx_bpf_task_running",
+   "family": "I1",
+   "status": "automated",
+   "blocker": null
+  },
+  {
+   "kfunc": "scx_bpf_task_set_dsq_vtime",
+   "family": "I1",
+   "status": "not covered",
+   "blocker": "protection",
+   "state": {
+    "rules": [
+     {
+      "id": "I1.task_slice_vtime.unlocked_writers",
+      "status": "draft",
+      "role": "protection"
+     },
+     {
+      "id": "I1.any.context",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.bpf_spin_lock.no_calls",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.prog_type.gate",
+      "status": "source_verified",
+      "role": "entry_state"
+     }
+    ]
+   }
+  },
+  {
+   "kfunc": "scx_bpf_task_set_slice",
+   "family": "I1",
+   "status": "not covered",
+   "blocker": "protection",
+   "state": {
+    "rules": [
+     {
+      "id": "I1.task_slice_vtime.unlocked_writers",
+      "status": "draft",
+      "role": "protection"
+     },
+     {
+      "id": "I1.any.context",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.bpf_spin_lock.no_calls",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.prog_type.gate",
+      "status": "source_verified",
+      "role": "entry_state"
+     }
+    ]
+   }
+  },
+  {
+   "kfunc": "scx_bpf_test_and_clear_cpu_idle",
+   "family": "I1",
+   "status": "not covered",
+   "blocker": "unproved_effects",
+   "state": {
+    "rules": [
+     {
+      "id": "I1.idle.context",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.bpf_spin_lock.no_calls",
+      "status": "source_verified",
+      "role": "entry_state"
+     },
+     {
+      "id": "I1.prog_type.gate",
+      "status": "source_verified",
+      "role": "entry_state"
+     }
+    ],
+    "rule_gaps": [],
+    "audit": {
+     "nodes": 10,
+     "writes": 2,
+     "locks": 0,
+     "asserts": 0,
+     "indirects": 0,
+     "boundaries": 0,
+     "externals": 2,
+     "missing_events": 0
+    }
+   }
+  },
+  {
+   "kfunc": "scx_bpf_test_and_clear_cpu_idle",
+   "family": "I3",
+   "status": "automated",
+   "blocker": null
+  }
+ ]
+}

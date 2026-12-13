@@ -1,0 +1,713 @@
+{
+ "baseline": [
+  [
+   "bpf_iter_scx_dsq_new",
+   "I1"
+  ],
+  [
+   "scx_bpf_cpu_curr",
+   "I1"
+  ],
+  [
+   "scx_bpf_cpu_node",
+   "I1"
+  ],
+  [
+   "scx_bpf_cpu_rq",
+   "I1"
+  ],
+  [
+   "scx_bpf_cpuperf_cap",
+   "I1"
+  ],
+  [
+   "scx_bpf_cpuperf_cur",
+   "I1"
+  ],
+  [
+   "scx_bpf_cpuperf_set",
+   "I3"
+  ],
+  [
+   "scx_bpf_create_dsq",
+   "I1"
+  ],
+  [
+   "scx_bpf_dispatch_cancel",
+   "I1"
+  ],
+  [
+   "scx_bpf_dispatch_nr_slots",
+   "I1"
+  ],
+  [
+   "scx_bpf_dsq_move_set_slice",
+   "I1"
+  ],
+  [
+   "scx_bpf_dsq_move_set_vtime",
+   "I1"
+  ],
+  [
+   "scx_bpf_dsq_nr_queued",
+   "I1"
+  ],
+  [
+   "scx_bpf_dsq_peek",
+   "I1"
+  ],
+  [
+   "scx_bpf_events",
+   "I1"
+  ],
+  [
+   "scx_bpf_get_idle_cpumask",
+   "I1"
+  ],
+  [
+   "scx_bpf_get_idle_cpumask_node",
+   "I1"
+  ],
+  [
+   "scx_bpf_get_idle_smtmask",
+   "I1"
+  ],
+  [
+   "scx_bpf_get_idle_smtmask_node",
+   "I1"
+  ],
+  [
+   "scx_bpf_get_online_cpumask",
+   "I1"
+  ],
+  [
+   "scx_bpf_get_possible_cpumask",
+   "I1"
+  ],
+  [
+   "scx_bpf_kick_cpu",
+   "I1"
+  ],
+  [
+   "scx_bpf_kick_cpu",
+   "I3"
+  ],
+  [
+   "scx_bpf_locked_rq",
+   "I1"
+  ],
+  [
+   "scx_bpf_now",
+   "I1"
+  ],
+  [
+   "scx_bpf_nr_cpu_ids",
+   "I1"
+  ],
+  [
+   "scx_bpf_nr_node_ids",
+   "I1"
+  ],
+  [
+   "scx_bpf_put_cpumask",
+   "I1"
+  ],
+  [
+   "scx_bpf_put_idle_cpumask",
+   "I1"
+  ],
+  [
+   "scx_bpf_task_cpu",
+   "I1"
+  ],
+  [
+   "scx_bpf_task_running",
+   "I1"
+  ],
+  [
+   "scx_bpf_test_and_clear_cpu_idle",
+   "I3"
+  ]
+ ],
+ "rows": [
+  {
+   "id": "N1",
+   "layer": "graph",
+   "mutation": "reorder the graph's nodes (neutral control)",
+   "expected_drop": [],
+   "dropped": [],
+   "added": [],
+   "class_changed": [],
+   "admitted": 32,
+   "strict_provenance": null,
+   "verdict": "unchanged",
+   "error": ""
+  },
+  {
+   "id": "N2",
+   "layer": "IR",
+   "mutation": "append an unused function to build_policy.ll (neutral control)",
+   "expected_drop": [],
+   "dropped": [],
+   "added": [],
+   "class_changed": [],
+   "admitted": 32,
+   "strict_provenance": "0 pairs (ValueError: pinned IR artifact hash mismatch: kernel/sched/build_policy.ll)",
+   "verdict": "unchanged",
+   "error": ""
+  },
+  {
+   "id": "G1",
+   "layer": "graph",
+   "mutation": "add a shared-state write (rq.scx.clock) to scx_bpf_now",
+   "expected_drop": [
+    [
+     "scx_bpf_now",
+     "I1"
+    ]
+   ],
+   "dropped": [
+    [
+     "scx_bpf_now",
+     "I1"
+    ]
+   ],
+   "added": [],
+   "class_changed": [],
+   "admitted": 31,
+   "strict_provenance": null,
+   "verdict": "caught",
+   "error": ""
+  },
+  {
+   "id": "G2",
+   "layer": "graph",
+   "mutation": "add an indirect call (sched_class method) to scx_bpf_now",
+   "expected_drop": [
+    [
+     "scx_bpf_now",
+     "I1"
+    ]
+   ],
+   "dropped": [
+    [
+     "scx_bpf_now",
+     "I1"
+    ]
+   ],
+   "added": [],
+   "class_changed": [],
+   "admitted": 31,
+   "strict_provenance": null,
+   "verdict": "caught",
+   "error": ""
+  },
+  {
+   "id": "G3",
+   "layer": "graph",
+   "mutation": "add a call to a boundary function (set_task_cpu) from scx_bpf_now",
+   "expected_drop": [
+    [
+     "scx_bpf_now",
+     "I1"
+    ]
+   ],
+   "dropped": [
+    [
+     "scx_bpf_now",
+     "I1"
+    ]
+   ],
+   "added": [],
+   "class_changed": [],
+   "admitted": 31,
+   "strict_provenance": null,
+   "verdict": "caught",
+   "error": ""
+  },
+  {
+   "id": "G4",
+   "layer": "graph",
+   "mutation": "add an rq lock acquisition to scx_bpf_now",
+   "expected_drop": [
+    [
+     "scx_bpf_now",
+     "I1"
+    ]
+   ],
+   "dropped": [
+    [
+     "scx_bpf_now",
+     "I1"
+    ]
+   ],
+   "added": [],
+   "class_changed": [],
+   "admitted": 31,
+   "strict_provenance": null,
+   "verdict": "caught",
+   "error": ""
+  },
+  {
+   "id": "G5",
+   "layer": "graph",
+   "mutation": "drop the event list of scx_bpf_now (incomplete extraction)",
+   "expected_drop": [
+    [
+     "scx_bpf_now",
+     "I1"
+    ]
+   ],
+   "dropped": [
+    [
+     "scx_bpf_now",
+     "I1"
+    ]
+   ],
+   "added": [],
+   "class_changed": [],
+   "admitted": 31,
+   "strict_provenance": null,
+   "verdict": "caught",
+   "error": ""
+  },
+  {
+   "id": "G6",
+   "layer": "graph",
+   "mutation": "write event without the matching `writes` entry (contract-inconsistent graph)",
+   "expected_drop": [
+    [
+     "scx_bpf_now",
+     "I1"
+    ]
+   ],
+   "dropped": [],
+   "added": [],
+   "class_changed": [],
+   "admitted": 32,
+   "strict_provenance": null,
+   "verdict": "MISSED",
+   "error": ""
+  },
+  {
+   "id": "C1",
+   "layer": "catalog",
+   "mutation": "mark rule I1.any.context as draft",
+   "expected_drop": [
+    [
+     "bpf_iter_scx_dsq_new",
+     "I1"
+    ],
+    [
+     "scx_bpf_cpu_curr",
+     "I1"
+    ],
+    [
+     "scx_bpf_cpu_rq",
+     "I1"
+    ],
+    [
+     "scx_bpf_cpuperf_cap",
+     "I1"
+    ],
+    [
+     "scx_bpf_cpuperf_cur",
+     "I1"
+    ],
+    [
+     "scx_bpf_dsq_nr_queued",
+     "I1"
+    ],
+    [
+     "scx_bpf_dsq_peek",
+     "I1"
+    ],
+    [
+     "scx_bpf_events",
+     "I1"
+    ],
+    [
+     "scx_bpf_get_online_cpumask",
+     "I1"
+    ],
+    [
+     "scx_bpf_get_possible_cpumask",
+     "I1"
+    ],
+    [
+     "scx_bpf_kick_cpu",
+     "I1"
+    ],
+    [
+     "scx_bpf_now",
+     "I1"
+    ],
+    [
+     "scx_bpf_nr_cpu_ids",
+     "I1"
+    ],
+    [
+     "scx_bpf_nr_node_ids",
+     "I1"
+    ],
+    [
+     "scx_bpf_put_cpumask",
+     "I1"
+    ],
+    [
+     "scx_bpf_task_cpu",
+     "I1"
+    ],
+    [
+     "scx_bpf_task_running",
+     "I1"
+    ]
+   ],
+   "dropped": [
+    [
+     "bpf_iter_scx_dsq_new",
+     "I1"
+    ],
+    [
+     "scx_bpf_cpu_curr",
+     "I1"
+    ],
+    [
+     "scx_bpf_cpu_rq",
+     "I1"
+    ],
+    [
+     "scx_bpf_cpuperf_cap",
+     "I1"
+    ],
+    [
+     "scx_bpf_cpuperf_cur",
+     "I1"
+    ],
+    [
+     "scx_bpf_dsq_nr_queued",
+     "I1"
+    ],
+    [
+     "scx_bpf_dsq_peek",
+     "I1"
+    ],
+    [
+     "scx_bpf_events",
+     "I1"
+    ],
+    [
+     "scx_bpf_get_online_cpumask",
+     "I1"
+    ],
+    [
+     "scx_bpf_get_possible_cpumask",
+     "I1"
+    ],
+    [
+     "scx_bpf_kick_cpu",
+     "I1"
+    ],
+    [
+     "scx_bpf_now",
+     "I1"
+    ],
+    [
+     "scx_bpf_nr_cpu_ids",
+     "I1"
+    ],
+    [
+     "scx_bpf_nr_node_ids",
+     "I1"
+    ],
+    [
+     "scx_bpf_put_cpumask",
+     "I1"
+    ],
+    [
+     "scx_bpf_task_cpu",
+     "I1"
+    ],
+    [
+     "scx_bpf_task_running",
+     "I1"
+    ]
+   ],
+   "added": [],
+   "class_changed": [],
+   "admitted": 15,
+   "strict_provenance": null,
+   "verdict": "caught",
+   "error": ""
+  },
+  {
+   "id": "C2",
+   "layer": "catalog",
+   "mutation": "claim ops.enqueue may call the dispatch-only kfuncs",
+   "expected_drop": [
+    [
+     "scx_bpf_dispatch_cancel",
+     "I1"
+    ],
+    [
+     "scx_bpf_dispatch_nr_slots",
+     "I1"
+    ]
+   ],
+   "dropped": [
+    [
+     "scx_bpf_dispatch_cancel",
+     "I1"
+    ],
+    [
+     "scx_bpf_dispatch_nr_slots",
+     "I1"
+    ]
+   ],
+   "added": [],
+   "class_changed": [],
+   "admitted": 30,
+   "strict_provenance": null,
+   "verdict": "caught",
+   "error": ""
+  },
+  {
+   "id": "S1",
+   "layer": "source",
+   "mutation": "remove KF_SLEEPABLE from scx_bpf_create_dsq's BTF registration",
+   "expected_drop": [
+    [
+     "scx_bpf_create_dsq",
+     "I1"
+    ]
+   ],
+   "dropped": [
+    [
+     "scx_bpf_cpuperf_set",
+     "I3"
+    ],
+    [
+     "scx_bpf_create_dsq",
+     "I1"
+    ],
+    [
+     "scx_bpf_kick_cpu",
+     "I3"
+    ],
+    [
+     "scx_bpf_test_and_clear_cpu_idle",
+     "I3"
+    ]
+   ],
+   "added": [],
+   "class_changed": [],
+   "admitted": 28,
+   "strict_provenance": "0 pairs (ValueError: pinned policy source hash mismatch: kernel/sched/ext.c)",
+   "verdict": "caught",
+   "error": ""
+  },
+  {
+   "id": "S2",
+   "layer": "source",
+   "mutation": "register scx_bpf_kick_cpu in the dispatch set instead of `any`",
+   "expected_drop": [
+    [
+     "scx_bpf_kick_cpu",
+     "I1"
+    ]
+   ],
+   "dropped": [
+    [
+     "scx_bpf_cpuperf_set",
+     "I3"
+    ],
+    [
+     "scx_bpf_kick_cpu",
+     "I1"
+    ],
+    [
+     "scx_bpf_kick_cpu",
+     "I3"
+    ],
+    [
+     "scx_bpf_test_and_clear_cpu_idle",
+     "I3"
+    ]
+   ],
+   "added": [],
+   "class_changed": [],
+   "admitted": 28,
+   "strict_provenance": "0 pairs (ValueError: pinned policy source hash mismatch: kernel/sched/ext.c)",
+   "verdict": "caught",
+   "error": ""
+  },
+  {
+   "id": "I1",
+   "layer": "IR",
+   "mutation": "kick_cpu: skip the ops_cpu_valid() range check (always take the success edge)",
+   "expected_drop": [
+    [
+     "scx_bpf_kick_cpu",
+     "I3"
+    ]
+   ],
+   "dropped": [
+    [
+     "scx_bpf_kick_cpu",
+     "I1"
+    ],
+    [
+     "scx_bpf_kick_cpu",
+     "I3"
+    ]
+   ],
+   "added": [],
+   "class_changed": [],
+   "admitted": 30,
+   "strict_provenance": "0 pairs (ValueError: pinned IR artifact hash mismatch: kernel/sched/build_policy.ll)",
+   "verdict": "caught",
+   "error": ""
+  },
+  {
+   "id": "I2",
+   "layer": "IR",
+   "mutation": "kick_cpu: invert the polarity of the range check",
+   "expected_drop": [
+    [
+     "scx_bpf_kick_cpu",
+     "I3"
+    ]
+   ],
+   "dropped": [
+    [
+     "scx_bpf_kick_cpu",
+     "I1"
+    ],
+    [
+     "scx_bpf_kick_cpu",
+     "I3"
+    ]
+   ],
+   "added": [],
+   "class_changed": [],
+   "admitted": 30,
+   "strict_provenance": "0 pairs (ValueError: pinned IR artifact hash mismatch: kernel/sched/build_policy.ll)",
+   "verdict": "caught",
+   "error": ""
+  },
+  {
+   "id": "I3",
+   "layer": "IR",
+   "mutation": "kick_cpu: make one kick-mask `lock btsq` non-atomic",
+   "expected_drop": [
+    [
+     "scx_bpf_kick_cpu",
+     "I1"
+    ]
+   ],
+   "dropped": [
+    [
+     "scx_bpf_kick_cpu",
+     "I1"
+    ],
+    [
+     "scx_bpf_kick_cpu",
+     "I3"
+    ]
+   ],
+   "added": [],
+   "class_changed": [],
+   "admitted": 30,
+   "strict_provenance": "0 pairs (ValueError: pinned IR artifact hash mismatch: kernel/sched/build_policy.ll)",
+   "verdict": "caught",
+   "error": ""
+  },
+  {
+   "id": "I4",
+   "layer": "IR",
+   "mutation": "cpuperf_set: skip the ops_cpu_valid() range check",
+   "expected_drop": [
+    [
+     "scx_bpf_cpuperf_set",
+     "I3"
+    ]
+   ],
+   "dropped": [
+    [
+     "scx_bpf_cpuperf_set",
+     "I3"
+    ]
+   ],
+   "added": [],
+   "class_changed": [],
+   "admitted": 31,
+   "strict_provenance": "0 pairs (ValueError: pinned IR artifact hash mismatch: kernel/sched/build_policy.ll)",
+   "verdict": "caught",
+   "error": ""
+  },
+  {
+   "id": "I5",
+   "layer": "IR",
+   "mutation": "test_and_clear_cpu_idle: skip the ops_cpu_valid() range check",
+   "expected_drop": [
+    [
+     "scx_bpf_test_and_clear_cpu_idle",
+     "I3"
+    ]
+   ],
+   "dropped": [
+    [
+     "scx_bpf_test_and_clear_cpu_idle",
+     "I3"
+    ]
+   ],
+   "added": [],
+   "class_changed": [],
+   "admitted": 31,
+   "strict_provenance": "0 pairs (ValueError: pinned IR artifact hash mismatch: kernel/sched/build_policy.ll)",
+   "verdict": "caught",
+   "error": ""
+  },
+  {
+   "id": "I6",
+   "layer": "IR",
+   "mutation": "locked_rq: skip the `scx_locked_rq() == NULL` check (never raise the error)",
+   "expected_drop": [
+    [
+     "scx_bpf_locked_rq",
+     "I1"
+    ]
+   ],
+   "dropped": [
+    [
+     "scx_bpf_locked_rq",
+     "I1"
+    ]
+   ],
+   "added": [],
+   "class_changed": [],
+   "admitted": 31,
+   "strict_provenance": "0 pairs (ValueError: pinned IR artifact hash mismatch: kernel/sched/build_policy.ll)",
+   "verdict": "caught",
+   "error": ""
+  },
+  {
+   "id": "I7",
+   "layer": "IR",
+   "mutation": "locked_rq: invert the check (error when a rq IS locked)",
+   "expected_drop": [
+    [
+     "scx_bpf_locked_rq",
+     "I1"
+    ]
+   ],
+   "dropped": [],
+   "added": [],
+   "class_changed": [],
+   "admitted": 32,
+   "strict_provenance": "0 pairs (ValueError: pinned IR artifact hash mismatch: kernel/sched/build_policy.ll)",
+   "verdict": "MISSED",
+   "error": ""
+  }
+ ]
+}
