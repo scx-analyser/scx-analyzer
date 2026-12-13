@@ -342,12 +342,14 @@
      "kind": "lock",
      "lock": "dsq",
      "expr": "&kit->dsq->lock",
+     "cond": "!list_empty(&kit->cursor.node)",
      "line": 9100
     },
     {
      "kind": "unlock",
      "lock": "dsq",
      "expr": "&kit->dsq->lock",
+     "cond": "!list_empty(&kit->cursor.node)",
      "line": 9102
     }
    ],
@@ -571,27 +573,32 @@
     },
     {
      "kind": "warn",
+     "cond": "SCX_HAS_OP(sch, dequeue)",
      "line": 1453
     },
     {
      "kind": "write",
      "field": "task_struct.scx.kf_tasks",
      "op": "set",
+     "cond": "SCX_HAS_OP(sch, dequeue)",
      "line": 1453
     },
     {
      "kind": "call",
      "target": "ops.dequeue",
+     "cond": "SCX_HAS_OP(sch, dequeue)",
      "line": 1453
     },
     {
      "kind": "call",
      "target": "scx_locked_rq",
+     "cond": "SCX_HAS_OP(sch, dequeue)",
      "line": 1453
     },
     {
      "kind": "call",
      "target": "update_locked_rq",
+     "cond": "SCX_HAS_OP(sch, dequeue)",
      "line": 1453
     },
     {
@@ -891,12 +898,14 @@
      "kind": "unlock",
      "lock": "rq",
      "expr": "src_rq",
+     "cond": "!(unlink_dsq_and_lock_src_rq(p, dsq, src_rq))",
      "line": 2436
     },
     {
      "kind": "lock",
      "lock": "rq",
      "expr": "this_rq",
+     "cond": "!(unlink_dsq_and_lock_src_rq(p, dsq, src_rq))",
      "line": 2437
     }
    ],
@@ -950,11 +959,13 @@
     {
      "kind": "call",
      "target": "update_util_data.func",
+     "cond": "data",
      "line": 3504
     },
     {
      "kind": "call",
      "target": "rq_clock",
+     "cond": "data",
      "line": 3504
     }
    ],
@@ -1100,6 +1111,7 @@
     {
      "kind": "call",
      "target": "irq_work_queue",
+     "cond": "llist_add(&dsq->free_node, &dsqs_to_free)",
      "line": 4679
     },
     {
@@ -1313,7 +1325,7 @@
      "kind": "write",
      "field": "task_struct.scx.dsq_list.node",
      "op": "list_del",
-     "cond": "!dsq",
+     "cond": "!dsq && unlikely(!list_empty(&p->scx.dsq_list.node))",
      "expr": "p",
      "line": 1681
     },
@@ -1341,22 +1353,26 @@
      "kind": "lock",
      "lock": "dsq",
      "expr": "&dsq->lock",
+     "cond": "!is_local",
      "line": 1696
     },
     {
      "kind": "call",
      "target": "task_unlink_from_dsq",
+     "cond": "p->scx.holding_cpu < 0",
      "line": 1704
     },
     {
      "kind": "warn",
      "msg": "!list_empty(&p->scx.dsq_list.node)",
+     "cond": "!(p->scx.holding_cpu < 0)",
      "line": 1712
     },
     {
      "kind": "write",
      "field": "task_struct.scx.holding_cpu",
      "op": "set",
+     "cond": "!(p->scx.holding_cpu < 0)",
      "expr": "p",
      "line": 1713
     },
@@ -1371,6 +1387,7 @@
      "kind": "unlock",
      "lock": "dsq",
      "expr": "&dsq->lock",
+     "cond": "!is_local",
      "line": 1718
     }
    ],
@@ -1478,61 +1495,72 @@
      "kind": "lock",
      "lock": "dsq",
      "expr": "&dsq->lock",
+     "cond": "!is_local",
      "line": 1529
     },
     {
      "kind": "error",
      "msg": "attempting to dispatch to a destroyed dsq",
+     "cond": "!is_local && unlikely(dsq->id == SCX_DSQ_INVALID)",
      "line": 1533
     },
     {
      "kind": "unlock",
      "lock": "dsq",
      "expr": "&dsq->lock",
+     "cond": "!is_local && unlikely(dsq->id == SCX_DSQ_INVALID)",
      "line": 1535
     },
     {
      "kind": "call",
      "target": "find_global_dsq",
+     "cond": "!is_local && unlikely(dsq->id == SCX_DSQ_INVALID)",
      "line": 1536
     },
     {
      "kind": "lock",
      "lock": "dsq",
      "expr": "&dsq->lock",
+     "cond": "!is_local && unlikely(dsq->id == SCX_DSQ_INVALID)",
      "line": 1537
     },
     {
      "kind": "error",
      "msg": "cannot use vtime ordering for built-in DSQs",
+     "cond": "unlikely((dsq->id & SCX_DSQ_FLAG_BUILTIN) && (enq_flags & SCX_ENQ_DSQ_PRIQ))",
      "line": 1550
     },
     {
      "kind": "call",
      "target": "nldsq_next_task",
+     "cond": "enq_flags & SCX_ENQ_DSQ_PRIQ",
      "line": 1562
     },
     {
      "kind": "error",
      "msg": "DSQ ID 0x%016llx already had FIFO-enqueued tasks",
+     "cond": "enq_flags & SCX_ENQ_DSQ_PRIQ && unlikely(RB_EMPTY_ROOT(&dsq->priq) && nldsq_next_task(dsq, NULL, false))",
      "line": 1564
     },
     {
      "kind": "write",
      "field": "task_struct.scx.dsq_flags",
      "op": "or",
+     "cond": "enq_flags & SCX_ENQ_DSQ_PRIQ",
      "expr": "p",
      "line": 1567
     },
     {
      "kind": "call",
      "target": "rb_add",
+     "cond": "enq_flags & SCX_ENQ_DSQ_PRIQ",
      "line": 1568
     },
     {
      "kind": "write",
      "field": "task_struct.scx.dsq_priq",
      "op": "rb_insert",
+     "cond": "enq_flags & SCX_ENQ_DSQ_PRIQ",
      "expr": "p",
      "line": 1568
     },
@@ -1540,23 +1568,27 @@
      "kind": "write",
      "field": "scx_dispatch_q.priq",
      "op": "rb_insert",
+     "cond": "enq_flags & SCX_ENQ_DSQ_PRIQ",
      "expr": "dsq",
      "line": 1568
     },
     {
      "kind": "call",
      "target": "rb_insert_color",
+     "cond": "enq_flags & SCX_ENQ_DSQ_PRIQ",
      "line": 1568
     },
     {
      "kind": "call",
      "target": "rb_prev",
+     "cond": "enq_flags & SCX_ENQ_DSQ_PRIQ",
      "line": 1574
     },
     {
      "kind": "write",
      "field": "task_struct.scx.dsq_list.node",
      "op": "list_add",
+     "cond": "enq_flags & SCX_ENQ_DSQ_PRIQ && rbp",
      "expr": "p",
      "line": 1579
     },
@@ -1564,6 +1596,7 @@
      "kind": "write",
      "field": "task_struct.scx.dsq_list.node",
      "op": "list_add",
+     "cond": "enq_flags & SCX_ENQ_DSQ_PRIQ && !(rbp)",
      "expr": "p",
      "line": 1582
     },
@@ -1571,6 +1604,7 @@
      "kind": "write",
      "field": "scx_dispatch_q.list",
      "op": "list_add",
+     "cond": "enq_flags & SCX_ENQ_DSQ_PRIQ && !(rbp)",
      "expr": "dsq",
      "line": 1582
     },
@@ -1578,18 +1612,21 @@
      "kind": "write",
      "field": "scx_dispatch_q.first_task",
      "op": "write_once",
+     "cond": "enq_flags & SCX_ENQ_DSQ_PRIQ && !(rbp)",
      "expr": "dsq",
      "line": 1584
     },
     {
      "kind": "error",
      "msg": "DSQ ID 0x%016llx already had PRIQ-enqueued tasks",
+     "cond": "!(enq_flags & SCX_ENQ_DSQ_PRIQ) && unlikely(!RB_EMPTY_ROOT(&dsq->priq))",
      "line": 1589
     },
     {
      "kind": "write",
      "field": "task_struct.scx.dsq_list.node",
      "op": "list_add",
+     "cond": "!(enq_flags & SCX_ENQ_DSQ_PRIQ) && enq_flags & (SCX_ENQ_HEAD | SCX_ENQ_PREEMPT)",
      "expr": "p",
      "line": 1593
     },
@@ -1597,6 +1634,7 @@
      "kind": "write",
      "field": "scx_dispatch_q.list",
      "op": "list_add",
+     "cond": "!(enq_flags & SCX_ENQ_DSQ_PRIQ) && enq_flags & (SCX_ENQ_HEAD | SCX_ENQ_PREEMPT)",
      "expr": "dsq",
      "line": 1593
     },
@@ -1604,6 +1642,7 @@
      "kind": "write",
      "field": "scx_dispatch_q.first_task",
      "op": "write_once",
+     "cond": "!(enq_flags & SCX_ENQ_DSQ_PRIQ) && enq_flags & (SCX_ENQ_HEAD | SCX_ENQ_PREEMPT) && !(dsq->id & SCX_DSQ_FLAG_BUILTIN)",
      "expr": "dsq",
      "line": 1596
     },
@@ -1611,6 +1650,7 @@
      "kind": "write",
      "field": "scx_dispatch_q.list",
      "op": "list_add",
+     "cond": "!(enq_flags & SCX_ENQ_DSQ_PRIQ) && !(enq_flags & (SCX_ENQ_HEAD | SCX_ENQ_PREEMPT))",
      "expr": "dsq",
      "line": 1603
     },
@@ -1618,6 +1658,7 @@
      "kind": "write",
      "field": "task_struct.scx.dsq_list.node",
      "op": "list_add",
+     "cond": "!(enq_flags & SCX_ENQ_DSQ_PRIQ) && !(enq_flags & (SCX_ENQ_HEAD | SCX_ENQ_PREEMPT))",
      "expr": "p",
      "line": 1603
     },
@@ -1625,6 +1666,7 @@
      "kind": "write",
      "field": "scx_dispatch_q.first_task",
      "op": "write_once",
+     "cond": "!(enq_flags & SCX_ENQ_DSQ_PRIQ) && !(enq_flags & (SCX_ENQ_HEAD | SCX_ENQ_PREEMPT)) && !dsq->first_task && !(dsq->id & SCX_DSQ_FLAG_BUILTIN)",
      "expr": "dsq",
      "line": 1605
     },
@@ -1657,17 +1699,20 @@
     {
      "kind": "call",
      "target": "local_dsq_post_enq",
+     "cond": "is_local",
      "line": 1624
     },
     {
      "kind": "call",
      "target": "call_task_dequeue",
+     "cond": "!(is_local) && (dsq->id == SCX_DSQ_GLOBAL || dsq->id == SCX_DSQ_BYPASS)",
      "line": 1631
     },
     {
      "kind": "write",
      "field": "task_struct.scx.flags",
      "op": "or",
+     "cond": "!(is_local) && !(dsq->id == SCX_DSQ_GLOBAL || dsq->id == SCX_DSQ_BYPASS)",
      "expr": "p",
      "line": 1633
     },
@@ -1675,12 +1720,14 @@
      "kind": "unlock",
      "lock": "dsq",
      "expr": "&dsq->lock",
+     "cond": "!(is_local)",
      "line": 1635
     },
     {
      "kind": "atomic",
      "field": "task_struct.scx.ops_state",
      "op": "set_release",
+     "cond": "enq_flags & SCX_ENQ_CLEAR_OPSS",
      "expr": "p",
      "line": 1643
     }
@@ -1799,12 +1846,14 @@
      "kind": "unlock",
      "lock": "rq",
      "expr": "locked_rq",
+     "cond": "locked_rq != src_rq",
      "line": 2626
     },
     {
      "kind": "lock",
      "lock": "rq",
      "expr": "src_rq",
+     "cond": "locked_rq != src_rq",
      "line": 2628
     },
     {
@@ -1816,34 +1865,40 @@
      "kind": "write",
      "field": "task_struct.scx.holding_cpu",
      "op": "set",
+     "cond": "likely(p->scx.holding_cpu == raw_smp_processor_id()) && !WARN_ON_ONCE(src_rq != task_rq(p)) && src_rq == dst_rq",
      "expr": "p",
      "line": 2640
     },
     {
      "kind": "call",
      "target": "dispatch_enqueue",
+     "cond": "likely(p->scx.holding_cpu == raw_smp_processor_id()) && !WARN_ON_ONCE(src_rq != task_rq(p)) && src_rq == dst_rq",
      "line": 2641
     },
     {
      "kind": "call",
      "target": "move_remote_task_to_local_dsq",
+     "cond": "likely(p->scx.holding_cpu == raw_smp_processor_id()) && !WARN_ON_ONCE(src_rq != task_rq(p)) && !(src_rq == dst_rq)",
      "line": 2644
     },
     {
      "kind": "call",
      "target": "resched_curr",
+     "cond": "likely(p->scx.holding_cpu == raw_smp_processor_id()) && !WARN_ON_ONCE(src_rq != task_rq(p)) && sched_class_above(p->sched_class, dst_rq->curr->sched_class)",
      "line": 2652
     },
     {
      "kind": "unlock",
      "lock": "rq",
      "expr": "locked_rq",
+     "cond": "locked_rq != rq",
      "line": 2657
     },
     {
      "kind": "lock",
      "lock": "rq",
      "expr": "rq",
+     "cond": "locked_rq != rq",
      "line": 2658
     }
    ],
@@ -2229,17 +2284,20 @@
     {
      "kind": "warn",
      "msg": "dsq->id != SCX_DSQ_LOCAL",
+     "cond": "p->scx.flags & SCX_TASK_IMMED",
      "line": 1413
     },
     {
      "kind": "warn",
      "msg": "rq->scx.nr_immed <= 0",
+     "cond": "p->scx.flags & SCX_TASK_IMMED",
      "line": 1414
     },
     {
      "kind": "write",
      "field": "rq.scx.nr_immed",
      "op": "dec",
+     "cond": "p->scx.flags & SCX_TASK_IMMED",
      "expr": "rq",
      "line": 1417
     }
@@ -2274,7 +2332,7 @@
     {
      "kind": "warn",
      "msg": "!(enq_flags & SCX_ENQ_GDSQ_FALLBACK)",
-     "cond": "unlikely(dsq->id != SCX_DSQ_LOCAL)",
+     "cond": "enq_flags & SCX_ENQ_IMMED && unlikely(dsq->id != SCX_DSQ_LOCAL)",
      "line": 1382
     },
     {
@@ -2287,6 +2345,7 @@
      "kind": "write",
      "field": "task_struct.scx.flags",
      "op": "or",
+     "cond": "enq_flags & SCX_ENQ_IMMED",
      "expr": "p",
      "line": 1385
     },
@@ -2299,23 +2358,27 @@
     {
      "kind": "warn",
      "msg": "dsq->id != SCX_DSQ_LOCAL",
+     "cond": "p->scx.flags & SCX_TASK_IMMED",
      "line": 1391
     },
     {
      "kind": "write",
      "field": "rq.scx.nr_immed",
      "op": "inc",
+     "cond": "p->scx.flags & SCX_TASK_IMMED",
      "expr": "rq",
      "line": 1394
     },
     {
      "kind": "call",
      "target": "rq_is_open",
+     "cond": "p->scx.flags & SCX_TASK_IMMED",
      "line": 1400
     },
     {
      "kind": "call",
      "target": "schedule_reenq_local",
+     "cond": "p->scx.flags & SCX_TASK_IMMED && unlikely(dsq->nr > 1 || !rq_is_open(rq, enq_flags))",
      "line": 1401
     }
    ],
@@ -2342,21 +2405,25 @@
     {
      "kind": "call",
      "target": "vscnprintf",
+     "cond": "trace_sched_ext_dump_enabled()",
      "line": 6167
     },
     {
      "kind": "call",
      "target": "__srcu_check_read_flavor",
+     "cond": "trace_sched_ext_dump_enabled()",
      "line": 6170
     },
     {
      "kind": "call",
      "target": "seq_buf_vprintf",
+     "cond": "s->size",
      "line": 6176
     },
     {
      "kind": "call",
      "target": "seq_buf_putc",
+     "cond": "s->size",
      "line": 6179
     }
    ],
@@ -2398,6 +2465,7 @@
     {
      "kind": "call",
      "target": "seq_buf_putc",
+     "cond": "s->size",
      "line": 6154
     }
    ],
@@ -2433,11 +2501,13 @@
      "kind": "lock",
      "lock": "deferred_reenq_lock",
      "expr": "&rq->scx.deferred_reenq_lock",
+     "cond": "WARN_ON_ONCE(!list_empty(&dru->node))",
      "line": 4621
     },
     {
      "kind": "unlock",
      "lock": "deferred_reenq_lock",
+     "cond": "WARN_ON_ONCE(!list_empty(&dru->node))",
      "line": 4623
     },
     {
@@ -2494,11 +2564,13 @@
     {
      "kind": "call",
      "target": "find_global_dsq",
+     "cond": "dsq_id == SCX_DSQ_GLOBAL",
      "line": 1754
     },
     {
      "kind": "call",
      "target": "find_user_dsq",
+     "cond": "!(dsq_id == SCX_DSQ_GLOBAL)",
      "line": 1756
     },
     {
@@ -2680,11 +2752,13 @@
     {
      "kind": "call",
      "target": "dispatch_to_local_dsq",
+     "cond": "dsq->id == SCX_DSQ_LOCAL",
      "line": 2744
     },
     {
      "kind": "call",
      "target": "dispatch_enqueue",
+     "cond": "!(dsq->id == SCX_DSQ_LOCAL)",
      "line": 2746
     }
    ],
@@ -2937,6 +3011,7 @@
     {
      "kind": "call",
      "target": "wakeup_preempt",
+     "cond": "sched_class_above(p->sched_class, rq->next_class)",
      "line": 1498
     },
     {
@@ -2949,12 +3024,14 @@
      "kind": "write",
      "field": "task_struct.scx.slice",
      "op": "set",
+     "cond": "(enq_flags & SCX_ENQ_PREEMPT) && p != rq->curr && rq->curr->sched_class == &ext_sched_class",
      "expr": "rq->curr",
      "line": 1513
     },
     {
      "kind": "call",
      "target": "resched_curr",
+     "cond": "(enq_flags & SCX_ENQ_PREEMPT) && p != rq->curr && rq->curr->sched_class == &ext_sched_class",
      "line": 1514
     }
    ],
@@ -3026,13 +3103,13 @@
     {
      "kind": "error",
      "msg": "%s[%d] already direct-dispatched",
-     "cond": "unlikely(p != ddsp_task)",
+     "cond": "unlikely(p != ddsp_task) && IS_ERR(ddsp_task)",
      "line": 1781
     },
     {
      "kind": "error",
      "msg": "scheduling for %s[%d] but trying to direct-dispatch %s[%d]",
-     "cond": "unlikely(p != ddsp_task)",
+     "cond": "unlikely(p != ddsp_task) && !(IS_ERR(ddsp_task))",
      "line": 1784
     },
     {
@@ -3106,6 +3183,7 @@
      "kind": "write",
      "field": "task_struct.scx.dsq_list.node",
      "op": "list_add",
+     "cond": "enq_flags & (SCX_ENQ_HEAD | SCX_ENQ_PREEMPT)",
      "expr": "p",
      "line": 2262
     },
@@ -3113,6 +3191,7 @@
      "kind": "write",
      "field": "task_struct.scx.dsq_list.node",
      "op": "list_add",
+     "cond": "!(enq_flags & (SCX_ENQ_HEAD | SCX_ENQ_PREEMPT))",
      "expr": "p",
      "line": 2264
     },
@@ -3310,54 +3389,64 @@
     {
      "kind": "call",
      "target": "task_can_run_on_remote_rq",
+     "cond": "dst_dsq->id == SCX_DSQ_LOCAL",
      "line": 2472
     },
     {
      "kind": "call",
      "target": "find_global_dsq",
+     "cond": "dst_dsq->id == SCX_DSQ_LOCAL && src_rq != dst_rq && unlikely(!task_can_run_on_remote_rq(sch, p, dst_rq, true))",
      "line": 2473
     },
     {
      "kind": "call",
      "target": "task_unlink_from_dsq",
+     "cond": "dst_dsq->id == SCX_DSQ_LOCAL && src_rq == dst_rq",
      "line": 2489
     },
     {
      "kind": "call",
      "target": "move_local_task_to_local_dsq",
+     "cond": "dst_dsq->id == SCX_DSQ_LOCAL && src_rq == dst_rq",
      "line": 2490
     },
     {
      "kind": "unlock",
      "lock": "dsq",
      "expr": "&src_dsq->lock",
+     "cond": "dst_dsq->id == SCX_DSQ_LOCAL && src_rq == dst_rq",
      "line": 2492
     },
     {
      "kind": "unlock",
      "lock": "dsq",
      "expr": "&src_dsq->lock",
+     "cond": "dst_dsq->id == SCX_DSQ_LOCAL && !(src_rq == dst_rq)",
      "line": 2494
     },
     {
      "kind": "call",
      "target": "move_remote_task_to_local_dsq",
+     "cond": "dst_dsq->id == SCX_DSQ_LOCAL && !(src_rq == dst_rq)",
      "line": 2495
     },
     {
      "kind": "call",
      "target": "dispatch_dequeue_locked",
+     "cond": "!(dst_dsq->id == SCX_DSQ_LOCAL)",
      "line": 2503
     },
     {
      "kind": "unlock",
      "lock": "dsq",
      "expr": "&src_dsq->lock",
+     "cond": "!(dst_dsq->id == SCX_DSQ_LOCAL)",
      "line": 2504
     },
     {
      "kind": "call",
      "target": "dispatch_enqueue",
+     "cond": "!(dst_dsq->id == SCX_DSQ_LOCAL)",
      "line": 2506
     }
    ],
@@ -3563,6 +3652,7 @@
     {
      "kind": "error",
      "msg": "invalid CPU %d%s%s",
+     "cond": "!(__cpu_valid(cpu))",
      "line": 1103
     }
    ],
@@ -3590,6 +3680,7 @@
     {
      "kind": "call",
      "target": "dump_newline",
+     "cond": "dd->first",
      "line": 6218
     },
     {
@@ -3669,11 +3760,13 @@
     {
      "kind": "call",
      "target": "cpumask_any_and_distribute",
+     "cond": "sched_smt_active()",
      "line": 121
     },
     {
      "kind": "call",
      "target": "idle_cpumask",
+     "cond": "sched_smt_active()",
      "line": 121
     },
     {
@@ -4168,67 +4261,79 @@
     {
      "kind": "call",
      "target": "cpu_of",
+     "cond": "dsq->id == SCX_DSQ_LOCAL",
      "line": 1231
     },
     {
      "kind": "lock",
      "lock": "deferred_reenq_lock",
      "expr": "&rq->scx.deferred_reenq_lock",
+     "cond": "dsq->id == SCX_DSQ_LOCAL && (list_empty(&drl->node) || (READ_ONCE(drl->flags) & reenq_flags) != reenq_flags)",
      "line": 1243
     },
     {
      "kind": "write",
      "field": "rq.scx.deferred_reenq_locals",
      "op": "list_add",
+     "cond": "dsq->id == SCX_DSQ_LOCAL && (list_empty(&drl->node) || (READ_ONCE(drl->flags) & reenq_flags) != reenq_flags) && list_empty(&drl->node)",
      "expr": "rq",
      "line": 1246
     },
     {
      "kind": "unlock",
      "lock": "deferred_reenq_lock",
+     "cond": "dsq->id == SCX_DSQ_LOCAL && (list_empty(&drl->node) || (READ_ONCE(drl->flags) & reenq_flags) != reenq_flags)",
      "line": 1248
     },
     {
      "kind": "call",
      "target": "__this_rq",
+     "cond": "!(dsq->id == SCX_DSQ_LOCAL) && !(dsq->id & SCX_DSQ_FLAG_BUILTIN)",
      "line": 1250
     },
     {
      "kind": "call",
      "target": "cpu_of",
+     "cond": "!(dsq->id == SCX_DSQ_LOCAL) && !(dsq->id & SCX_DSQ_FLAG_BUILTIN)",
      "line": 1252
     },
     {
      "kind": "lock",
      "lock": "deferred_reenq_lock",
      "expr": "&rq->scx.deferred_reenq_lock",
+     "cond": "!(dsq->id == SCX_DSQ_LOCAL) && !(dsq->id & SCX_DSQ_FLAG_BUILTIN) && (list_empty(&dru->node) || (READ_ONCE(dru->flags) & reenq_flags) != reenq_flags)",
      "line": 1264
     },
     {
      "kind": "write",
      "field": "rq.scx.deferred_reenq_users",
      "op": "list_add",
+     "cond": "!(dsq->id == SCX_DSQ_LOCAL) && !(dsq->id & SCX_DSQ_FLAG_BUILTIN) && (list_empty(&dru->node) || (READ_ONCE(dru->flags) & reenq_flags) != reenq_flags) && list_empty(&dru->node)",
      "expr": "rq",
      "line": 1267
     },
     {
      "kind": "unlock",
      "lock": "deferred_reenq_lock",
+     "cond": "!(dsq->id == SCX_DSQ_LOCAL) && !(dsq->id & SCX_DSQ_FLAG_BUILTIN) && (list_empty(&dru->node) || (READ_ONCE(dru->flags) & reenq_flags) != reenq_flags)",
      "line": 1269
     },
     {
      "kind": "error",
      "msg": "DSQ 0x%llx not allowed for reenq",
+     "cond": "!(dsq->id == SCX_DSQ_LOCAL) && !(!(dsq->id & SCX_DSQ_FLAG_BUILTIN))",
      "line": 1271
     },
     {
      "kind": "call",
      "target": "schedule_deferred_locked",
+     "cond": "rq == locked_rq",
      "line": 1276
     },
     {
      "kind": "call",
      "target": "schedule_deferred",
+     "cond": "!(rq == locked_rq)",
      "line": 1278
     }
    ],
@@ -4561,12 +4666,13 @@
     {
      "kind": "call",
      "target": "scx_locked_rq",
+     "cond": "ops_cpu_valid(sch, cpu, NULL)",
      "line": 9437
     },
     {
      "kind": "error",
      "msg": "Invalid target CPU %d",
-     "cond": "locked_rq && rq != locked_rq",
+     "cond": "ops_cpu_valid(sch, cpu, NULL) && locked_rq && rq != locked_rq",
      "line": 9445
     },
     {
@@ -4580,45 +4686,53 @@
      "kind": "lock",
      "lock": "rq",
      "expr": "rq",
+     "cond": "ops_cpu_valid(sch, cpu, NULL) && !locked_rq",
      "line": 9454
     },
     {
      "kind": "write",
      "field": "rq.clock_update_flags",
      "op": "set",
+     "cond": "ops_cpu_valid(sch, cpu, NULL) && !locked_rq",
      "line": 9454
     },
     {
      "kind": "warn",
+     "cond": "ops_cpu_valid(sch, cpu, NULL) && !locked_rq",
      "line": 9454
     },
     {
      "kind": "call",
      "target": "update_rq_clock",
+     "cond": "ops_cpu_valid(sch, cpu, NULL) && !locked_rq",
      "line": 9455
     },
     {
      "kind": "write",
      "field": "rq.scx.cpuperf_target",
      "op": "set",
+     "cond": "ops_cpu_valid(sch, cpu, NULL)",
      "expr": "rq",
      "line": 9458
     },
     {
      "kind": "call",
      "target": "cpufreq_update_util",
+     "cond": "ops_cpu_valid(sch, cpu, NULL)",
      "line": 9459
     },
     {
      "kind": "write",
      "field": "rq.scx.flags",
      "op": "write_once",
+     "cond": "ops_cpu_valid(sch, cpu, NULL) && !locked_rq",
      "line": 9462
     },
     {
      "kind": "unlock",
      "lock": "rq",
      "expr": "rq",
+     "cond": "ops_cpu_valid(sch, cpu, NULL) && !locked_rq",
      "line": 9462
     }
    ],
@@ -4692,53 +4806,63 @@
      "kind": "write",
      "field": "scx_dispatch_q.sched",
      "op": "set",
+     "cond": "sch",
      "expr": "dsq",
      "line": 8797
     },
     {
      "kind": "warn",
+     "cond": "sch",
      "line": 8798
     },
     {
      "kind": "call",
      "target": "rcu_read_lock_any_held",
+     "cond": "sch",
      "line": 8798
     },
     {
      "kind": "call",
      "target": "jhash2",
+     "cond": "sch",
      "line": 8798
     },
     {
      "kind": "call",
      "target": "rht_bucket_nested_insert",
+     "cond": "sch",
      "line": 8798
     },
     {
      "kind": "call",
      "target": "rhashtable_insert_slow",
+     "cond": "sch",
      "line": 8798
     },
     {
      "kind": "call",
      "target": "bcmp",
+     "cond": "sch",
      "line": 8798
     },
     {
      "kind": "write",
      "field": "scx_dispatch_q.hash_node",
      "op": "write_once",
+     "cond": "sch",
      "expr": "dsq",
      "line": 8798
     },
     {
      "kind": "call",
      "target": "irq_work_queue",
+     "cond": "sch",
      "line": 8798
     },
     {
      "kind": "call",
      "target": "exit_dsq",
+     "cond": "ret",
      "line": 8806
     },
     {
@@ -4818,6 +4942,7 @@
     {
      "kind": "call",
      "target": "destroy_dsq",
+     "cond": "sch",
      "line": 9017
     }
    ],
@@ -4862,12 +4987,14 @@
      "kind": "write",
      "field": "scx_dsp_ctx.cursor",
      "op": "dec",
+     "cond": "dspc->cursor > 0",
      "expr": "dspc",
      "line": 8482
     },
     {
      "kind": "error",
      "msg": "dispatch buffer underflow",
+     "cond": "!(dspc->cursor > 0)",
      "line": 8484
     }
    ],
@@ -4966,6 +5093,7 @@
      "kind": "write",
      "field": "task_struct.scx.slice",
      "op": "set",
+     "cond": "slice",
      "expr": "p",
      "line": 8208
     },
@@ -4973,6 +5101,7 @@
      "kind": "write",
      "field": "task_struct.scx.slice",
      "op": "set",
+     "cond": "!(slice)",
      "expr": "p",
      "line": 8210
     },
@@ -5276,6 +5405,7 @@
     {
      "kind": "call",
      "target": "ops_cpu_valid",
+     "cond": "!(dsq_id == SCX_DSQ_LOCAL) && (dsq_id & SCX_DSQ_LOCAL_ON) == SCX_DSQ_LOCAL_ON",
      "line": 8983
     },
     {
@@ -5287,6 +5417,7 @@
     {
      "kind": "call",
      "target": "find_user_dsq",
+     "cond": "!(dsq_id == SCX_DSQ_LOCAL) && !((dsq_id & SCX_DSQ_LOCAL_ON) == SCX_DSQ_LOCAL_ON)",
      "line": 8988
     },
     {
@@ -5522,6 +5653,7 @@
     {
      "kind": "call",
      "target": "ops_dump_flush",
+     "cond": "(dd->cursor >= sizeof(buf->line) || buf->line[dd->cursor - 1] == '\\n')",
      "line": 9353
     }
    ],
@@ -5574,6 +5706,7 @@
     {
      "kind": "error",
      "msg": "%s",
+     "cond": "likely(sch) && bstr_format(sch, &scx_exit_bstr_buf, fmt, data, data__sz) >= 0",
      "line": 9293
     },
     {
@@ -5606,6 +5739,7 @@
     {
      "kind": "call",
      "target": "scx_read_events",
+     "cond": "sch",
      "line": 9713
     }
    ],
@@ -5857,6 +5991,7 @@
     {
      "kind": "call",
      "target": "idle_cpumask",
+     "cond": "!(sched_smt_active())",
      "line": 1200
     }
    ],
@@ -5916,6 +6051,7 @@
     {
      "kind": "call",
      "target": "scx_kick_cpu",
+     "cond": "likely(sch)",
      "line": 8952
     }
    ],
@@ -6001,11 +6137,13 @@
     {
      "kind": "call",
      "target": "sched_clock_cpu",
+     "cond": "!(smp_load_acquire(&rq->scx.flags) & SCX_RQ_CLK_VALID)",
      "line": 9666
     },
     {
      "kind": "call",
      "target": "cpu_of",
+     "cond": "!(smp_load_acquire(&rq->scx.flags) & SCX_RQ_CLK_VALID)",
      "line": 9666
     }
    ],
@@ -6079,6 +6217,7 @@
     {
      "kind": "call",
      "target": "scx_pick_idle_cpu",
+     "cond": "static_branch_likely(&scx_builtin_idle_enabled)",
      "line": 1454
     },
     {
@@ -6142,11 +6281,13 @@
     {
      "kind": "call",
      "target": "cpumask_any_and_distribute",
+     "cond": "flags & SCX_PICK_IDLE_IN_NODE",
      "line": 1409
     },
     {
      "kind": "call",
      "target": "cpumask_any_distribute",
+     "cond": "!(flags & SCX_PICK_IDLE_IN_NODE)",
      "line": 1411
     }
    ],
@@ -6882,18 +7023,19 @@
     {
      "kind": "call",
      "target": "scx_bypassing",
+     "cond": "bypass_dsp_enabled(sch)",
      "line": 2798
     },
     {
      "kind": "call",
      "target": "consume_dispatch_q",
-     "cond": "scx_bypassing(sch, cpu)",
+     "cond": "bypass_dsp_enabled(sch) && scx_bypassing(sch, cpu)",
      "line": 2799
     },
     {
      "kind": "call",
      "target": "bypass_dsq",
-     "cond": "scx_bypassing(sch, cpu)",
+     "cond": "bypass_dsp_enabled(sch) && scx_bypassing(sch, cpu)",
      "line": 2799
     },
     {
@@ -6911,11 +7053,13 @@
     {
      "kind": "call",
      "target": "consume_dispatch_q",
+     "cond": "bypass_dsp_enabled(sch)",
      "line": 2817
     },
     {
      "kind": "call",
      "target": "bypass_dsq",
+     "cond": "bypass_dsp_enabled(sch)",
      "line": 2817
     },
     {
@@ -6946,44 +7090,52 @@
     {
      "kind": "call",
      "target": "ops.dispatch",
+     "cond": "nested",
      "line": 2840
     },
     {
      "kind": "call",
      "target": "scx_locked_rq",
+     "cond": "nested",
      "line": 2840
     },
     {
      "kind": "call",
      "target": "update_locked_rq",
+     "cond": "nested",
      "line": 2840
     },
     {
      "kind": "write",
      "field": "rq.scx.sub_dispatch_prev",
      "op": "set",
+     "cond": "!(nested)",
      "expr": "rq",
      "line": 2843
     },
     {
      "kind": "call",
      "target": "ops.dispatch",
+     "cond": "!(nested)",
      "line": 2844
     },
     {
      "kind": "call",
      "target": "scx_locked_rq",
+     "cond": "!(nested)",
      "line": 2844
     },
     {
      "kind": "call",
      "target": "update_locked_rq",
+     "cond": "!(nested)",
      "line": 2844
     },
     {
      "kind": "write",
      "field": "rq.scx.sub_dispatch_prev",
      "op": "set",
+     "cond": "!(nested)",
      "expr": "rq",
      "line": 2845
     },
@@ -7345,6 +7497,7 @@
      "kind": "write",
      "field": "task_struct.scx.slice",
      "op": "set",
+     "cond": "slice",
      "expr": "p",
      "line": 8234
     },
@@ -7352,6 +7505,7 @@
      "kind": "write",
      "field": "task_struct.scx.slice",
      "op": "set",
+     "cond": "!(slice)",
      "expr": "p",
      "line": 8236
     },
@@ -7450,6 +7604,7 @@
      "kind": "unlock",
      "lock": "rq",
      "expr": "this_rq",
+     "cond": "in_balance && this_rq != src_rq",
      "line": 8393
     },
     {
@@ -7518,18 +7673,21 @@
      "kind": "unlock",
      "lock": "rq",
      "expr": "locked_rq",
+     "cond": "in_balance && this_rq != locked_rq",
      "line": 8428
     },
     {
      "kind": "lock",
      "lock": "rq",
      "expr": "this_rq",
+     "cond": "in_balance && this_rq != locked_rq",
      "line": 8429
     },
     {
      "kind": "unlock",
      "lock": "rq",
      "expr": "locked_rq",
+     "cond": "!(in_balance)",
      "line": 8432
     }
    ],
@@ -7635,12 +7793,14 @@
     {
      "kind": "call",
      "target": "idle_cpumask",
+     "cond": "sched_smt_active()",
      "line": 90
     },
     {
      "kind": "write",
      "field": "scx_idle_cpus.smt",
      "op": "set",
+     "cond": "sched_smt_active() && cpumask_intersects(smt, idle_smts)",
      "expr": "idle_smts",
      "line": 103
     },
@@ -7648,6 +7808,7 @@
      "kind": "write",
      "field": "scx_idle_cpus.smt",
      "op": "clear_bit",
+     "cond": "sched_smt_active() && !(cpumask_intersects(smt, idle_smts)) && cpumask_test_cpu(cpu, idle_smts)",
      "expr": "idle_smts",
      "line": 105
     },
@@ -7775,6 +7936,7 @@
     {
      "kind": "error",
      "msg": "PREEMPT/WAIT cannot be used with SCX_KICK_IDLE",
+     "cond": "flags & SCX_KICK_IDLE && unlikely(flags & (SCX_KICK_PREEMPT | SCX_KICK_WAIT))",
      "line": 8910
     },
     {
@@ -7782,18 +7944,20 @@
      "lock": "rq",
      "expr": "target_rq",
      "op": "trylock",
+     "cond": "flags & SCX_KICK_IDLE",
      "line": 8912
     },
     {
      "kind": "call",
      "target": "can_skip_idle_kick",
+     "cond": "flags & SCX_KICK_IDLE && raw_spin_rq_trylock(target_rq)",
      "line": 8913
     },
     {
      "kind": "unlock",
      "lock": "rq",
      "expr": "target_rq",
-     "cond": "can_skip_idle_kick(target_rq)",
+     "cond": "flags & SCX_KICK_IDLE && raw_spin_rq_trylock(target_rq) && can_skip_idle_kick(target_rq)",
      "line": 8914
     },
     {
@@ -7806,12 +7970,14 @@
      "kind": "unlock",
      "lock": "rq",
      "expr": "target_rq",
+     "cond": "flags & SCX_KICK_IDLE && raw_spin_rq_trylock(target_rq)",
      "line": 8917
     },
     {
      "kind": "atomic",
      "field": "rq.scx.cpus_to_kick_if_idle",
      "op": "set_bit",
+     "cond": "flags & SCX_KICK_IDLE",
      "expr": "this_rq",
      "line": 8919
     },
@@ -7819,6 +7985,7 @@
      "kind": "atomic",
      "field": "rq.scx.cpus_to_kick",
      "op": "set_bit",
+     "cond": "!(flags & SCX_KICK_IDLE)",
      "expr": "this_rq",
      "line": 8921
     },
@@ -7826,6 +7993,7 @@
      "kind": "atomic",
      "field": "rq.scx.cpus_to_preempt",
      "op": "set_bit",
+     "cond": "!(flags & SCX_KICK_IDLE) && flags & SCX_KICK_PREEMPT",
      "expr": "this_rq",
      "line": 8924
     },
@@ -7833,6 +8001,7 @@
      "kind": "atomic",
      "field": "rq.scx.cpus_to_wait",
      "op": "set_bit",
+     "cond": "!(flags & SCX_KICK_IDLE) && flags & SCX_KICK_WAIT",
      "expr": "this_rq",
      "line": 8926
     },
@@ -8051,16 +8220,19 @@
     {
      "kind": "call",
      "target": "task_affinity_all",
+     "cond": "allowed != p->cpus_ptr",
      "line": 474
     },
     {
      "kind": "call",
      "target": "numa_span",
+     "cond": "static_branch_maybe(CONFIG_NUMA, &scx_selcpu_topo_numa)",
      "line": 504
     },
     {
      "kind": "call",
      "target": "task_affinity_all",
+     "cond": "static_branch_maybe(CONFIG_NUMA, &scx_selcpu_topo_numa)",
      "line": 506
     },
     {
@@ -8072,11 +8244,13 @@
     {
      "kind": "call",
      "target": "llc_span",
+     "cond": "static_branch_maybe(CONFIG_SCHED_MC, &scx_selcpu_topo_llc)",
      "line": 514
     },
     {
      "kind": "call",
      "target": "task_affinity_all",
+     "cond": "static_branch_maybe(CONFIG_SCHED_MC, &scx_selcpu_topo_llc)",
      "line": 516
     },
     {
@@ -8094,21 +8268,25 @@
     {
      "kind": "call",
      "target": "cpus_share_cache",
+     "cond": "wake_flags & SCX_WAKE_SYNC",
      "line": 533
     },
     {
      "kind": "call",
      "target": "scx_idle_test_and_clear_cpu",
+     "cond": "wake_flags & SCX_WAKE_SYNC",
      "line": 534
     },
     {
      "kind": "call",
      "target": "scx_cpu_node_if_enabled",
+     "cond": "wake_flags & SCX_WAKE_SYNC",
      "line": 552
     },
     {
      "kind": "call",
      "target": "idle_cpumask",
+     "cond": "wake_flags & SCX_WAKE_SYNC",
      "line": 556
     },
     {
@@ -8126,16 +8304,19 @@
     {
      "kind": "call",
      "target": "idle_cpumask",
+     "cond": "sched_smt_active()",
      "line": 571
     },
     {
      "kind": "call",
      "target": "scx_idle_test_and_clear_cpu",
+     "cond": "sched_smt_active()",
      "line": 572
     },
     {
      "kind": "call",
      "target": "pick_idle_cpu_in_node",
+     "cond": "sched_smt_active() && llc_cpus",
      "line": 581
     },
     {
@@ -8147,6 +8328,7 @@
     {
      "kind": "call",
      "target": "pick_idle_cpu_in_node",
+     "cond": "sched_smt_active() && numa_cpus",
      "line": 590
     },
     {
@@ -8158,6 +8340,7 @@
     {
      "kind": "call",
      "target": "scx_pick_idle_cpu",
+     "cond": "sched_smt_active()",
      "line": 603
     },
     {
@@ -8192,6 +8375,7 @@
     {
      "kind": "call",
      "target": "scx_idle_test_and_clear_cpu",
+     "cond": "sched_smt_active()",
      "line": 633
     },
     {
@@ -8203,6 +8387,7 @@
     {
      "kind": "call",
      "target": "pick_idle_cpu_in_node",
+     "cond": "llc_cpus",
      "line": 643
     },
     {
@@ -8214,6 +8399,7 @@
     {
      "kind": "call",
      "target": "pick_idle_cpu_in_node",
+     "cond": "numa_cpus",
      "line": 652
     },
     {
@@ -8368,7 +8554,7 @@
     {
      "kind": "error",
      "msg": "SCX_ENQ_IMMED on a non-local DSQ 0x%llx",
-     "cond": "unlikely(!is_local)",
+     "cond": "*enq_flags & SCX_ENQ_IMMED && unlikely(!is_local)",
      "line": 8089
     },
     {
@@ -8425,6 +8611,7 @@
     {
      "kind": "call",
      "target": "scx_kf_arg_task_ok",
+     "cond": "this_rq()->scx.in_select_cpu",
      "line": 941
     },
     {
@@ -8437,11 +8624,13 @@
      "kind": "assert_held",
      "lock": "pi_lock",
      "expr": "&p->pi_lock",
+     "cond": "this_rq()->scx.in_select_cpu",
      "line": 943
     },
     {
      "kind": "call",
      "target": "scx_locked_rq",
+     "cond": "!(this_rq()->scx.in_select_cpu)",
      "line": 944
     },
     {
@@ -8454,12 +8643,14 @@
     {
      "kind": "call",
      "target": "scx_locked_rq",
+     "cond": "!(this_rq()->scx.in_select_cpu) && scx_locked_rq()",
      "line": 945
     },
     {
      "kind": "lock",
      "lock": "pi_lock",
      "expr": "&p->pi_lock",
+     "cond": "!(this_rq()->scx.in_select_cpu) && !(scx_locked_rq())",
      "line": 948
     },
     {
@@ -8470,17 +8661,20 @@
     {
      "kind": "call",
      "target": "scx_idle_test_and_clear_cpu",
+     "cond": "(p->nr_cpus_allowed == 1 || is_bpf_migration_disabled(p))",
      "line": 960
     },
     {
      "kind": "call",
      "target": "scx_select_cpu_dfl",
+     "cond": "!(p->nr_cpus_allowed == 1 || is_bpf_migration_disabled(p))",
      "line": 965
     },
     {
      "kind": "unlock",
      "lock": "pi_lock",
      "expr": "&p->pi_lock",
+     "cond": "we_locked",
      "line": 970
     },
     {
@@ -8608,7 +8802,7 @@
     {
      "kind": "error",
      "msg": "SCX_DSQ_LOCAL[_ON] cannot move migration disabled %s[%d] from CPU %d to %d",
-     "cond": "unlikely(is_migration_disabled(p))",
+     "cond": "unlikely(is_migration_disabled(p)) && enforce",
      "line": 2350
     },
     {
@@ -8620,7 +8814,7 @@
     {
      "kind": "error",
      "msg": "SCX_DSQ_LOCAL[_ON] target CPU %d not allowed for %s[%d]",
-     "cond": "!task_allowed_on_cpu(p, cpu)",
+     "cond": "!task_allowed_on_cpu(p, cpu) && enforce",
      "line": 2363
     },
     {
@@ -8710,6 +8904,7 @@
      "kind": "write",
      "field": "task_struct.scx.dsq_priq",
      "op": "rb_erase",
+     "cond": "p->scx.dsq_flags & SCX_TASK_DSQ_ON_PRIQ",
      "expr": "p",
      "line": 1652
     },
@@ -8717,18 +8912,21 @@
      "kind": "write",
      "field": "scx_dispatch_q.priq",
      "op": "rb_erase",
+     "cond": "p->scx.dsq_flags & SCX_TASK_DSQ_ON_PRIQ",
      "expr": "dsq",
      "line": 1652
     },
     {
      "kind": "call",
      "target": "rb_erase",
+     "cond": "p->scx.dsq_flags & SCX_TASK_DSQ_ON_PRIQ",
      "line": 1652
     },
     {
      "kind": "write",
      "field": "task_struct.scx.dsq_priq",
      "op": "set",
+     "cond": "p->scx.dsq_flags & SCX_TASK_DSQ_ON_PRIQ",
      "expr": "p",
      "line": 1653
     },
@@ -8736,6 +8934,7 @@
      "kind": "write",
      "field": "task_struct.scx.dsq_flags",
      "op": "andnot",
+     "cond": "p->scx.dsq_flags & SCX_TASK_DSQ_ON_PRIQ",
      "expr": "p",
      "line": 1654
     },
@@ -8754,12 +8953,14 @@
     {
      "kind": "call",
      "target": "nldsq_next_task",
+     "cond": "!(dsq->id & SCX_DSQ_FLAG_BUILTIN) && dsq->first_task == p",
      "line": 1663
     },
     {
      "kind": "write",
      "field": "scx_dispatch_q.first_task",
      "op": "write_once",
+     "cond": "!(dsq->id & SCX_DSQ_FLAG_BUILTIN) && dsq->first_task == p",
      "expr": "dsq",
      "line": 1664
     }
@@ -8888,6 +9089,7 @@
     {
      "kind": "call",
      "target": "touch_core_sched",
+     "cond": "unlikely(SCX_HAS_OP(scx_root, core_sched_before))",
      "line": 1334
     }
    ],
@@ -8986,6 +9188,7 @@
      "kind": "assert_held",
      "lock": "rq",
      "expr": "rq",
+     "cond": "rq",
      "line": 466
     }
    ],

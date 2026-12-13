@@ -189,6 +189,13 @@ outermost guard whose branch contains them, with the conditions of those guards 
 (`unlock dsq` at 2544 comes before the `rq == task_rq` guard at 2541, with that `cond`). A nested guard moves with
 its branch and keeps its own `cond`. Events on the `if` line itself (calls in the condition) stay where they are.
 
+Every other `if` contributes too: a non-guard event gets, in `cond`, the conditions of all the branches it is in,
+outermost first, `c` in a then-branch and `!(c)` in an else-branch (an `else if (d)` nests, so its body has
+`!(c) && d`). The branches are parsed from the function's source (comments and strings blanked, `#if` lines
+skipped) by line and column: a block runs from its `{` to its `}`, whose column holds scope cleanup such as a
+`guard()` unlock, and a single statement to its `;`. Events without a column fall back to the lines of the
+branch's code, never the `if` line. Without the source tree only guards' branches are marked, as before.
+
 Canonical two-line LLVM `callbr` instructions retain the successor line and its `!dbg` attachment.
 Inline asm with a fallthrough and one distinct indirect successor can anchor source-guard recovery;
 multiway, non-asm and unsupported successor shapes do not. Source and inline debug frames still supply
@@ -197,11 +204,12 @@ inlined call and caller guard have identical ordering coordinates, the call is l
 textual tie-break, not independently established call-result dataflow, CFG dominance or path coverage.
 The callbr regressions use synthetic IR; they are not a real-kernel extraction or safety proof.
 
-Not modelled: `cond` for `if`s that are not guards (an event inside a plain `if`/`else` has no `cond`), loops, and
-conditions computed by `switch` statements. Every `writes` entry has a `write`/`atomic` event and every callee a
+Not modelled: `switch` cases, `?:`, loop bodies and short-circuit `&&`/`||` inside one statement (an event there
+has only the conditions of its enclosing `if`s); `cond` is the source text at the branch, not a value tracked to
+the event. Every `writes` entry has a `write`/`atomic` event and every callee a
 `call` event; two calls to the same target on one line are two sites. On v7.1: 202 guards (15 of them on jump-label
-`asm goto`s), 22 locks, 30 unlocks, 24 assertions, 44 errors, 36 warns, 98 writes, 17 atomics; 79 events carry the
-`cond` of the guard they belong to.
+`asm goto`s), 22 locks, 30 unlocks, 24 assertions, 44 errors, 36 warns, 98 writes, 17 atomics; 282 events carry the
+condition of the `if`/`else` branches they are in (79 when only guards' branches were marked).
 
 ### Indirect calls (B7)
 

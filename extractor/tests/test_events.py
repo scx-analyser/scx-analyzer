@@ -9,7 +9,8 @@ import jsonschema
 
 from extractor.scxa_extract import extract
 from extractor.scxa_extract.debuginfo import Source
-from extractor.scxa_extract.events import PRIMITIVE_FRAME, EventExtractor, access_expr, atomic_op, guard_at, write_lines, write_op
+from extractor.scxa_extract.events import (PRIMITIVE_FRAME, EventExtractor, access_expr, atomic_op, branch_regions, guard_at,
+                                          write_lines, write_op)
 from extractor.scxa_extract.graph import Limits, Program
 from extractor.scxa_extract.ir import parse_module
 
@@ -104,6 +105,73 @@ def kernel_tree(files: dict[str, dict[int, str]]) -> Path:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("\n".join(lines.get(n, "") for n in range(1, max(lines) + 1)) + "\n", encoding="utf-8")
     return root
+
+
+BRANCHES_C = [
+    "void f(int a, int b, int c)",        # 1
+    "{",                                   # 2
+    "\tif (a) {",                          # 3
+    "\t\tguard(raw_spinlock)(&l);",         # 4
+    "\t\tx();",                             # 5
+    "\t} else if (pick(b)) {",              # 6
+    "\t\ty();",                             # 7
+    "\t} else {",                           # 8
+    "\t\tz();",                             # 9
+    "\t}",                                  # 10
+    "\tif (c) w(); /* if (no) */",           # 11
+    "#if 0",                                # 12
+    "\tif (b)",                             # 13
+    "\t\tv(\"if (str)\",",                   # 14
+    "\t\t  1);",                            # 15
+    "\telse",                               # 16
+    "\t\tu();",                             # 17
+    "#endif",                               # 18
+    "}",                                    # 19
+]
+
+
+class BranchRegionTests(unittest.TestCase):
+    """Every then/else branch of every `if`, column-precise (cond on every conditional branch)."""
+
+    @classmethod
+    def setUpClass(cls):
+        root = kernel_tree({"f.c": dict(enumerate(BRANCHES_C, start=1))})
+        cls.regions = branch_regions(Source(root), "f.c", 1, 19)
+
+    def conds(self, line, column):
+        return [r.condition() for r in sorted(self.regions, key=lambda r: (r.order, r.negated))
+                if r.contains(line, column)]
+
+    def test_then_else_and_else_if_chain(self):
+        self.assertEqual(["a"], self.conds(5, 3))                         # x()
+        self.assertEqual(["!(a)", "pick(b)"], self.conds(7, 3))            # y(): else-if
+        self.assertEqual(["!(a)", "!(pick(b))"], self.conds(9, 3))         # z(): final else
+
+    def test_scope_cleanup_on_the_closing_brace_belongs_to_the_branch(self):
+        # `} else if (pick(b)) {` holds both the then-branch's guard() unlock (column of `}`)
+        # and the evaluation of pick(b), which only happens when !a
+        self.assertEqual(["a"], self.conds(6, 2))
+        self.assertEqual(["!(a)"], self.conds(6, 14))
+
+    def test_one_line_body_and_its_condition(self):
+        line = BRANCHES_C[10]
+        self.assertEqual(["c"], self.conds(11, line.index("w()") + 1))
+        self.assertEqual([], self.conds(11, line.index("c)") + 1))       # evaluating c is unconditional
+        self.assertEqual([], self.conds(11, 0))                           # no column: the `if` line is never a branch
+
+    def test_statement_bodies_spanning_lines_and_else(self):
+        # the preprocessor line itself is skipped, the code under it is still read
+        self.assertEqual(["b"], self.conds(15, 5))
+        self.assertEqual(["!(b)"], self.conds(17, 3))
+        self.assertEqual(["b"], self.conds(14, 0))                        # line fallback
+        self.assertEqual([], self.conds(16, 0))                           # `else` keyword line, no code
+
+    def test_strings_comments_and_preprocessor_are_not_ifs(self):
+        self.assertEqual(["a", "pick(b)", "c", "b"], [r.cond for r in sorted(self.regions, key=lambda r: r.order)
+                                                      if not r.negated])
+
+    def test_without_source(self):
+        self.assertIsNone(branch_regions(Source(None), "f.c", 1, 19))
 
 
 class EventTests(unittest.TestCase):
@@ -374,18 +442,18 @@ class RealIREventTests(unittest.TestCase):
 
     def test_rbtree_calls_write_the_node_and_root(self):
         events = self.events("task_unlink_from_dsq")
-        self.assertIn({"kind": "write", "field": "task_struct.scx.dsq_priq", "op": "rb_erase", "expr": "p", "line": 1652}, events)
-        self.assertIn({"kind": "write", "field": "scx_dispatch_q.priq", "op": "rb_erase", "expr": "dsq", "line": 1652}, events)
-        self.assertIn({"kind": "write", "field": "scx_dispatch_q.priq", "op": "rb_insert", "expr": "dsq", "line": 1568},
+        self.assertIn({"kind": "write", "field": "task_struct.scx.dsq_priq", "op": "rb_erase", "cond": "p->scx.dsq_flags & SCX_TASK_DSQ_ON_PRIQ", "expr": "p", "line": 1652}, events)
+        self.assertIn({"kind": "write", "field": "scx_dispatch_q.priq", "op": "rb_erase", "cond": "p->scx.dsq_flags & SCX_TASK_DSQ_ON_PRIQ", "expr": "dsq", "line": 1652}, events)
+        self.assertIn({"kind": "write", "field": "scx_dispatch_q.priq", "op": "rb_insert", "cond": "enq_flags & SCX_ENQ_DSQ_PRIQ", "expr": "dsq", "line": 1568},
                       self.events("dispatch_enqueue"))
 
     def test_writes_carry_their_object_and_op(self):
         events = self.events("task_unlink_from_dsq")
-        self.assertIn({"kind": "write", "field": "task_struct.scx.dsq_flags", "op": "andnot", "expr": "p", "line": 1654}, events)
+        self.assertIn({"kind": "write", "field": "task_struct.scx.dsq_flags", "op": "andnot", "cond": "p->scx.dsq_flags & SCX_TASK_DSQ_ON_PRIQ", "expr": "p", "line": 1654}, events)
         moved = [(e["op"], e["line"]) for e in self.events("move_local_task_to_local_dsq")
                  if e.get("field") == "task_struct.scx.dsq_list.node"]
         self.assertEqual([("list_add", 2262), ("list_add", 2264)], moved)     # merged list_add stores
-        self.assertIn({"kind": "write", "field": "rq.scx.nr_immed", "op": "dec", "expr": "rq", "line": 1417},
+        self.assertIn({"kind": "write", "field": "rq.scx.nr_immed", "op": "dec", "cond": "p->scx.flags & SCX_TASK_IMMED", "expr": "rq", "line": 1417},
                       self.events("dsq_dec_nr"))
 
     def test_branch_events_come_before_their_guard_with_its_cond(self):
@@ -415,7 +483,9 @@ class RealIREventTests(unittest.TestCase):
     def test_non_atomic_cpumask_clear_is_a_plain_write(self):
         events = [e for e in self.events("scx_idle_test_and_clear_cpu") if e["kind"] in ("write", "atomic")]
         # __cpumask_clear_cpu() is a btr without lock; cpumask_test_and_clear_cpu() is lock btr
-        self.assertIn({"kind": "write", "field": "scx_idle_cpus.smt", "op": "clear_bit", "expr": "idle_smts", "line": 105}, events)
+        self.assertIn({"kind": "write", "field": "scx_idle_cpus.smt", "op": "clear_bit",
+                       "cond": "sched_smt_active() && !(cpumask_intersects(smt, idle_smts)) && cpumask_test_cpu(cpu, idle_smts)",
+                       "expr": "idle_smts", "line": 105}, events)
         self.assertIn({"kind": "atomic", "field": "scx_idle_cpus.cpu", "op": "test_and_clear_bit", "expr": "idle_cpus",
                        "line": 109}, events)
         self.assertNotIn(("atomic", 105), [(e["kind"], e["line"]) for e in events])
@@ -432,7 +502,8 @@ class RealIREventTests(unittest.TestCase):
                        "line": 8139}, self.events("scx_dsq_insert_commit"))
         self.assertIn({"kind": "write", "field": "task_struct.scx.ddsp_dsq_id", "op": "set", "expr": "p", "line": 1793},
                       self.events("mark_direct_dispatch"))
-        self.assertIn({"kind": "atomic", "field": "rq.scx.cpus_to_kick", "op": "set_bit", "expr": "this_rq", "line": 8921}, self.events("scx_kick_cpu"))
+        self.assertIn({"kind": "atomic", "field": "rq.scx.cpus_to_kick", "op": "set_bit",
+                       "cond": "!(flags & SCX_KICK_IDLE)", "expr": "this_rq", "line": 8921}, self.events("scx_kick_cpu"))
         self.assertIn({"kind": "atomic", "field": "task_struct.scx.ops_state", "op": "read", "expr": "p", "line": 8145},
                       self.events("scx_dsq_insert_commit"))
         ops = [(e["op"], e["line"]) for e in self.events("direct_dispatch") if e.get("field") == "task_struct.scx.ops_state"]
