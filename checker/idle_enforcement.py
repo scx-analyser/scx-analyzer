@@ -13,6 +13,10 @@ from .idle_ir import FILE, HELPER, OBLIGATION, PREDICATES, ROOT, RULE, Semantics
 def integrate(result, catalog, graph):
     if result.data.get('root') == 'scx_bpf_cpuperf_set':
         return _cpuperf_integrate(result, catalog, graph)
+    if result.data.get('rule') == 'I3.idle.prev_cpu':
+        return _prev_cpu_integrate(result, catalog, graph)
+    if result.data.get('obligation') in ('test_and_clear_smt_siblings', 'test_and_clear_smt_cpu'):
+        return _smt_integrate(result, catalog, graph)
     from .enforcement import (AccessSite, Assurance, Basis, Coverage, ExecutionPath, Fact, Mechanism,
                               Observation, Provenance, bind_catalog, classify, subject_digest)
     result.check(catalog, graph)
@@ -61,6 +65,88 @@ def integrate(result, catalog, graph):
     return classify(subject, tuple(observations), callgraph=graph, coverage=coverage)
 
 
+def _prev_cpu_integrate(result, catalog, graph):
+    """Keep a proven direct-path historical check separate from family proof."""
+    from . import prev_cpu_ir as prev
+    from .enforcement import (AccessSite, Assurance, Basis, Coverage, ExecutionPath, Fact,
+                              Mechanism, Observation, Provenance, bind_catalog, classify, subject_digest)
+    result.check(catalog, graph)
+    data = result.to_dict()
+    require(data['semantics'] == Semantics.HISTORICAL.value and
+            data['root'] in prev.ROOTS and data['obligation'] in prev.OBLIGATIONS and
+            data['proof']['scope'] == 'direct_select_cpu_from_kfunc_960_only',
+            'unsupported_prev_cpu_subject')
+    access = data['proof']['access']
+    line, field, kind, _ = prev.OBLIGATIONS[data['obligation']]
+    require(data['historical_check'] == 'established' and
+            (access['line'], access['field'], access['kind']) == (line, field, kind),
+            'prev_cpu_historical_proof_missing')
+    provenance = Provenance(SOURCE_VERSION, SOURCE_COMMIT, data['graph_sha256'], data['inputs']['.config'])
+    site = AccessSite(prev.ACCESS, prev.FILE, line, data['event_index'], field,
+                      'idle_cpus' if line == 109 else 'idle_smts', kind)
+    subject = bind_catalog(catalog, data['root'], prev.RULE, site, provenance)
+    require(len(subject.requirements) == 2 and
+            {json.loads(r.expression).get('expr') for r in subject.requirements} == set(prev.PREDICATES),
+            'prev_cpu_C6_conjuncts_changed')
+    root_calls = [(i, e) for i, e in enumerate(graph['nodes'][data['root']].get('events', []))
+                  if e.get('kind') == 'call' and e.get('target') == prev.HELPER]
+    helper_calls = [(i, e) for i, e in enumerate(graph['nodes'][prev.HELPER].get('events', []))
+                    if (e.get('kind'), e.get('target'), e.get('line')) == ('call', prev.ACCESS, 960)]
+    require(len(root_calls) == len(helper_calls) == 1,
+            'prev_cpu_graph_call_path_missing_or_ambiguous')
+    path = ExecutionPath('prev_cpu:direct_960:' + data['root'] + ':' + data['obligation'],
+                         (data['root'], prev.HELPER, prev.ACCESS),
+                         (root_calls[0][0], helper_calls[0][0]))
+    observations = tuple(Observation(subject_digest(subject), requirement, path, site, provenance,
+        Mechanism.GUARD, Fact.ESTABLISHED, Basis.DOMINANCE, Assurance.UNVERIFIED,
+        (SourceReference(prev.FILE, prev.HELPER,
+                         920 if json.loads(requirement.expression)['expr'] == prev.PREDICATES[0] else 923,
+                         920 if json.loads(requirement.expression)['expr'] == prev.PREDICATES[0] else 923),),
+        'Pinned IR establishes this historical check for the direct prev_cpu path at ext_idle.c:960. '
+        'Indirect default selection and complete family protection remain unresolved.')
+        for requirement in subject.requirements)
+    coverage = Coverage(provenance, subject_digest(subject), (path,), Assurance.UNVERIFIED,
+        paths_complete=False, requirements_complete=False, alternatives_complete=False,
+        gaps=tuple(data['limitations']))
+    return classify(subject, observations, callgraph=graph, coverage=coverage)
+
+
+def _smt_integrate(result, catalog, graph):
+    """Export two established historical checks, retaining C6 UNKNOWN."""
+    from . import idle_smt_ir as smt
+    from .enforcement import (AccessSite, Assurance, Basis, Coverage, ExecutionPath, Fact,
+                              Mechanism, Observation, Provenance, bind_catalog, classify, subject_digest)
+    result.check(catalog, graph)
+    data = result.to_dict()
+    require(data['semantics'] == Semantics.HISTORICAL.value and
+            data['obligation'] in smt.PROFILES, 'unsupported_SMT_subject')
+    access = data['proof']['access']
+    require(data['historical_check'] == 'established' and access['line'] == smt.PROFILES[data['obligation']][0],
+            'SMT_historical_proof_missing')
+    provenance = Provenance(SOURCE_VERSION, SOURCE_COMMIT, data['graph_sha256'], data['inputs']['.config'])
+    site = AccessSite(smt.HELPER, smt.FILE, access['line'], data['event_index'],
+                      'scx_idle_cpus.smt', 'idle_smts', 'write')
+    subject = bind_catalog(catalog, smt.ROOT, smt.RULE, site, provenance)
+    require(len(subject.requirements) == 2 and
+            {json.loads(r.expression).get('expr') for r in subject.requirements} == set(PREDICATES),
+            'SMT_C6_conjuncts_changed')
+    candidates = [i for i,e in enumerate(graph['nodes'][smt.ROOT].get('events', []))
+                  if (e.get('kind'),e.get('target'),e.get('line')) == ('call',smt.HELPER,1278)]
+    require(len(candidates) == 1, 'SMT_source_call_path_missing_or_ambiguous')
+    path = ExecutionPath('idle_smt:' + data['obligation'], (smt.ROOT,smt.HELPER), (candidates[0],))
+    observations = tuple(Observation(subject_digest(subject), r, path, site, provenance,
+        Mechanism.GUARD, Fact.ESTABLISHED, Basis.DOMINANCE, Assurance.UNVERIFIED,
+        (SourceReference(smt.FILE,smt.ROOT,1275 if json.loads(r.expression)['expr'] == PREDICATES[0] else 1272,
+                         1275 if json.loads(r.expression)['expr'] == PREDICATES[0] else 1272),),
+        'Pinned IR establishes this historical check before the exact conditional SMT write; '
+        'SMT branch and CPU/mask SSA are recomputed. Persistent truth and concurrent mask effects are not proved.')
+        for r in subject.requirements)
+    coverage = Coverage(provenance,subject_digest(subject),(path,),Assurance.UNVERIFIED,
+        paths_complete=False,requirements_complete=False,alternatives_complete=False,
+        gaps=tuple(data['limitations']))
+    return classify(subject,observations,callgraph=graph,coverage=coverage)
+
+
 def _cpuperf_integrate(result, catalog, graph):
     from . import cpuperf_ir as cpuperf
     from .enforcement import (AccessSite, Assurance, Basis, Coverage, ExecutionPath, Fact, Mechanism,
@@ -94,9 +180,10 @@ def checker_factory(result):
         classified = integrate(result, catalog, callgraph)
         finding = classified.to_finding()
         cpuperf = result.data.get('root') == 'scx_bpf_cpuperf_set'
+        source_access = result.data.get('proof', {}).get('access', {})
         finding['evidence'].append({'function': result.data['root'] if cpuperf else HELPER,
                                     'file': 'kernel/sched/ext.c' if cpuperf else FILE,
-                                    'line': 9458 if cpuperf else 109,
+                                    'line': 9458 if cpuperf else source_access.get('line', 109),
                                     'detail': 'Scoped historical-check IR evidence; no whole-family claim',
                                     'historical_check': result.to_dict()})
         # validate after adding the scoped evidence (the shared schema permits it).

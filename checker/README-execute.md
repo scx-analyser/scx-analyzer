@@ -16,6 +16,20 @@ python -m checker.execute --callgraph extractor/out/v7.1.callgraph.json \
 
 I1 invokes the merged CPUperf bridge when applicable. I3 invokes the merged
 historical IR producer and C6 adapter with the original supported inputs.
+With the pinned SMT-enabled IR, I3 also checks the two branch-specific
+`scx_idle_cpus.smt` writes at ext_idle.c:103 and :105. These are separate
+plain writes under one idle root: the analysis verifies their historical
+built-in-idle and CPU-validity checks, CPU/mask SSA, and exact branch conditions.
+It does not claim atomic SMT writes, persistent mask truth, complete family
+enforcement or a D7 verdict. Missing or changed evidence stays UNKNOWN.
+The `I3.idle.prev_cpu` profile additionally recomputes the three physical
+idle-mask writes reached by the **direct** `select_cpu_from_kfunc()` continuation
+at ext_idle.c:960 for each of its three catalog roots. The bounded IR proof
+checks the passed `prev_cpu` value, both historical guards and their return
+branches, the exact three-way migration switch, SMT conditions and target
+addresses. The separate `scx_select_cpu_dfl()` call can choose another CPU;
+its paths remain unresolved. These nine scoped witnesses therefore remain
+UNKNOWN for aggregate enforcement and do not establish an I3 family verdict.
 Missing components in a partial deployment still fail conservatively; there is
 no fallback that manufactures a producer. Input hashes identify data; the
 entry point confers no assurance or new proof authority. Re-run against a final
@@ -23,7 +37,16 @@ catalog/regenerated graph to obtain new fingerprints and source-site bindings.
 
 I2 reports unsupported scopes separately: C5 requires verified event paths,
 object/lock identities, initial ownership and QSEQ/branch outcomes. B8 alone
-does not provide these. No empty C5 model is executed or counted as analysis.
+does not provide these. With the original pinned IR and source, paired
+`--i2-build BUILD --i2-source SOURCE` opt into a bounded analysis of the
+`finish_dispatch` atomic claim. The `i2_conditional_scopes` record proves a
+symbolic implication at CAS success: the full prior word was QUEUED with the
+entry's encoded QSEQ, and the replacement is DISPATCHING with QSEQ cleared.
+It does not assert that a particular CAS succeeded, that buffer publication
+was coherent, or that task lifetime and ownership were proved. The associated
+accounting row is `analyzed_conditional`; no C5 ModeledPath, flat finding or
+family verdict is produced. Missing or changed IR/source/configuration/catalog
+evidence gives an explicit unresolved record. No empty C5 model is executed.
 Binary context analysis joins the same I1 dispatcher. Supply paired
 `--context-ci-run RUN --context-ci-artifact ARTIFACT` and repeat
 `--context-program OBJECT PROGRAM`. The entry point calls the production
@@ -39,7 +62,7 @@ ELF/build contradictions still fail. Only analyzed subjects annotate applicable
 null-obligation routing rows; those rows do not establish all programs or facets.
 
 Statuses are unsupported, applicability_unresolved, analyzed_unresolved,
-analyzed_historical and not_applicable_to_rule. The last is solely explicit rule
+analyzed_historical, analyzed_conditional and not_applicable_to_rule. The last is solely explicit rule
 root applicability, never whole-family nonapplicability. Each root/rule has one
 row per obligation, or exactly one row with `obligation: null` when it has none.
 Null-obligation rows retain requirement facets such as `requires.contexts`;
@@ -64,6 +87,15 @@ Both positive historical witnesses and remaining aggregate enforcement gaps
 are retained. Flat findings remain scoped UNKNOWN; no individual result becomes
 family HOLDS, preventive enforcement or D7 accuracy. Catalog expectations are
 not copied into observed mechanisms.
+
+`semantic_inventory` lists only the historical and conditional producers that
+actually ran, keyed by exact root, rule and obligation. It retains CPUperf's
+two physical store IDs when that pinned IR proof succeeds. Its established
+historical/runtime guard field is an obligation-site observation, not a
+complete C6 classification. It is not derived from routing-row counts and is
+not a D7 family input. A future obligation-level scorer would need its own
+reviewed inventory and provenance checks; the existing 0/80 family denominator
+is unchanged.
 
 Exit 3 means execution completed with unresolved/unsupported scope. Exit 2
 means invalid inputs, duplicate registration or output collision. Outputs are

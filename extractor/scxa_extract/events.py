@@ -309,6 +309,134 @@ def _top_level_statements(body: str) -> list[str]:
     return [st for st in out if st]
 
 
+@dataclass(frozen=True)
+class BranchRegion:
+    """One branch of an `if`: the then-branch (cond holds) or the else-branch (it does not).
+    `order` is the position of the `if` in the function, so enclosing branches sort first.
+    start/end are the (line, column) of the branch's first and last character, columns 1-based
+    like DWARF's: a block runs from just inside `{` to its `}` (scope cleanup such as a guard()
+    unlock is attributed to the brace), a single statement to its `;`. first/last are the
+    line-only fallback for events without a column: the lines holding the branch's code, never
+    the `if` line itself, which also holds the condition."""
+    order: int
+    line: int           # line of the `if`
+    cond: str
+    start: tuple[int, int]
+    end: tuple[int, int]
+    first: int
+    last: int
+    negated: bool
+
+    def condition(self) -> str:
+        return f"!({self.cond})" if self.negated else self.cond
+
+    def contains(self, line: int, column: int) -> bool:
+        if line <= 0:
+            return False
+        if column > 0:
+            return self.start <= (line, column) <= self.end
+        return self.first <= line <= self.last
+
+
+_BLANK_STRING = re.compile(r'"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)*\'')
+
+
+def _statement_end(code: str, pos: int) -> int:
+    """Index just after the statement starting at code[pos] (pos at its first character):
+    a `{...}` block, an `if` with its else chain, or code up to the `;` that ends it. A loop
+    header's parentheses are skipped and its block body ends the statement."""
+    if code.startswith("{", pos):
+        return _balanced(code, pos)
+    m = _IF.match(code, pos)
+    if m:
+        return _if_extent(code, m.end() - 1)[3]
+    depth, i = 0, pos
+    while i < len(code):
+        ch = code[i]
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        elif depth == 0 and ch == ";":
+            return i + 1
+        elif depth == 0 and ch == "{":
+            end = _balanced(code, i)
+            return end if end > 0 else -1
+        i += 1
+    return -1
+
+
+def _if_extent(code: str, paren: int) -> tuple[int, tuple[int, int], tuple[int, int] | None, int]:
+    """For the `if` whose condition opens at code[paren]: (end of condition, then-body span,
+    else-body span or None, end of the whole statement). Spans are [start, end) offsets of the
+    body's content: inside the braces for a block, the statement itself otherwise."""
+    cond_end = _balanced(code, paren)
+    if cond_end < 0:
+        return cond_end, (0, 0), None, -1
+    start = cond_end + len(code[cond_end:]) - len(code[cond_end:].lstrip())
+    end = _statement_end(code, start)
+    if end < 0:
+        return cond_end, (0, 0), None, -1
+    then = (start + 1, end - 1) if code.startswith("{", start) else (start, end)
+    after = end + len(code[end:]) - len(code[end:].lstrip())
+    if not re.match(r"else\b", code[after:after + 5]):
+        return cond_end, then, None, end
+    body = after + 4 + len(code[after + 4:]) - len(code[after + 4:].lstrip())
+    else_end = _statement_end(code, body)
+    if else_end < 0:
+        return cond_end, then, None, end
+    other = (body + 1, else_end - 1) if code.startswith("{", body) else (body, else_end)
+    return cond_end, then, other, else_end
+
+
+def branch_regions(source: Source, file: str, start: int, end: int | None) -> list[BranchRegion] | None:
+    """Every then- and else-branch of the `if` statements of the function at lines start..end,
+    None without its source. The condition text is read as guard_info() reads it. An else-branch
+    covers `if (d)` of an `else if`, so evaluating d happens under !cond. Not covered: switch
+    cases, ?:, loop bodies, statements split by the preprocessor."""
+    lines = source.lines(file)
+    if not lines or end is None or not 0 < start <= end <= len(lines):
+        return None
+    text = _strip_comments("\n".join(lines[start - 1:end]))
+    code = _BLANK_STRING.sub(lambda m: m.group(0)[0] + " " * (len(m.group(0)) - 2) + m.group(0)[-1], text)
+
+    def pos(offset: int) -> tuple[int, int]:
+        return start + code.count("\n", 0, offset), offset - code.rfind("\n", 0, offset)
+
+    def region(order: int, line: int, cond: str, span: tuple[int, int], block: bool,
+               negated: bool) -> BranchRegion | None:
+        body = code[span[0]:span[1]]
+        if not body.strip() and not block:
+            return None
+        lead = len(body) - len(body.lstrip())
+        first_line = pos(span[0] + lead)[0] if body.strip() else pos(span[1])[0]
+        last_line = pos(span[0] + len(body.rstrip()) - 1)[0] if body.strip() else first_line
+        lo = pos(span[0])
+        hi = pos(span[1]) if block else pos(span[1] - 1)      # the closing brace, or the `;`
+        first = max(first_line, line + 1)
+        return BranchRegion(order, line, cond, lo, hi, first, max(last_line, hi[0] if block else last_line),
+                            negated)
+
+    regions = []
+    for m in _IF.finditer(code):
+        if re.search(r"#\s*$", code[code.rfind("\n", 0, m.start()) + 1:m.start()]):
+            continue                                  # #if / # if: preprocessor, not code
+        paren = m.end() - 1
+        cond_end, then, other, stmt_end = _if_extent(code, paren)
+        if stmt_end < 0:
+            continue
+        line = pos(m.start())[0]
+        cond = " ".join(text[paren + 1:cond_end - 1].split())
+        then_block = code[then[0] - 1:then[0]] == "{" and code[then[1]:then[1] + 1] == "}"
+        for span, block, negated in ((then, then_block, False),) + (
+                ((other, code[other[0] - 1:other[0]] == "{" and code[other[1]:other[1] + 1] == "}", True),)
+                if other else ()):
+            r = region(m.start(), line, cond, span, block, negated)
+            if r is not None:
+                regions.append(r)
+    return regions
+
+
 def call_expr(source: Source, file: str, line: int) -> str | None:
     """First argument of the lock/assert call on a source line (e.g. &dsq->lock)."""
     text = source.line(file, line)

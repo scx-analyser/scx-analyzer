@@ -7,11 +7,12 @@
                                       image, after checking the capture is complete and matches its
                                       manifest; each test first checks the booted kernel's BTF and
                                       build id against the capture
-  harness.py guest OBJ LOADER SECS [BTF_SHA256 NOTES_SHA256]
+  harness.py guest [--offline-cpu N] OBJ LOADER SECS [BTF_SHA256 NOTES_SHA256]
                                       inside the VM (started by the host side)
 
 Each test declares `scxa: invariant=<id> expect=<outcome> [kfunc=<name>] [rule=<catalog rule id>]
-[reason="<substring>"]` in a comment; with reason, the outcome's reason must also contain that substring.
+[reason="<substring>"] [offline_cpu=<n>]` in a comment; with reason, the outcome's reason must also contain that
+substring. With offline_cpu, the guest takes that CPU offline (sysfs) before the scheduler is loaded.
 Needs the kernel and the sched_ext selftests already built in $KERNEL_SRC (validation/vm/run-selftests.sh).
 Env: KERNEL_SRC (default ~/linux), CPUS, MEM, SECS (seconds of load per test, default 5),
 TIMEOUT (seconds per VM run including boot, default 120 + SECS).
@@ -32,7 +33,7 @@ TESTS = REPO / "validation" / "tests"
 RESULTS = REPO / "validation" / "results"  # inside the repo: the guest cannot see the host's /tmp
 OUTCOMES = ("verifier_reject", "runtime_error", "lockdep", "warn", "ok")  # what a test may expect
 HARNESS_OUTCOMES = ("build_error", "harness_error", "timeout")  # the test could not be judged
-FIELDS = ("invariant", "expect", "kfunc", "rule", "reason")
+FIELDS = ("invariant", "expect", "kfunc", "rule", "reason", "offline_cpu")
 HEADER = re.compile(r"scxa:((?:\s+\w+=(?:\"[^\"]*\"|\S+))+)")
 FIELD = re.compile(r"(\w+)=(?:\"([^\"]*)\"|(\S+))")
 MARK = "SCXA_RESULT "
@@ -54,14 +55,15 @@ WARN = re.compile(r"^.*(WARNING: |BUG: |Oops).*$", re.M)
 
 
 def parse_header(path):
-    """Return {invariant, expect, kfunc, rule, reason} from the test's `scxa:` comment."""
+    """Return {invariant, expect, kfunc, rule, reason, offline_cpu} from the test's `scxa:` comment."""
     m = HEADER.search(Path(path).read_text())
     h = dict.fromkeys(FIELDS, "")
     found = {k: a or b for k, a, b in FIELD.findall(m.group(1))} if m else {}
     h |= found
-    if h["expect"] not in OUTCOMES or not h["invariant"] or set(found) - set(FIELDS):
+    if (h["expect"] not in OUTCOMES or not h["invariant"] or set(found) - set(FIELDS)
+            or (h["offline_cpu"] and not h["offline_cpu"].isdigit())):
         raise ValueError(f"{path}: needs a `scxa: invariant=<id> expect=<{'|'.join(OUTCOMES)}> "
-                         f"[kfunc=<name>] [rule=<id>] [reason=\"...\"]` comment")
+                         f"[kfunc=<name>] [rule=<id>] [reason=\"...\"] [offline_cpu=<n>]` comment")
     return h
 
 
@@ -154,7 +156,18 @@ def booted_identity():
     return ident
 
 
-def guest(obj, loader, secs, expect_btf="", expect_notes=""):
+def take_offline(cpu, sysfs="/sys/devices/system/cpu"):
+    """Take `cpu` offline; return why not, or "" once its online file reads 0."""
+    online = Path(sysfs, f"cpu{cpu}", "online")
+    try:
+        online.write_text("0")
+        state = online.read_text().strip()
+    except OSError as e:
+        return f"cannot take CPU {cpu} offline: {e}"
+    return "" if state == "0" else f"CPU {cpu} still online after the offline request ({state!r})"
+
+
+def guest(obj, loader, secs, expect_btf="", expect_notes="", offline_cpu=""):
     booted = booted_identity()
 
     def result(outcome, reason, rc=None, state=""):
@@ -168,6 +181,10 @@ def guest(obj, loader, secs, expect_btf="", expect_notes=""):
     if not debug_locks():
         print(f"--- dmesg ---\n{subprocess.run(['dmesg'], capture_output=True, text=True).stdout}")
         return result("harness_error", "lockdep was already disabled before the test (boot-time splat)")
+    if offline_cpu:  # before dmesg -C: the hotplug messages are setup, not the test's outcome
+        why = take_offline(offline_cpu)
+        if why:
+            return result("harness_error", why)
     subprocess.run(["dmesg", "-C"], check=True)
     print("--- loader ---", flush=True)  # streamed, so a host-side timeout still keeps it
     p = subprocess.Popen([loader, obj], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -259,9 +276,11 @@ def verify_capture(cap):
 
 
 def captured_sources(files, obj):
-    """The captured test source(s) an object was built from: tests/{pass,fail}/<name>.bpf.c."""
+    """The captured test source(s) an object was built from: tests/<dir>/<name>.bpf.c, one directory
+    level (pass/, fail/, behaviour/), as capture.py copies them."""
     name = PurePosixPath(obj).name.removesuffix(".bpf.o")
-    return [n for n in files if n in (f"tests/pass/{name}.bpf.c", f"tests/fail/{name}.bpf.c")]
+    return [n for n in files if (p := PurePosixPath(n)).name == f"{name}.bpf.c"
+            and len(p.parts) == 3 and p.parts[0] == "tests"]
 
 
 def host(tests, replay=None):
@@ -332,7 +351,8 @@ def host(tests, replay=None):
             r |= {"outcome": "build_error", "reason": last_line(cc.stderr)}
             log = cc.stderr
         else:
-            log, timed_out = run_vm(vng + ["python3", __file__, "guest", str(obj), str(loader), secs,
+            offline = ["--offline-cpu", h["offline_cpu"]] if h["offline_cpu"] else []
+            log, timed_out = run_vm(vng + ["python3", __file__, "guest", *offline, str(obj), str(loader), secs,
                                            *expect_boot], vm_cwd, timeout)
             r["dump"], r["kfuncs_called"] = dump_evidence(log)
             line = next((l for l in log.splitlines() if l.startswith(MARK)), None)
@@ -357,7 +377,10 @@ def host(tests, replay=None):
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["guest"]:
-        guest(sys.argv[2], sys.argv[3], float(sys.argv[4]), *sys.argv[5:7])
+        args, offline_cpu = sys.argv[2:], ""
+        if args[:1] == ["--offline-cpu"]:
+            offline_cpu, args = args[1], args[2:]
+        guest(args[0], args[1], float(args[2]), *args[3:5], offline_cpu=offline_cpu)
     else:
         replay = sys.argv[2] if sys.argv[1:2] == ["--replay"] and len(sys.argv) > 2 else None
         tests = sys.argv[3:] if replay else sys.argv[1:]

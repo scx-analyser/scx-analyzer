@@ -9,11 +9,17 @@ validation/
   tests/
     pass/             one program per invariant that respects it
     fail/             one program per invariant that violates it
+    behaviour/        expect=ok programs that check a predicted kernel behaviour themselves
   results/            D6  findings + test outcomes + comparison
 ```
 
 **Outcome classes** (each test declares the expected one and the invariant id it targets):
 `verifier_reject` · `runtime_error` (scx_error / scheduler ejected - record the exit reason) · `lockdep` · `warn` · `ok`.
+
+**Behaviour tests** (`tests/behaviour/`) turn a prediction from reading the kernel into an observation. The
+program does the call, counts what happened, and about 2 s into the load calls `scx_bpf_error("not observed: ...")`
+or `scx_bpf_error("unexpected: ...")` unless the prediction held, so `ok` means it held. A header field
+`offline_cpu=N` makes the harness take CPU N offline in the guest before loading.
 
 ## Test VM (D1)
 
@@ -71,7 +77,8 @@ A test is a single `.bpf.c` file; no user-space code. It declares what it target
 join with findings on `(kfunc, invariant)`. `reason` must be a substring of the classified reason, so a rejection or
 error for an unrelated cause does not count as a match. `rule` names the check that fires, even when it runs later in
 the core rather than on the kfunc's own call path (e.g. a `scx_bpf_dsq_insert` target checked in `finish_dispatch()`).
-The catalog leaves such kfuncs out of the rule's `applies_to`, so only the `(kfunc, invariant)` join applies to those tests.
+The catalog leaves such kfuncs out of the rule's `applies_to`, so only the `(kfunc, invariant)` join applies to those tests. `offline_cpu=N`
+(optional) takes CPU N offline in the guest before the scheduler loads; the test is a harness error if that fails.
 
 Run after `run-selftests.sh` has built the kernel and selftests:
 
@@ -152,10 +159,12 @@ python3 validation/scoring/results.py --run   # run checker.execute on the call 
 ```
 
 Inputs, in [`scoring/inputs/`](scoring/inputs/) so the report can be regenerated:
-- `scoped-findings.json`: the `scoped_findings` envelope of C's `checker.execute` run on main `d1e4e5f`, handed off on
-  #80 (sha256 `75790dc3...aacd8`, validated against `contracts/findings.schema.json`). That run had inputs D cannot
-  recompute locally: the original IR for the idle analysis, and the authenticated capture of run 48583129528 /
-  artifact 16425801557 for the context subjects. `--run` uses only what is in the checkout, so it runs fewer analyzers.
+- `scoped-findings-f196750d.json`, the default: the `scoped_findings` envelope of C's `checker.execute` run on main
+  `f196750d` (after #99, which adds the CPUperf historical check), handed off on #80 (sha256 `7252ec1b...62471`,
+  validated against `contracts/findings.schema.json`). That run had inputs D cannot recompute locally: the original IR
+  for the idle and CPUperf analyses, and the authenticated capture of run 48583129528 / artifact 16425801557 for the
+  context subjects. `--run` uses only what is in the checkout, so it runs fewer analyzers.
+- `scoped-findings.json`: the earlier handoff, from main `d1e4e5f` (sha256 `75790dc3...aacd8`), kept unchanged.
 - `outcomes.jsonl`: the harness outcomes of the same main run 48583129528 (artifact `harness-results`).
 
 `--findings` takes a findings envelope or a whole `checker.execute` report; either is validated before scoring. The

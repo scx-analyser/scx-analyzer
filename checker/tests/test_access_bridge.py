@@ -296,7 +296,8 @@ class AccessBridge(unittest.TestCase):
         binding = trace(result)
         self.assertEqual(binding["event_index"], 12)
         self.assertEqual(binding["extracted_event"], {
-            "kind": "write", "field": FIELD, "op": "set", "expr": "rq", "line": 9458})
+            "kind": "write", "field": FIELD, "op": "set", "cond": "ops_cpu_valid(sch, cpu, NULL)", "expr": "rq",
+            "line": 9458})
         self.assertEqual(binding["analyzers_called"], ["C3.lockset.analyze", "C6.classify"])
 
 

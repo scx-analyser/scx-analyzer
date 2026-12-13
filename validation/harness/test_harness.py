@@ -71,7 +71,7 @@ class Headers(unittest.TestCase):
             h = parse_header(t)
             self.assertTrue(h["invariant"].startswith("I"), t)
             self.assertEqual(t.name.split("_")[0], h["invariant"], t)
-            self.assertEqual(h["expect"] == "ok", t.parent.name == "pass", t)
+            self.assertEqual(h["expect"] == "ok", t.parent.name in ("pass", "behaviour"), t)
             if h["rule"]:
                 self.assertTrue(h["rule"].startswith(h["invariant"] + "."), t)
 
@@ -86,11 +86,12 @@ class Headers(unittest.TestCase):
             self.header('/* scxa: invariant=I1 expect=runtime_error kfunc=scx_bpf_cpuperf_set '
                         'rule=I1.rq_scx.rq_lock reason="Invalid target CPU" */\n'),
             {"invariant": "I1", "expect": "runtime_error", "kfunc": "scx_bpf_cpuperf_set",
-             "rule": "I1.rq_scx.rq_lock", "reason": "Invalid target CPU"})
+             "rule": "I1.rq_scx.rq_lock", "reason": "Invalid target CPU", "offline_cpu": ""})
+        self.assertEqual(self.header("/* scxa: invariant=I3 expect=ok offline_cpu=1 */\n")["offline_cpu"], "1")
 
     def test_bad_headers_rejected(self):
         for text in ("int x;\n", "/* scxa: invariant=I1 expect=ok typo=1 */\n",
-                     "/* scxa: invariant=I1 expect=timeout */\n"):
+                     "/* scxa: invariant=I1 expect=timeout */\n", "/* scxa: invariant=I1 expect=ok offline_cpu=x */\n"):
             self.assertRaises(ValueError, self.header, text)
 
 
@@ -98,10 +99,10 @@ PIN = (REPO / "KERNEL_COMMIT").read_text().strip()
 HEADER_SRC = '/* scxa: invariant=I1 expect=ok kfunc=k rule=I1.original */\n'
 
 
-def make_capture(d, **meta):
+def make_capture(d, test_dir="pass", **meta):
     files = {"bzImage": b"img", "kernel.btf": b"btf", "notes": b"notes", "System.map": b"map",
              "config": b"CONFIG_SCHED_CLASS_EXT=y\nCONFIG_DEBUG_INFO_BTF=y\n", "loader": b"ld",
-             "libbpf.a": b"lib", "objects/t.bpf.o": b"obj", "tests/pass/t.bpf.c": HEADER_SRC.encode()}
+             "libbpf.a": b"lib", "objects/t.bpf.o": b"obj", f"tests/{test_dir}/t.bpf.c": HEADER_SRC.encode()}
     for n, b in files.items():
         (d / n).parent.mkdir(parents=True, exist_ok=True)
         (d / n).write_bytes(b)
@@ -120,6 +121,12 @@ class Capture(unittest.TestCase):
             make_capture(Path(t))
             self.assertEqual(verify_capture(Path(t))["run_id"], "1")
 
+    def test_behaviour_source(self):
+        # capture.py copies every tests/<dir>/, so behaviour/ sources must verify and replay too
+        with tempfile.TemporaryDirectory() as t:
+            make_capture(Path(t), test_dir="behaviour")
+            self.assertEqual(verify_capture(Path(t))["run_id"], "1")
+
     def test_rejected(self):
         def drop(d, name):
             m = json.loads((d / "manifest.json").read_text())
@@ -135,6 +142,7 @@ class Capture(unittest.TestCase):
             "no image": lambda d: drop(d, "bzImage"),
             "no btf": lambda d: drop(d, "kernel.btf"),
             "no source": lambda d: drop(d, "tests/pass/t.bpf.c"),
+            "nested source": lambda d: (drop(d, "tests/pass/t.bpf.c"), make_capture(d, test_dir="pass/x")),
             "no objects": lambda d: drop(d, "objects/t.bpf.o"),
             "unsafe path": lambda d: make_capture(d, files={"../x": {"sha256": "0", "size": 1}}),
         }
@@ -190,6 +198,19 @@ class Guest(unittest.TestCase):
                 self.assertEqual(r["outcome"], "harness_error")
                 self.assertIn("not the captured build", r["reason"])
                 self.assertEqual(r["booted"], booted)
+
+
+class Offline(unittest.TestCase):
+    def test_takes_the_cpu_offline(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "cpu1").mkdir()
+            (Path(d) / "cpu1" / "online").write_text("1\n")
+            self.assertEqual(harness.take_offline("1", d), "")
+            self.assertEqual((Path(d) / "cpu1" / "online").read_text(), "0")
+
+    def test_missing_cpu_is_reported(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIn("cannot take CPU 7 offline", harness.take_offline("7", d))
 
 
 def insn(code, src=0):

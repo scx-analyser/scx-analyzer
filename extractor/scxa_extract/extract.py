@@ -14,6 +14,10 @@ REPO = Path(__file__).resolve().parents[2]
 DEFAULT_IR = ("kernel/sched/build_policy.ll", "kernel/sched/core.ll")
 
 
+# The main sched_ext source: one file up to v7.2, a directory of files from v7.3 on.
+SCX_MAIN_SOURCES = ("kernel/sched/ext.c", "kernel/sched/ext/ext.c")
+
+
 def infer_kernel_root(module_text_paths: list[Path], modules) -> Path | None:
     """The kernel root is the directory the compile unit's kernel/sched/*.c lives in."""
     for module in modules:
@@ -21,7 +25,7 @@ def infer_kernel_root(module_text_paths: list[Path], modules) -> Path | None:
             m = re.search(r'!DIFile\(filename: "([^"]*/)kernel/sched/(?:build_policy|core)\.c", directory: "([^"]*)"', text)
             if m:
                 root = Path(m.group(2)) / m.group(1)
-                if (root / "kernel/sched/ext.c").exists():
+                if any((root / rel).exists() for rel in SCX_MAIN_SOURCES):
                     return root.resolve()
     return None
 
@@ -99,7 +103,7 @@ def parse_roots(value: str | None, modules) -> tuple[list[str], set[str]]:
     if value is None:
         csv_path = REPO / "catalog/kfuncs.csv"
         names = read_kfuncs(csv_path) if csv_path.exists() else ir_kfuncs(modules)
-    elif value.endswith(".csv") or Path(value).is_file():
+    elif value.endswith(".csv") or ("," not in value and Path(value).is_file()):
         names = read_kfuncs(Path(value))
     else:
         names = [n.strip() for n in value.split(",") if n.strip()]
@@ -135,6 +139,13 @@ def run(args: argparse.Namespace) -> dict:
             raise FileNotFoundError(f"{path} not found; run extractor/build_kernel_ir.sh first")
     modules = [parse_module(path) for path in ir_files]
     kernel = args.kernel.resolve() if args.kernel else infer_kernel_root(ir_files, modules)
+    # Without the source tree, file paths are not kernel-relative: nothing matches --expand and no guard
+    # text can be read, so the graph would be all boundary nodes. Refuse instead of writing that.
+    if kernel is None:
+        raise FileNotFoundError("cannot find the kernel source tree from the IR debug info "
+                                f"(looked for {' or '.join(SCX_MAIN_SOURCES)}); pass --kernel DIR")
+    if not any((kernel / rel).exists() for rel in SCX_MAIN_SOURCES):
+        raise FileNotFoundError(f"--kernel {kernel}: no {' or '.join(SCX_MAIN_SOURCES)}")
     roots, kfuncs = parse_roots(args.roots, modules)
     program = Program(modules, kernel)
     program.collect()

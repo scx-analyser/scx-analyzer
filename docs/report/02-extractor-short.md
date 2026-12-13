@@ -35,7 +35,8 @@ and use DWARF debug info to map it back to the source.
   its branch returns, raises `scx_error`, jumps out or assigns a fallback. Guards in inlined callees
   (`if (!ops_cpu_valid(...)) return;`) and on jump-label `asm goto` branches are recovered too. The events inside
   a guard's branch are moved before it and carry its `cond`, so a checker following the fall-through path does not
-  see them.
+  see them. Every other event inside an `if` or `else` branch carries the condition under which it runs (`c`, or
+  `!(c)` in the else-branch, joined with `&&` for nested branches).
 * **Indirect calls and scope.** Calls through function pointers are kept and named by their slot (`ops.enqueue`,
   `sched_class.<method>`) but not resolved, since BPF ops are not in the kernel image. Functions outside the
   sched_ext files are `boundary` nodes with no body; `--expand` widens the scope.
@@ -51,7 +52,7 @@ and use DWARF debug info to map it back to the source.
 Most of the time is parsing, and graph construction is linear in the IR size, so covering more of the kernel
 mainly costs compiling more `.ll` files. The default graph has 202 guards (15 on jump-label branches), 22 locks,
 30 unlocks, 24 lockdep assertions, 44 `scx_error` and 36 WARN sites, 98 writes and 17 atomics on 45 scheduler-state
-fields, and 5 indirect calls. 79 further events carry the `cond` of the guard they belong to.
+fields, and 5 indirect calls. 282 further events carry the condition of the branches they are in.
 
 **Validation.** A hand-written fixture, built from the source independently of the extractor, covers 27 nodes on
 the paths of `scx_bpf_dsq_insert`, `scx_bpf_dsq_move_to_local` and `scx_bpf_kick_cpu`. The extractor reproduces
@@ -61,9 +62,8 @@ every callee has a `call` event, that every written field has a `write` or `atom
 are present (the dsq lock in `consume_dispatch_q`, the `ops_cpu_valid` guard in `scx_kick_cpu`, the
 `nr_immed` write through `container_of`, the jump-label guard in `scx_bpf_test_and_clear_cpu_idle`).
 
-**Limitations.** There is no control-flow graph: only the branches of guards are marked, so an event inside an
-ordinary `if`/`else` has no `cond` and loops are not represented. Consumers must not assume that an event happens
-on every path. Accesses through pointers whose type is lost (list neighbours, pointer `phi`s, call results) are
+**Limitations.** There is no control-flow graph: `if`/`else` branches are marked through `cond`, but `switch`
+cases, `?:` and loop bodies are not. Consumers must not assume that an event without `cond` happens on every path. Accesses through pointers whose type is lost (list neighbours, pointer `phi`s, call results) are
 not attributed. All inline copies of a helper share one node and show the union of their events. Atomic and WARN
 detection relies on x86-64 inline asm. The graph depends on the clang version and the Kconfig, which the
 manifest records so that a regenerated graph can be checked for comparability.
