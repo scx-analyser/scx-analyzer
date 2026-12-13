@@ -3,7 +3,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from results import HANDOFF, load_findings, merge, merge_class, score
+from results import REPO, load_findings, main, merge, merge_class, score
+
+SCOPED_HANDOFF = REPO / "validation/scoring/inputs/scoped-findings-f196750d.json"
 
 F = lambda kf, inv, v, mech, sor="runtime": {"kfunc": kf, "invariant": inv, "verdict": v,
                                             "enforcement": mech, "static_or_runtime": sor}
@@ -104,9 +106,9 @@ class Findings(unittest.TestCase):
         return score(tool, TRUTH, [])["covered"]
 
     def test_envelope_and_execution_report_load_the_same_findings(self):
-        env = json.loads(HANDOFF.read_text())
+        env = json.loads(SCOPED_HANDOFF.read_text())
         with tempfile.TemporaryDirectory() as d:
-            self.assertEqual(load_findings(HANDOFF)[:2],
+            self.assertEqual(load_findings(SCOPED_HANDOFF)[:2],
                              load_findings(write(d, report(env["findings"], False, {}, env["kernel_version"])))[:2])
 
     def test_single_positive_scope_is_not_family_coverage(self):
@@ -205,6 +207,14 @@ class Findings(unittest.TestCase):
         self.assertEqual(tool_none, {})
         self.assertEqual(tool_missing, {})
         self.assertEqual(set(scoped), {("k", "I1")})
+
+    def test_unadmitted_family_results_are_not_written_as_zero(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "04.md"
+            with self.assertRaises(SystemExit) as cm:
+                main(["-o", str(out)])  # default input: family results, but no artifacts to admit them
+            self.assertIn("none were admitted", str(cm.exception.code))
+            self.assertFalse(out.exists())
 
     def test_forged_cpuperf_set_i1_report_rejected_even_with_real_artifacts(self):
         import os
