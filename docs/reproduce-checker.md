@@ -6,6 +6,34 @@ Sections 1–4 preserve the audited published-main snapshot **064a16e8b1714a1b06
 and output files; do not relabel the snapshots below. Section 7 records the newer
 published baseline and frozen experiment; section 5 now uses the verified release.
 
+## 0. Current artifact-backed family evaluation (December 13)
+
+Sections 1?8 below preserve earlier snapshots and frozen predictions. The current integrated analyzer revision is main `b684a3b57af30d6a5dc6865848c16e2f55f003fe`. It uses Linux v7.1 commit `8cd9520d35a6c38db6567e97dd93b1f11f185dc6`, the published graph and catalogs, the [original IR release](https://github.com/scx-analyser/scx-analyzer/releases/tag/ir-v7.1-8cd9520), and an independently obtained source snapshot at that exact kernel commit. No kernel rebuild or VM replay is needed for this recorded family evaluation. The source directory must contain the 27 DWARF-referenced files and all six policy files checked by `checker/family.py`.
+
+The six policy-file SHA-256 values are `kernel/sched/ext.c` `a2c72d918df33b9968b703294d98f2e8c9d350aa9cad2855505ea21482e060f0`, `ext_idle.c` `6da814d949fc9bb01665503ffed3338a3c2ea5178cea29969543182e801a27a7`, `ext_internal.h` `4e77613b6c407dc27970319163903491ba6c6ff881ce65b06520ec029940116c`, `kernel/bpf/verifier.c` `53b597e0e9b774a62ba95c8e3568f481cd828b2053a9e631f157b1317c753f28`, `kernel/bpf/btf.c` `27876833eea58761f27bdc45214c09ac8379b4d018e22e0de052955055359581`, and `include/linux/btf.h` `bd2c38189112ea32b2a8a806605ff1fb85b74296b0951c8de199c771249c33ac`. These are identities, not proof of an independently authenticated build. The build requires `build_policy.ll` SHA-256 `b459386730dcc4fe370dc577b8ba0bd607d8a810ff66b32a745f26450ac6ba6f`, `core.ll` `414f274a03fadabca98d47a3516934c2abfdd7a7922c9ae720adce92d6bd06ab`, `.config` `eff72ca65cb9d386713c2a4fc5a3b16e764c1f2fcf96593cec17269f126ceae4`, and `ir-manifest.txt` `6c793049da2ea0cebbdf3c6dabe1b76b7795027036aeccbf31cec2b7d18975f7`.
+
+Use a Python 3.12+ environment installed from `checker/requirements.txt`. Set `PINNED_V71_SOURCE` to the source root and `PINNED_V71_IR_BUILD` to the original release's build root. From the repository root, run the **two-step** command below. Unlike the scorer's shorter `--run`, it explicitly invokes C8's conditional atomic producer as well as the C7/C9/C10 historical analyses. The output names are new; the f196750d and prospective-replay files remain untouched.
+
+```sh
+mkdir -p .dist/final-reproduction
+python -m checker.execute \
+  --callgraph extractor/out/v7.1.callgraph.json \
+  --catalog catalog/invariants/I1.yaml \
+  --catalog catalog/invariants/I2.yaml \
+  --catalog catalog/invariants/I3.yaml \
+  --source-dir "$PINNED_V71_SOURCE" \
+  --idle-source "$PINNED_V71_SOURCE" --idle-build "$PINNED_V71_IR_BUILD" \
+  --i2-source "$PINNED_V71_SOURCE" --i2-build "$PINNED_V71_IR_BUILD" \
+  --output .dist/final-reproduction/execution.json
+# Exit 3 is expected: unresolved subjects are retained.
+python validation/scoring/results.py \
+  --findings .dist/final-reproduction/execution.json \
+  --source-dir "$PINNED_V71_SOURCE" --build-dir "$PINNED_V71_IR_BUILD" \
+  -o .dist/final-reproduction/04-results.md
+```
+
+The scorer deterministically recomputes and checks C7 family results against the pinned artifacts. Omitting either directory fails family admission closed; a serialized completeness flag cannot replace them. This context-free run deliberately omits the archived authenticated BPF objects and does not alter the two frozen permission predictions. The published graph's canonical SHA-256 is `b30156338411ece16b0a087817a71f434fc313c6ec86cf6e5674292b01f7ce63`; the combined catalog's is `31dcbd99d5aa3851f2850489ca09ccfd9ffebaade0909fab95c68803082fdfba`. On the current input identities, C7 classifies 27/80 HOLDS families (I1 24/57, I2 0/8, I3 3/15) while all invariant safety verdicts remain UNKNOWN. The 6,667 routing rows are accounting, not proof coverage. Full concrete context subjects require the separate authenticated capture and Linux `bpftool` procedure in section 4.
+
 ## 1. Install without a kernel build
 
 Prerequisites: Git and **Python 3.12+**. Check the selected interpreter; a system
