@@ -286,6 +286,7 @@ access-level fact cannot discharge a whole family, which is why the next slides 
         \item Expected outcome fixed in advance: \code{ok}, \code{verifier\_reject} or \code{runtime\_error}.
         \item 23 tests violate an invariant (4 rejected by the verifier, 19 ejected at run time); 21 are
               correct controls.
+        \item The tests exercise 10 of the 59 kfuncs: 17 of the 177 (kfunc, family) pairs.
         \item Replay on the same build: all 44 outcome labels matched the original capture.
       \end{itemize}
     \end{column}
@@ -297,8 +298,8 @@ access-level fact cannot discharge a whole family, which is why the next slides 
   \end{columns}
   \src{\code{validation/tests/\{pass,fail\}}; \code{docs/report/04-results.md}}
 \end{frame}
-\note{Speaker: othmanehousni (50 s). The tests validate the ground truth: every violation we wrote is caught by the
-mechanism the catalog predicts, either the verifier or a run-time scx\_error. Example: kicking an invalid CPU,
+\note{Speaker: othmanehousni (50 s). The tests validate the ground truth: every violation we wrote fails the way the
+ground truth predicts: the verifier rejects it, or scx\_error ejects the scheduler at run time. Example: kicking an invalid CPU,
 inserting into a bogus DSQ, mixing FIFO and vtime on one DSQ.}
 
 % ==== 10. Scoring ===========================================================
@@ -337,8 +338,8 @@ than it proved.}
     \item \textbf{Optimised code needs IR + DWARF.} Most helpers are inlined at \code{-O2}.
     \item \textbf{Proof is per access, verdicts are per family.} Closing the gap needs full control-flow graphs,
           alias analysis and ownership/interference reasoning.
-    \item \textbf{Limits:} v7.1 only; indirect calls (\code{sched\_class}) stay unknown; value ranges and flag
-          combinations (an I4 family) are future work.
+    \item \textbf{Limits:} tests and scoring at v7.1 only, on 10 kfuncs; indirect calls (\code{sched\_class}) stay
+          unknown; value ranges and flag combinations (an I4 family) are future work.
   \end{itemize}
   \vfill
   \centering\large Thank you. Questions?
@@ -370,8 +371,8 @@ othmanehousni: bullet 5.}
   \code{scx\_bpf\_cpuperf\_set(cpu, perf)}
   \begin{enumerate}
     \item 9436 \code{if (ops\_cpu\_valid(...))}: range check \code{0 <= cpu < nr\_cpu\_ids} and possible-mask bit.
-    \item Both branches of the rq lock (9444 caller holds it / 9454 we take it) lead to their own physical store
-          of 9458.
+    \item 9453 \code{if (!locked\_rq)}: the caller already holds the rq lock, or we take it at 9454; each path has
+          its own physical store of 9458.
     \item Each store's address derives from the \emph{same} CPU SSA value as the check
           (\code{\_\_per\_cpu\_offset[cpu]} $\to$ \code{runqueues} $\to$ \code{scx.cpuperf\_target}).
     \item Failure successors cannot reach either store; \code{scx\_error} is not assumed to stop execution.
