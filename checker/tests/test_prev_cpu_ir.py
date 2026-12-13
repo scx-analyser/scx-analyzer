@@ -39,7 +39,7 @@ class ActualPrevCPUTests(unittest.TestCase):
 
     def reject(self, module, root='scx_bpf_select_cpu_dfl'):
         with self.assertRaises((idle.Unsupported, ValueError)):
-            prev.derive(module, idle.SourceDebug(module, None), root)
+            prev.derive(module, idle.SourceDebug(module, self.source), root)
 
     def test_all_nine_direct_scopes_are_historical_only(self):
         for root in prev.ROOTS:
@@ -77,8 +77,15 @@ class ActualPrevCPUTests(unittest.TestCase):
         for old, new, block in [
             ('br i1 %or.cond.i.i, label %land.rhs.i.i, label %ops_cpu_valid.exit',
              'br i1 %or.cond.i.i, label %ops_cpu_valid.exit, label %land.rhs.i.i', 'entry'),
+            ('br i1 %or.cond.i.i, label %land.rhs.i.i, label %ops_cpu_valid.exit',
+             'br i1 %cmp.i.i, label %land.rhs.i.i, label %ops_cpu_valid.exit', 'entry'),
+            ('%0 = load i32, ptr @nr_cpu_ids,', '%0 = load i32, ptr @other_nr,', 'entry'),
             ('br i1 %tobool.i.i.i.not.i, label %ops_cpu_valid.exit, label %if.end',
              'br i1 %tobool.i.i.i.not.i, label %if.end, label %ops_cpu_valid.exit', 'land.rhs.i.i'),
+            ('br i1 %tobool.i.i.i.not.i, label %ops_cpu_valid.exit, label %if.end',
+             'br i1 %cmp.i.i, label %ops_cpu_valid.exit, label %if.end', 'land.rhs.i.i'),
+            ('br i1 %cmp5.i.not.i, label %arch_test_bit.exit.i, label %if.then9.i',
+             'br i1 %tobool.i.i.i.not.i, label %arch_test_bit.exit.i, label %if.then9.i', 'idle_cpumask.exit49.i'),
             ('to label %if.end3 [label %check_builtin_idle_enabled.exit]',
              'to label %check_builtin_idle_enabled.exit [label %if.end3]', 'if.end'),
             ('br label %cleanup', 'br label %if.then69', 'ops_cpu_valid.exit'),
@@ -113,6 +120,15 @@ class ActualPrevCPUTests(unittest.TestCase):
         result = prev.analyze(self.build, self.source, catalog, self.graph,
                               prev.ROOTS[0], 'select_cpu_prev')
         self.assertEqual(result.data['historical_check'], 'unknown')
+        cat_no_direct = copying.deepcopy(self.catalog)
+        rule_nd = next(r for f in cat_no_direct['invariants'] for r in f['rules'] if r['id'] == prev.RULE)
+        rule_nd['obligations'][0]['paths'] = [
+            p for p in rule_nd['obligations'][0]['paths']
+            if not (p.get('root') == prev.ROOTS[0] and len(p.get('steps', ())) == 3)
+        ]
+        res_nd = prev.analyze(self.build, self.source, cat_no_direct, self.graph,
+                              prev.ROOTS[0], 'select_cpu_prev')
+        self.assertEqual(res_nd.data['historical_check'], 'unknown')
 
     def test_explicit_execution_adds_no_family_verdict(self):
         with patch('checker.checkers._REGISTRY', {}):

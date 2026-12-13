@@ -138,8 +138,12 @@ def derive(module, di, root, *, work_budget=100000):
         idle.require(line not in by_line, 'duplicate_prev_cpu_physical_write')
         by_line[line] = (n, inst, access)
     idle.require(set(by_line) == {103, 105, 109}, 'prev_cpu_write_missing')
+    def at(inst, symbol, line):
+        return any(f.sub.name == symbol and f.sub.file == FILE and f.line == line
+                   for f in di.frames(inst.dbg))
     cpu = '%conv.i.i.i.i'
-    idle.require('zext nneg i32 %prev_cpu to i64' in defs[cpu].text and
+    idle.require('%0 = load i32, ptr @nr_cpu_ids,' in defs['%0'].text and
+                 'zext nneg i32 %prev_cpu to i64' in defs[cpu].text and
                  'icmp sgt i32 %prev_cpu, -1' in defs['%cmp.i.i'].text and
                  'icmp ugt i32 %0, %prev_cpu' in defs['%cmp1.i.i'].text and
                  'select i1 %cmp.i.i, i1 %cmp1.i.i, i1 false' in defs['%or.cond.i.i'].text and
@@ -151,11 +155,18 @@ def derive(module, di, root, *, work_budget=100000):
         ('cpu_possible', 'land.rhs.i.i', 'if.end', 'ops_cpu_valid.exit'),
         ('builtin_idle', 'if.end', 'if.end3', 'check_builtin_idle_enabled.exit'),
     )
+    entry_br = next(i for i in fn.instructions if i.block == 'entry' and i.opcode == 'br')
+    poss_br = next(i for i in fn.instructions if i.block == 'land.rhs.i.i' and i.opcode == 'br')
+    idle_callbr = next(i for i in fn.instructions if i.block == 'if.end' and i.opcode == 'callbr')
     idle.require(edges['entry'] == ('land.rhs.i.i', 'ops_cpu_valid.exit') and
+                 'br i1 %or.cond.i.i, label %land.rhs.i.i, label %ops_cpu_valid.exit' in entry_br.text and
+                 at(entry_br, HELPER, 920) and
                  edges['land.rhs.i.i'] == ('ops_cpu_valid.exit', 'if.end') and
+                 'br i1 %tobool.i.i.i.not.i, label %ops_cpu_valid.exit, label %if.end' in poss_br.text and
+                 at(poss_br, HELPER, 920) and
                  edges['if.end'] == ('if.end3', 'check_builtin_idle_enabled.exit') and
-                 'ptr nonnull @scx_builtin_idle_enabled, i1 true' in
-                    next(i.text for i in fn.instructions if i.block == 'if.end' and i.opcode == 'callbr') and
+                 'ptr nonnull @scx_builtin_idle_enabled, i1 true' in idle_callbr.text and
+                 at(idle_callbr, HELPER, 923) and
                  edges['ops_cpu_valid.exit'] == ('cleanup',) and
                  edges['check_builtin_idle_enabled.exit'] == ('cleanup',),
                  'prev_cpu_guard_polarity_or_return_changed')
@@ -180,9 +191,17 @@ def derive(module, di, root, *, work_budget=100000):
     smt_branch = idle._one(fn.instructions,
         lambda i: i.opcode == 'callbr' and '@sched_smt_present, i1 true' in i.text,
         'prev_cpu_SMT_active_branch')
+    smt_inter_br = next(i for i in fn.instructions if i.block == 'idle_cpumask.exit49.i' and i.opcode == 'br')
+    smt_bit_br = next(i for i in fn.instructions if i.block == 'arch_test_bit.exit.i' and i.opcode == 'br')
     idle.require(edges[smt_branch.block] == ('if.then.i131', 'scx_idle_test_and_clear_cpu.exit') and
                  edges['idle_cpumask.exit49.i'] == ('arch_test_bit.exit.i', 'if.then9.i') and
+                 'br i1 %cmp5.i.not.i, label %arch_test_bit.exit.i, label %if.then9.i' in smt_inter_br.text and
                  edges['arch_test_bit.exit.i'] == ('scx_idle_test_and_clear_cpu.exit', 'if.then12.i') and
+                 'br i1 %tobool.i.not.i, label %scx_idle_test_and_clear_cpu.exit, label %if.then12.i' in smt_bit_br.text and
+                 '%30 = inttoptr i64 %add.i.i to ptr' in defs['%30'].text and
+                 '%33 = load i64, ptr %30,' in defs['%33'].text and
+                 '%34 = load i64, ptr %smt6.i,' in defs['%34'].text and
+                 '%not.i.i = xor i64 %33, -1' in defs['%not.i.i'].text and
                  '%cmp5.i.not.i = icmp eq i64 %and.i32.i, 0' in defs['%cmp5.i.not.i'].text and
                  '%and.i32.i = and i64 %34, %33' in defs['%and.i32.i'].text and
                  '%tobool.i.not.i = icmp eq i8 %35, 0' in defs['%tobool.i.not.i'].text and
@@ -272,6 +291,12 @@ def _bind(catalog, graph, root, obligation, access):
     root_line = {'scx_bpf_select_cpu_dfl': 1027,
                  '__scx_bpf_select_cpu_and': 1081,
                  'scx_bpf_select_cpu_and': 1110}[root]
+    idle.require(any(
+        p.get('root') == root and
+        [(s.get('function'), s.get('file'), s.get('line')) for s in p.get('steps', ())] ==
+        [(root, FILE, root_line), (HELPER, FILE, 960), (ACCESS, FILE, line)]
+        for p in ob.get('paths', ())
+    ), 'prev_cpu_catalog_direct_path_missing')
     idle.require(len([e for e in graph['nodes'][root].get('events', []) if
                       (e.get('kind'), e.get('target'), e.get('line')) ==
                       ('call', HELPER, root_line)]) == 1 and
