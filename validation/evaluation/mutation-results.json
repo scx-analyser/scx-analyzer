@@ -1,4 +1,41 @@
 {
+ "provenance": {
+  "repository_head": "b9ad753c689173d4559d3ccd14f0d7ff59cbe585",
+  "repository_head_parents": [
+   "9de1286ea7b44ffa8013955ec7c3a82c4d159a2c",
+   "ddb775381644ab5c7652bc4bbe1eed9ee2023bce"
+  ],
+  "working_tree_clean": true,
+  "merged_pull_request_heads": {
+   "104": "a982f5d58382ae1703b8521631f4dacb70689e75",
+   "105": "ddb775381644ab5c7652bc4bbe1eed9ee2023bce",
+   "108": "9de1286ea7b44ffa8013955ec7c3a82c4d159a2c"
+  },
+  "inputs_sha256": {
+   "extractor/out/v7.1.callgraph.json": "3b6418923a8b536657fd633d1a7f7ec32c16c7f4eaa44fcc139945d875268538",
+   "catalog/ground_truth.csv": "01361aa4d0ec670461cc16f5e005ba211d78498c8aa67b09efe93443bb176940",
+   "catalog/invariants/I1.yaml": "8caa90e4be5eae26daed7605e547a20104bc8c4989712b08ce62bca9af0f5c4b",
+   "catalog/invariants/I2.yaml": "168b71b4c236459b57db282ed747344643d028cea6f88ee28dbb35a13f311a21",
+   "catalog/invariants/I3.yaml": "e3bcf9e3e009831668e86950b00eb5a893e5829da732f71cecf954a9294c0c67",
+   "checker/family.py": "eafbe91510c1b22053a6282cf16e2c0c9e58ef5c5758c7fc37bd05bfa8b6f7fb"
+  },
+  "ir_build": {
+   "kernel_tag": "v7.1",
+   "kernel_commit": "8cd9520d35a6c38db6567e97dd93b1f11f185dc6",
+   "clang": "Ubuntu clang version 18.1.3 (1ubuntu1)",
+   "config_sha256": "eff72ca65cb9d386713c2a4fc5a3b16e764c1f2fcf96593cec17269f126ceae4"
+  },
+  "ir_sha256": {
+   "kernel/sched/build_policy.ll": "b459386730dcc4fe370dc577b8ba0bd607d8a810ff66b32a745f26450ac6ba6f",
+   "kernel/sched/core.ll": "414f274a03fadabca98d47a3516934c2abfdd7a7922c9ae720adce92d6bd06ab",
+   "ir-manifest.txt": "6c793049da2ea0cebbdf3c6dabe1b76b7795027036aeccbf31cec2b7d18975f7"
+  },
+  "pinned_sources_sha256": {
+   "kernel/sched/ext.c": "a2c72d918df33b9968b703294d98f2e8c9d350aa9cad2855505ea21482e060f0",
+   "kernel/sched/ext_idle.c": "6da814d949fc9bb01665503ffed3338a3c2ea5178cea29969543182e801a27a7",
+   "kernel/sched/ext_internal.h": "4e77613b6c407dc27970319163903491ba6c6ff881ce65b06520ec029940116c"
+  }
+ },
  "baseline": [
   [
    "bpf_iter_scx_dsq_new",

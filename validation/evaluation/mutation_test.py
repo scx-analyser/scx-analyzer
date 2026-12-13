@@ -8,7 +8,11 @@ The IR and source inputs are hash-pinned, so a mutated file is first rejected on
 That rejection is recorded, then the run is repeated with the hash checks redirected to the mutated
 bytes (in this process only), so the semantic checks are what decides. Only that second run is scored.
 
-  python3 mutation_test.py REPO BUILD_DIR SOURCE_DIR OUT_DIR
+  python3 mutation_test.py REPO BUILD_DIR SOURCE_DIR OUT_DIR [--merged PR=SHA ...]
+
+REPO must contain checker/family.py, which exists only on the #108 branch; mutants I1-I3 target
+the #104/#105 I3 proofs and score `n/a` without them. Name each merged PR head with `--merged` so
+OUT_DIR/mutation-results.json records it (with the HEAD and input digests; see provenance.py).
 """
 import copy
 import hashlib
@@ -19,7 +23,11 @@ import shutil
 import sys
 from pathlib import Path
 
-REPO, BUILD, SRC, OUT = (Path(a).resolve() for a in sys.argv[1:5])
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import provenance  # noqa: E402
+
+ARGS, MERGED = provenance.split_merged(sys.argv[1:])
+REPO, BUILD, SRC, OUT = (Path(a).resolve() for a in ARGS[:4])
 sys.path.insert(0, str(REPO))
 os.chdir(REPO)
 
@@ -318,6 +326,7 @@ br_dbg = {KICK_HELPER: range_check_dbg(KICK_HELPER), CPUPERF: range_check_dbg(CP
 
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
+    run_prov = provenance.collect(BUILD, SRC, MERGED, repo=REPO)
     base, err = pairs()
     assert base is not None, err
     rule_pairs = {}
@@ -355,7 +364,7 @@ def main():
                          strict_provenance=prov, verdict=verdict, error=why))
         print(f"{mid:3} {verdict:9} admitted={len(got):2} dropped={sorted(dropped)} added={sorted(added)} {why}",
               flush=True)
-    (OUT / "mutation-results.json").write_text(json.dumps(dict(baseline=sorted(base), rows=rows), indent=1))
+    (OUT / "mutation-results.json").write_text(json.dumps(dict(provenance=run_prov, baseline=sorted(base), rows=rows), indent=1))
 
 
 if __name__ == "__main__":

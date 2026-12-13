@@ -7,7 +7,12 @@ what stopped it. The blocker is read from the classifier's own state at the `ret
 ended the evaluation (its applicable rules, rule gaps and call-graph audit), not from line numbers.
 An admitted pair that the ground truth does not mark `holds` would be reported as wrong.
 
-  python3 validation/evaluation/coverage.py IR_BUILD_DIR SOURCE_DIR [OUT.json]
+  python3 validation/evaluation/coverage.py IR_BUILD_DIR SOURCE_DIR [OUT.json] [--merged PR=SHA ...]
+
+Requires checker/family.py, which exists only on the #108 branch: run it from a checkout that
+contains #108 (and #104/#105 for their I3 proofs), naming each merged PR head with `--merged` so
+that OUT.json records it; see provenance.py. The JSON also records the repository HEAD and sha256
+digests of the call graph, catalog, ground truth, IR files and pinned sources.
 
 IR_BUILD_DIR is the output of extractor/build_kernel_ir.sh; SOURCE_DIR holds the pinned
 kernel/sched/ext.c, ext_idle.c and ext_internal.h. Prints a Markdown table.
@@ -20,6 +25,9 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import provenance  # noqa: E402
 
 from checker import family  # noqa: E402
 from checker.execute import merge_catalogs  # noqa: E402
@@ -41,8 +49,13 @@ BLOCKERS = {
 def blocker(family_id: str, state: dict) -> str:
     rules = state.get("rules") or []
     if family_id == "I1":
-        if any(r["status"] != "source_verified" or r.get("role") != "entry_state" for r in rules) \
-                and "audit" not in state and "rule_gaps" not in state:
+        if "audit" not in state and "rule_gaps" not in state:
+            # Stopped at the rule gate. A source-verified protection rule is the deeper blocker; a pair
+            # held back only by draft rules would move once those rules are verified.
+            if any(r["status"] == "source_verified" and r.get("role") == "protection" for r in rules):
+                return "protection"
+            if any(r["status"] != "source_verified" for r in rules):
+                return "draft"
             return "protection"
         if state.get("rule_gaps"):
             return "predicate"
@@ -96,9 +109,11 @@ def trace(graph, catalog, build, source):
 
 
 def main(argv):
+    argv, merged = provenance.split_merged(argv)
     build, source = Path(argv[1]).resolve(), Path(argv[2]).resolve()
     graph = load_data(REPO / "extractor/out/v7.1.callgraph.json")
     catalog = merge_catalogs([load_data(REPO / f"catalog/invariants/I{i}.yaml") for i in (1, 2, 3)])
+    prov = provenance.collect(build, source, merged) if len(argv) > 3 else None
     traced, admitted = trace(graph, catalog, build, source)
 
     truth = {}
@@ -143,7 +158,7 @@ def main(argv):
         print("\nAdmitted but not `holds` in the ground truth:", wrong)
 
     if len(argv) > 3:
-        Path(argv[3]).write_text(json.dumps({"admitted": sorted(admitted), "wrong": wrong, "pairs": rows},
+        Path(argv[3]).write_text(json.dumps({"provenance": prov, "admitted": sorted(admitted), "wrong": wrong, "pairs": rows},
                                             indent=1) + "\n", encoding="utf-8")
     return 1 if wrong else 0
 
