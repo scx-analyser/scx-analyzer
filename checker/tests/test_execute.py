@@ -45,6 +45,14 @@ class ExecutionTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'both idle'):
             self.run_isolated(idle_build='unused')
 
+    def test_partial_I2_inputs_and_missing_catalog_rejected(self):
+        with self.assertRaisesRegex(ValueError,'both I2'):
+            self.run_isolated(i2_build='unused')
+        with patch('checker.checkers._REGISTRY', {}):
+            with self.assertRaisesRegex(ValueError,'I2 catalog'):
+                execution.execute(self.graph, self.parts[:1],
+                                  i2_build='unused', i2_source='unused')
+
     def test_identity_and_accounting_are_deterministic(self):
         self.assertEqual(execution.merge_catalogs(self.parts),execution.merge_catalogs(list(reversed(self.parts))))
         with patch.object(execution,'_available',return_value=False):
