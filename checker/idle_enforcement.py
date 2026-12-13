@@ -88,8 +88,11 @@ def _prev_cpu_integrate(result, catalog, graph):
     require(len(subject.requirements) == 2 and
             {json.loads(r.expression).get('expr') for r in subject.requirements} == set(prev.PREDICATES),
             'prev_cpu_C6_conjuncts_changed')
+    root_line = {'scx_bpf_select_cpu_dfl': 1027,
+                 '__scx_bpf_select_cpu_and': 1081,
+                 'scx_bpf_select_cpu_and': 1110}[data['root']]
     root_calls = [(i, e) for i, e in enumerate(graph['nodes'][data['root']].get('events', []))
-                  if e.get('kind') == 'call' and e.get('target') == prev.HELPER]
+                  if (e.get('kind'), e.get('target'), e.get('line')) == ('call', prev.HELPER, root_line)]
     helper_calls = [(i, e) for i, e in enumerate(graph['nodes'][prev.HELPER].get('events', []))
                     if (e.get('kind'), e.get('target'), e.get('line')) == ('call', prev.ACCESS, 960)]
     require(len(root_calls) == len(helper_calls) == 1,
