@@ -39,7 +39,7 @@ def _require_context_dependency():
         raise ValueError('optional context dependency #84 is not installed')
 
 
-def execute(graph, catalogs, *, idle_build=None, idle_source=None,
+def execute(graph, catalogs, *, idle_build=None, idle_source=None, source_dir=None,
             context_programs=(), context_build=None):
     """Call available analyzers, retaining unsupported scopes outside findings.
 
@@ -58,6 +58,8 @@ def execute(graph, catalogs, *, idle_build=None, idle_source=None,
         raise ValueError('explicit execution requires an empty registry')
     if (idle_build is None) != (idle_source is None):
         raise ValueError('supply both idle build and source directories')
+    if source_dir is not None and idle_build is None:
+        raise ValueError('family source-dir requires idle_build (pinned LLVM IR and .config)')
     if context_programs or context_build is not None:
         _require_context_dependency()
         from .context_build import KernelBuild
@@ -233,6 +235,26 @@ def execute(graph, catalogs, *, idle_build=None, idle_source=None,
     findings = check(graph, catalog)
     envelope = dict(kernel_version=SOURCE_VERSION, findings=findings)
     validate('findings', envelope)
+
+    family_results = []
+    family_envelope = dict(kernel_version=SOURCE_VERSION, findings=[])
+    if source_dir is not None and idle_build is not None and _available('checker.family'):
+        from .family import evaluate_families
+        family_results, family_envelope = evaluate_families(
+            graph, catalog, source_dir=Path(source_dir),
+            build_dir=Path(idle_build),
+            proofs=proofs,
+        )
+        calls.append('family.evaluate_families')
+        discharged_pairs = {(r['kfunc'], r['invariant']): r for r in family_results}
+        for row in rows:
+            pair = (row['root'], row['family'])
+            if pair in discharged_pairs and row['status'] != 'not_applicable_to_rule':
+                row['status'] = 'discharged'
+                if row['obligation'] is not None:
+                    row['applicability'] = 'established'
+                row['reason'] = 'independently discharged by pinned-source/IR family analyzer'
+
     contexts=permission_table(source_version=SOURCE_VERSION,source_commit=SOURCE_COMMIT)
     return dict(format='scxa.scoped-execution.v1', source=dict(version=SOURCE_VERSION,commit=SOURCE_COMMIT),
         source_policy_callbacks=len(contexts),
@@ -243,7 +265,9 @@ def execute(graph, catalogs, *, idle_build=None, idle_source=None,
         context_build_provenance=asdict(context_build.provenance) if context_build is not None else None,
         context_accounting=dict(sorted(Counter(s['status'] for s in context_scopes).items())),
         accounting=dict(sorted(Counter(r['status'] for r in rows).items())),
-        proofs=proofs, scoped_findings=envelope, family_verdicts_claimed=False)
+        proofs=proofs, scoped_findings=envelope,
+        family_results=family_results, family_findings=family_envelope,
+        family_verdicts_claimed=False)
 
 
 def main(argv=None):
@@ -252,6 +276,7 @@ def main(argv=None):
     parser.add_argument('--catalog',type=Path,action='append',required=True,help='repeat for distinct family files')
     parser.add_argument('--idle-build',type=Path,help='original reference IR build for idle and CPUperf historical profiles')
     parser.add_argument('--idle-source',type=Path,help='pinned source files required by the selected historical profiles')
+    parser.add_argument('--source-dir',type=Path,help='pinned Linux v7.1 source directory for family-level policy/IR analysis')
     parser.add_argument('--context-program',nargs=2,action='append',default=[],metavar=('OBJECT','PROGRAM'))
     parser.add_argument('--context-ci-run',type=int)
     parser.add_argument('--context-ci-artifact',type=int)
@@ -269,6 +294,7 @@ def main(argv=None):
             from .context_build import acquire_ci_build
             build = acquire_ci_build(args.context_ci_run, args.context_ci_artifact)
         result=execute(load_data(args.callgraph),[load_data(p) for p in args.catalog],idle_build=args.idle_build,idle_source=args.idle_source,
+                       source_dir=args.source_dir,
                        context_programs=tuple((Path(p),n) for p,n in args.context_program),context_build=build)
         text = json.dumps(result, indent=2, sort_keys=True, allow_nan=False) + '\n'
         with args.output.open('x',encoding='utf-8',newline='\n') as stream:
