@@ -113,7 +113,14 @@ kmake olddefconfig >/dev/null
 # Fail loudly if Kconfig dropped an option the analysis depends on.
 # EXT_SUB_SCHED selects which scx_prog_sched()/scx_task_on_sched() definitions are built
 # (ext_internal.h:1419/1433 vs 1473/1479); the fixture and the catalog cite the first ones.
+# An exploratory build (--allow-kernel-mismatch) of a kernel whose Kconfig has no EXT_SUB_SCHED
+# (before v7.1) skips that one check with a warning; the pinned build always requires it.
 for opt in SCHED_CLASS_EXT DEBUG_INFO DEBUG_INFO_BTF PROVE_LOCKING EXT_GROUP_SCHED EXT_SUB_SCHED SCHED_CORE; do
+	if [ "$opt" = EXT_SUB_SCHED ] && [ "$allow_mismatch" = 1 ] &&
+		! grep -rqsx "config EXT_SUB_SCHED" --include='Kconfig*' "$src/init" "$src/kernel"; then
+		echo "warning: this kernel has no CONFIG_EXT_SUB_SCHED; building without it" >&2
+		continue
+	fi
 	grep -q "^CONFIG_$opt=y" "$build/.config" || { echo "error: CONFIG_$opt is not enabled after olddefconfig" >&2; exit 1; }
 done
 

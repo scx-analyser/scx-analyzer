@@ -37,7 +37,7 @@ MERGE = textwrap.dedent(f"""\
     #!/usr/bin/env bash
     # fixture merge_config.sh: -m -O OBJ BASE FRAGMENTS...
     obj=$3
-    for o in {OPTIONS}; do echo "CONFIG_$o=y" >>"$obj/.config"; done
+    for o in {OPTIONS}; do [ "$o" = "${{STUB_DROP:-}}" ] || echo "CONFIG_$o=y" >>"$obj/.config"; done
     echo "HELPER=pinned" >>"$obj/.config"
 """)
 
@@ -149,6 +149,22 @@ class PinnedSnapshotTests(unittest.TestCase):
         self.assertNotIn("kernel_tag", manifest)
         self.assertIn("kernel_mismatch: true", manifest)
         self.assertIn("kernel_source: working tree (modified; not verified)", manifest)
+
+    def test_kernel_without_sub_sched_builds_only_when_exploratory(self):
+        # before v7.1 the Kconfig has no EXT_SUB_SCHED: an exploratory build skips that check with a warning
+        result = self.run_script("--allow-kernel-mismatch", STUB_DROP="EXT_SUB_SCHED")
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertIn("no CONFIG_EXT_SUB_SCHED", result.stderr)
+        # the pinned build still requires it
+        result = self.run_script(STUB_DROP="EXT_SUB_SCHED")
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("CONFIG_EXT_SUB_SCHED is not enabled", result.stderr)
+        # and a kernel that defines the option but left it off is an error even when exploratory
+        (self.kernel / "init").mkdir(exist_ok=True)
+        (self.kernel / "init/Kconfig").write_text("config EXT_SUB_SCHED\n\tbool\n")
+        result = self.run_script("--allow-kernel-mismatch", STUB_DROP="EXT_SUB_SCHED")
+        self.assertNotEqual(0, result.returncode)
+        self.assertIn("CONFIG_EXT_SUB_SCHED is not enabled", result.stderr)
 
     def test_failed_git_status_fails_closed(self):
         self.assert_pinned_build(self.run_script())
