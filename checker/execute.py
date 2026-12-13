@@ -58,6 +58,8 @@ def execute(graph, catalogs, *, idle_build=None, idle_source=None, source_dir=No
         raise ValueError('explicit execution requires an empty registry')
     if (idle_build is None) != (idle_source is None):
         raise ValueError('supply both idle build and source directories')
+    if source_dir is not None and idle_build is None:
+        raise ValueError('family source-dir requires idle_build (pinned LLVM IR and .config)')
     if context_programs or context_build is not None:
         _require_context_dependency()
         from .context_build import KernelBuild
@@ -229,24 +231,22 @@ def execute(graph, catalogs, *, idle_build=None, idle_source=None, source_dir=No
 
     family_results = []
     family_envelope = dict(kernel_version=SOURCE_VERSION, findings=[])
-    effective_source = Path(source_dir) if source_dir is not None else (Path(idle_source) if idle_source is not None else None)
-    if effective_source is not None and _available('checker.family'):
-        from .family import POLICY_SOURCES, evaluate_families
-        if source_dir is not None or all((effective_source / rel).is_file() for rel in POLICY_SOURCES):
-            family_results, family_envelope = evaluate_families(
-                graph, catalog, source_dir=effective_source,
-                build_dir=Path(idle_build) if idle_build is not None else None,
-                proofs=proofs,
-            )
-            calls.append('family.evaluate_families')
-            discharged_pairs = {(r['kfunc'], r['invariant']): r for r in family_results}
-            for row in rows:
-                pair = (row['root'], row['family'])
-                if pair in discharged_pairs and row['status'] != 'not_applicable_to_rule':
-                    row['status'] = 'discharged'
-                    if row['obligation'] is not None:
-                        row['applicability'] = 'established'
-                    row['reason'] = 'independently discharged by pinned-source/IR family analyzer'
+    if source_dir is not None and idle_build is not None and _available('checker.family'):
+        from .family import evaluate_families
+        family_results, family_envelope = evaluate_families(
+            graph, catalog, source_dir=Path(source_dir),
+            build_dir=Path(idle_build),
+            proofs=proofs,
+        )
+        calls.append('family.evaluate_families')
+        discharged_pairs = {(r['kfunc'], r['invariant']): r for r in family_results}
+        for row in rows:
+            pair = (row['root'], row['family'])
+            if pair in discharged_pairs and row['status'] != 'not_applicable_to_rule':
+                row['status'] = 'discharged'
+                if row['obligation'] is not None:
+                    row['applicability'] = 'established'
+                row['reason'] = 'independently discharged by pinned-source/IR family analyzer'
 
     contexts=permission_table(source_version=SOURCE_VERSION,source_commit=SOURCE_COMMIT)
     return dict(format='scxa.scoped-execution.v1', source=dict(version=SOURCE_VERSION,commit=SOURCE_COMMIT),
