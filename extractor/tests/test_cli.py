@@ -81,6 +81,29 @@ class DotTests(unittest.TestCase):
         self.assertIn("build_kernel_ir.sh", result.stderr)
 
 
+class RootsAndKernelTreeTests(unittest.TestCase):
+    def test_long_comma_list_is_names_not_a_path(self):
+        from extractor.scxa_extract.extract import parse_roots
+        names = [f"scx_bpf_kfunc_with_a_long_name_{i}" for i in range(60)]   # > NAME_MAX as one string
+        roots, known = parse_roots(",".join(names), [])
+        self.assertEqual(names, roots)
+        self.assertEqual(set(names), known)
+
+    def test_kernel_root_for_both_source_layouts(self):
+        from types import SimpleNamespace
+        from extractor.scxa_extract.extract import infer_kernel_root
+        for main in ("kernel/sched/ext.c", "kernel/sched/ext/ext.c"):     # up to v7.2, from v7.3
+            with self.subTest(main=main), tempfile.TemporaryDirectory() as t:
+                (Path(t) / "linux" / main).parent.mkdir(parents=True)
+                (Path(t) / "linux" / main).write_text("")
+                module = SimpleNamespace(metadata={
+                    1: f'!DIFile(filename: "linux/kernel/sched/build_policy.c", directory: "{t}")'})
+                self.assertEqual((Path(t) / "linux").resolve(), infer_kernel_root([], [module]))
+        with tempfile.TemporaryDirectory() as t:   # no sched_ext source: no root, so extract refuses
+            module = SimpleNamespace(metadata={1: f'!DIFile(filename: "kernel/sched/core.c", directory: "{t}")'})
+            self.assertIsNone(infer_kernel_root([], [module]))
+
+
 @unittest.skipUnless((BUILD / "kernel/sched/build_policy.ll").exists(),
                      "real IR not built (run extractor/build_kernel_ir.sh)")
 class RealIRCliTests(unittest.TestCase):

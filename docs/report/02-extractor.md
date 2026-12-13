@@ -78,7 +78,14 @@ the guards on v7.1); any other `goto`, such as `goto retry;`, is `continue`. Bec
 into a line-0 location are placed on the source lines that assign the field, matched by its path below the
 root struct (`->scx.flags`, not any `->flags`). Events inside a guard's branch (the unlock and calls before an
 early `return`, for example) are listed just before the guard with its condition in `cond`, so a consumer that
-follows the guard's continuation does not see them on the fall-through path (71 events on v7.1).
+follows the guard's continuation does not see them on the fall-through path. Every other branch carries its
+condition as well: an event inside the then-branch of any `if` gets its condition, one inside the else-branch its
+negation `!(cond)`, joined with `&&` from the outermost `if` inward (`!(enq_flags & SCX_ENQ_DSQ_PRIQ) && enq_flags &
+(SCX_ENQ_HEAD | SCX_ENQ_PREEMPT)` for the head insert in `dispatch_enqueue`). Branches are read from the source by
+line and column, so on `} else if (d) {` a `guard()` unlock at the brace stays in the then-branch while evaluating
+`d` falls under `!(cond)`. On v7.1, 282 non-guard events carry a `cond`, up from 79 when only guards' branches
+were marked; the `nr_immed--` under `if (p->scx.flags & SCX_TASK_IMMED)` and the `cpuperf_target` write under
+`if (ops_cpu_valid(...))` used to look unconditional.
 
 **Indirect calls (B7).** Calls through function pointers are never dropped. They are named by the slot they
 load from: `ops.<op>` for `SCX_CALL_OP*` into the BPF scheduler (`ops.enqueue` at ext.c:1948, `ops.dispatch` at
@@ -126,8 +133,10 @@ known facts are present: the dsq lock in `consume_dispatch_q`, the `dsq`/`rq` as
 
 ## 2.4 Limitations
 
-- **No control flow.** Events are ordered and only the branches of guards are marked (their events carry the
-  guard's `cond`); an event inside an ordinary `if`/`else` has no `cond`, and loops are not represented. Consumers must not assume an event happens on every path.
+- **No control-flow graph.** Events are ordered and every `if`/`else` branch is marked through `cond`, but
+  `switch` cases, `?:`, loop bodies and `&&`/`||` short-circuits inside one statement are not: an event there
+  has only the conditions of its enclosing `if`s. `cond` is the source text at the branch, so a variable changed
+  before the event is not tracked. Consumers must not assume an event without `cond` happens on every path.
 - **Aliasing.** Accesses through pointers whose type is lost (list neighbours, `phi`/`select` of pointers,
   pointers returned by out-of-line calls) are not attributed to a field. Bitfield storage is not attributed.
 - **Guards from source text.** The guard `action` is read from the source of the `if` and, for a `goto`, of the

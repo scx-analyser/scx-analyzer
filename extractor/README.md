@@ -51,7 +51,8 @@ outside the fragment, such as the preemption model, can differ between the analy
 `--allow-kernel-mismatch` is for exploratory runs: it builds the repository's working tree as it is (HEAD plus
 any local changes). Those bytes are not verified, so the manifest says `kernel_mismatch: true` and
 `kernel_source: working tree (clean|modified; not verified)` instead of a `kernel_tag`, even when HEAD is the pinned
-commit; a failing `git status` stops the script. A failed `make` can still have changed files in the build directory while the previous manifest stays: compare
+commit; a failing `git status` stops the script. A kernel whose Kconfig has no `EXT_SUB_SCHED` (before v7.1) builds
+in this mode with a warning; the pinned build always requires it. A failed `make` can still have changed files in the build directory while the previous manifest stays: compare
 their SHA-256s with the manifest (or rebuild) before trusting them. `extractor/tests/test_build_script.py` checks these cases with stub
 tools (no clang needed).
 
@@ -66,8 +67,10 @@ cp extractor/build/ir-manifest.txt extractor/out/v7.1.ir-manifest.txt
 ```
 
 `scxa extract` reads the IR in `--build-dir` (default `extractor/build/`) and, if it is missing and `--kernel` is
-given, builds it first with `build_kernel_ir.sh` (`--no-build` to refuse). `python3 -m extractor` is the same
-command. `scxa dot [kfunc]` renders the nodes reachable from `kfunc` (whole graph without it) within `--depth`
+given, builds it first with `build_kernel_ir.sh` (`--no-build` to refuse). The kernel source tree (for guard text
+and kernel-relative file names) is taken from the IR's debug info, or from `--kernel`. It must contain
+`kernel/sched/ext.c` or, from v7.3 on, `kernel/sched/ext/ext.c`; without it the command stops rather than write
+a graph of boundary nodes. `python3 -m extractor` is the same command. `scxa dot [kfunc]` renders the nodes reachable from `kfunc` (whole graph without it) within `--depth`
 calls: kfuncs bold, boundary nodes dashed yellow, external nodes grey, indirect edges dashed to their ops/method
 slot, call-site lines on the edges, and per node a summary of its events, lock tokens and written fields. A node
 whose callees were cut by `--depth` has a double border and a `... N callee(s) beyond --depth` line. Without
@@ -189,6 +192,13 @@ outermost guard whose branch contains them, with the conditions of those guards 
 (`unlock dsq` at 2544 comes before the `rq == task_rq` guard at 2541, with that `cond`). A nested guard moves with
 its branch and keeps its own `cond`. Events on the `if` line itself (calls in the condition) stay where they are.
 
+Every other `if` contributes too: a non-guard event gets, in `cond`, the conditions of all the branches it is in,
+outermost first, `c` in a then-branch and `!(c)` in an else-branch (an `else if (d)` nests, so its body has
+`!(c) && d`). The branches are parsed from the function's source (comments and strings blanked, `#if` lines
+skipped) by line and column: a block runs from its `{` to its `}`, whose column holds scope cleanup such as a
+`guard()` unlock, and a single statement to its `;`. Events without a column fall back to the lines of the
+branch's code, never the `if` line. Without the source tree only guards' branches are marked, as before.
+
 Canonical two-line LLVM `callbr` instructions retain the successor line and its `!dbg` attachment.
 Inline asm with a fallthrough and one distinct indirect successor can anchor source-guard recovery;
 multiway, non-asm and unsupported successor shapes do not. Source and inline debug frames still supply
@@ -197,11 +207,12 @@ inlined call and caller guard have identical ordering coordinates, the call is l
 textual tie-break, not independently established call-result dataflow, CFG dominance or path coverage.
 The callbr regressions use synthetic IR; they are not a real-kernel extraction or safety proof.
 
-Not modelled: `cond` for `if`s that are not guards (an event inside a plain `if`/`else` has no `cond`), loops, and
-conditions computed by `switch` statements. Every `writes` entry has a `write`/`atomic` event and every callee a
+Not modelled: `switch` cases, `?:`, loop bodies and short-circuit `&&`/`||` inside one statement (an event there
+has only the conditions of its enclosing `if`s); `cond` is the source text at the branch, not a value tracked to
+the event. Every `writes` entry has a `write`/`atomic` event and every callee a
 `call` event; two calls to the same target on one line are two sites. On v7.1: 202 guards (15 of them on jump-label
-`asm goto`s), 22 locks, 30 unlocks, 24 assertions, 44 errors, 36 warns, 98 writes, 17 atomics; 79 events carry the
-`cond` of the guard they belong to.
+`asm goto`s), 22 locks, 30 unlocks, 24 assertions, 44 errors, 36 warns, 98 writes, 17 atomics; 282 events carry the
+condition of the `if`/`else` branches they are in (79 when only guards' branches were marked).
 
 ### Indirect calls (B7)
 

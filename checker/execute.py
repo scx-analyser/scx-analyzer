@@ -39,8 +39,8 @@ def _require_context_dependency():
         raise ValueError('optional context dependency #84 is not installed')
 
 
-def execute(graph, catalogs, *, idle_build=None, idle_source=None,
-            context_programs=(), context_build=None):
+def execute(graph, catalogs, *, idle_build=None, idle_source=None, source_dir=None,
+            i2_build=None, i2_source=None, context_programs=(), context_build=None):
     """Call available analyzers, retaining unsupported scopes outside findings.
 
     Requires an empty registry and installs one dispatcher per supplied family.
@@ -58,6 +58,12 @@ def execute(graph, catalogs, *, idle_build=None, idle_source=None,
         raise ValueError('explicit execution requires an empty registry')
     if (idle_build is None) != (idle_source is None):
         raise ValueError('supply both idle build and source directories')
+    if source_dir is not None and idle_build is None:
+        raise ValueError('family source-dir requires idle_build (pinned LLVM IR and .config)')
+    if (i2_build is None) != (i2_source is None):
+        raise ValueError('supply both I2 build and source directories')
+    if i2_build is not None and 'I2' not in {f['id'] for f in catalog['invariants']}:
+        raise ValueError('I2 atomic witness requests require the I2 catalog')
     if context_programs or context_build is not None:
         _require_context_dependency()
         from .context_build import KernelBuild
@@ -67,7 +73,7 @@ def execute(graph, catalogs, *, idle_build=None, idle_source=None,
             raise ValueError('context programs require typed paths/names and an authenticated KernelBuild')
         if 'I1' not in {f['id'] for f in catalog['invariants']}:
             raise ValueError('context requests require the I1 catalog')
-    context_predictions, context_scopes = [], []
+    context_predictions, context_scopes, i2_conditional_scopes = [], [], []
     rows, calls, proofs, seen = [], [], {}, set()
     for family in catalog['invariants']:
         for rule in family.get('rules', []):
@@ -187,8 +193,25 @@ def execute(graph, catalogs, *, idle_build=None, idle_source=None,
         return context_findings + findings
 
     def dispatch_i2(g, c):
-        # C5 needs verified ModeledPath/task/DSQ/QSEQ/branch bindings. B8 alone
-        # cannot supply them. Do not invoke an empty Model and count it as work.
+        # This producer proves a conditional CAS implication, not the complete
+        # C5 ModeledPath or a whole-root ownership invariant.
+        if i2_build is not None:
+            from .i2_atomic_ir import ROOT as I2_ROOT, RULE as I2_RULE, OBLIGATION as I2_OBLIGATION, analyze
+            target=(I2_ROOT,I2_RULE,I2_OBLIGATION)
+            if any((r['root'],r['rule'],r['obligation']) == target and r['status'] in
+                   ('unsupported','applicability_unresolved') for r in rows):
+                result=analyze(Path(i2_build),Path(i2_source),c,g)
+                calls.append('I2.atomic_ir (conditional CAS analysis)')
+                record=result.to_dict()
+                i2_conditional_scopes.append(record)
+                proofs['i2_atomic']=record
+                if record['status']=='conditional_established':
+                    mark(*target,'analyzed_conditional',
+                         'CAS success implication established for a loaded buffer entry; '
+                         'producer coherence, ownership and full kfunc path unresolved')
+                else:
+                    mark(*target,'analyzed_unresolved','bounded I2 atomic analysis: '+'; '.join(record['gaps']))
+        # No empty C5 model is invoked or counted as a real admitted path.
         for row in rows:
             if row['family'] == 'I2' and row['status'] in ('unsupported','applicability_unresolved'):
                 row['reason'] += '; verified C5 event paths, object/ownership/QSEQ bindings unavailable'
@@ -198,8 +221,19 @@ def execute(graph, catalogs, *, idle_build=None, idle_source=None,
         findings = []
         profiles = [
             ('idle', 'checker.idle_ir', ('scx_bpf_test_and_clear_cpu_idle', 'I3.idle.cpu_arg', 'test_and_clear')),
+            ('idle_smt_siblings', 'checker.idle_smt_ir',
+             ('scx_bpf_test_and_clear_cpu_idle', 'I3.idle.cpu_arg', 'test_and_clear_smt_siblings')),
+            ('idle_smt_cpu', 'checker.idle_smt_ir',
+             ('scx_bpf_test_and_clear_cpu_idle', 'I3.idle.cpu_arg', 'test_and_clear_smt_cpu')),
             ('cpuperf', 'checker.cpuperf_ir', ('scx_bpf_cpuperf_set', 'I3.cpu_arg.cpuperf_set', 'cpuperf_target')),
         ]
+        # One bounded producer handles the cross-product. These are direct
+        # ext_idle.c:960 paths; indirect default selection remains unresolved.
+        if _available('checker.prev_cpu_ir'):
+            from .prev_cpu_ir import ROOTS, OBLIGATIONS, RULE
+            profiles.extend((('prev_cpu:' + root + ':' + obligation, 'checker.prev_cpu_ir',
+                              (root, RULE, obligation))
+                             for root in ROOTS for obligation in OBLIGATIONS))
         for key, module, target in profiles:
             if not any((r['root'],r['rule'],r['obligation']) == target and r['status'] in
                        ('unsupported','applicability_unresolved') for r in rows):
@@ -209,7 +243,14 @@ def execute(graph, catalogs, *, idle_build=None, idle_source=None,
                 continue
             from importlib import import_module
             from .idle_enforcement import checker_factory
-            result = import_module(module).analyze(Path(idle_build), Path(idle_source), c, g)
+            producer = import_module(module)
+            if module == 'checker.prev_cpu_ir':
+                result = producer.analyze(Path(idle_build), Path(idle_source), c, g,
+                                          target[0], target[2])
+            elif module == 'checker.idle_smt_ir':
+                result = producer.analyze(Path(idle_build), Path(idle_source), c, g, target[2])
+            else:
+                result = producer.analyze(Path(idle_build), Path(idle_source), c, g)
             calls.append('I3.'+key+'_ir (historical CFG/SSA analysis)')
             proofs[key] = result.to_dict()
             if result.data['historical_check'] != 'established':
@@ -217,7 +258,12 @@ def execute(graph, catalogs, *, idle_build=None, idle_source=None,
                 continue
             findings.extend(checker_factory(result)(g, c))
             calls.append('I3.C6.classify')
-            mark(*target, 'analyzed_historical', 'all bound historical checks established; aggregate enforcement unresolved')
+            if module == 'checker.prev_cpu_ir':
+                mark(*target, 'analyzed_unresolved',
+                     'direct ext_idle.c:960 historical check established; indirect default-selector paths unresolved')
+            else:
+                mark(*target, 'analyzed_historical',
+                     'all bound historical checks established; aggregate enforcement unresolved')
         return findings
 
     for family, dispatcher in [('I1',dispatch_i1),('I2',dispatch_i2),('I3',dispatch_i3)]:
@@ -226,7 +272,49 @@ def execute(graph, catalogs, *, idle_build=None, idle_source=None,
     findings = check(graph, catalog)
     envelope = dict(kernel_version=SOURCE_VERSION, findings=findings)
     validate('findings', envelope)
+
+    family_results = []
+    family_envelope = dict(kernel_version=SOURCE_VERSION, findings=[])
+    if source_dir is not None and idle_build is not None and _available('checker.family'):
+        from .family import evaluate_families
+        family_results, family_envelope = evaluate_families(
+            graph, catalog, source_dir=Path(source_dir),
+            build_dir=Path(idle_build),
+            proofs=proofs,
+        )
+        calls.append('family.evaluate_families')
+        discharged_pairs = {(r['kfunc'], r['invariant']): r for r in family_results}
+        for row in rows:
+            pair = (row['root'], row['family'])
+            if pair in discharged_pairs and row['status'] != 'not_applicable_to_rule':
+                row['status'] = 'discharged'
+                if row['obligation'] is not None:
+                    row['applicability'] = 'established'
+                row['reason'] = 'independently discharged by pinned-source/IR family analyzer'
+
     contexts=permission_table(source_version=SOURCE_VERSION,source_commit=SOURCE_COMMIT)
+    # This inventory is limited to semantic producers actually invoked. It is
+    # deliberately separate from routing rows and D7's family denominator.
+    semantic_inventory = []
+    for key in ('idle', 'cpuperf'):
+        if key in proofs:
+            p = proofs[key]
+            record = dict(root=p['root'], rule=p['rule'], obligation=p['obligation'],
+                analysis='historical_predicate',
+                result='established' if p['historical_check']=='established' else 'unresolved',
+                runtime_guard=p.get('runtime_guard_protection','unknown'),
+                complete_enforcement_classification=False, family_verdict_claimed=False,
+                catalog_sha256=p['catalog_sha256'],graph_sha256=p['graph_sha256'])
+            if key == 'cpuperf' and p['historical_check'] == 'established':
+                record['source_event_index'] = p['event_index']
+                record['physical_stores'] = [a['physical_id'] for a in p['proof']['accesses']]
+            semantic_inventory.append(record)
+    for p in i2_conditional_scopes:
+        semantic_inventory.append(dict(root=p['root'], rule=p['rule'], obligation=p['obligation'],
+            analysis='conditional_atomic_transition',
+            result='established' if p['status']=='conditional_established' else 'unresolved',
+            complete_enforcement_classification=False, family_verdict_claimed=False,
+            catalog_sha256=p['catalog_sha256'], graph_sha256=p['graph_sha256']))
     return dict(format='scxa.scoped-execution.v1', source=dict(version=SOURCE_VERSION,commit=SOURCE_COMMIT),
         source_policy_callbacks=len(contexts),
         graph_sha256=graph_digest(graph), catalog_sha256=graph_digest(catalog), roots=len(graph['roots']),
@@ -235,8 +323,12 @@ def execute(graph, catalogs, *, idle_build=None, idle_source=None,
         context_predictions=context_predictions, context_scopes=context_scopes,
         context_build_provenance=asdict(context_build.provenance) if context_build is not None else None,
         context_accounting=dict(sorted(Counter(s['status'] for s in context_scopes).items())),
+        i2_conditional_scopes=i2_conditional_scopes,
+        semantic_inventory=semantic_inventory,
         accounting=dict(sorted(Counter(r['status'] for r in rows).items())),
-        proofs=proofs, scoped_findings=envelope, family_verdicts_claimed=False)
+        proofs=proofs, scoped_findings=envelope,
+        family_results=family_results, family_findings=family_envelope,
+        family_verdicts_claimed=False)
 
 
 def main(argv=None):
@@ -245,6 +337,9 @@ def main(argv=None):
     parser.add_argument('--catalog',type=Path,action='append',required=True,help='repeat for distinct family files')
     parser.add_argument('--idle-build',type=Path,help='original reference IR build for idle and CPUperf historical profiles')
     parser.add_argument('--idle-source',type=Path,help='pinned source files required by the selected historical profiles')
+    parser.add_argument('--source-dir',type=Path,help='pinned Linux v7.1 source directory for family-level policy/IR analysis')
+    parser.add_argument('--i2-build',type=Path,help='original reference IR build for the bounded I2 CAS witness')
+    parser.add_argument('--i2-source',type=Path,help='pinned source files for the bounded I2 CAS witness')
     parser.add_argument('--context-program',nargs=2,action='append',default=[],metavar=('OBJECT','PROGRAM'))
     parser.add_argument('--context-ci-run',type=int)
     parser.add_argument('--context-ci-artifact',type=int)
@@ -262,6 +357,8 @@ def main(argv=None):
             from .context_build import acquire_ci_build
             build = acquire_ci_build(args.context_ci_run, args.context_ci_artifact)
         result=execute(load_data(args.callgraph),[load_data(p) for p in args.catalog],idle_build=args.idle_build,idle_source=args.idle_source,
+                       source_dir=args.source_dir,
+                       i2_build=args.i2_build,i2_source=args.i2_source,
                        context_programs=tuple((Path(p),n) for p,n in args.context_program),context_build=build)
         text = json.dumps(result, indent=2, sort_keys=True, allow_nan=False) + '\n'
         with args.output.open('x',encoding='utf-8',newline='\n') as stream:
