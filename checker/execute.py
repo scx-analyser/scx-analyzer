@@ -198,6 +198,10 @@ def execute(graph, catalogs, *, idle_build=None, idle_source=None,
         findings = []
         profiles = [
             ('idle', 'checker.idle_ir', ('scx_bpf_test_and_clear_cpu_idle', 'I3.idle.cpu_arg', 'test_and_clear')),
+            ('idle_smt_siblings', 'checker.idle_smt_ir',
+             ('scx_bpf_test_and_clear_cpu_idle', 'I3.idle.cpu_arg', 'test_and_clear_smt_siblings')),
+            ('idle_smt_cpu', 'checker.idle_smt_ir',
+             ('scx_bpf_test_and_clear_cpu_idle', 'I3.idle.cpu_arg', 'test_and_clear_smt_cpu')),
             ('cpuperf', 'checker.cpuperf_ir', ('scx_bpf_cpuperf_set', 'I3.cpu_arg.cpuperf_set', 'cpuperf_target')),
         ]
         for key, module, target in profiles:
@@ -209,7 +213,10 @@ def execute(graph, catalogs, *, idle_build=None, idle_source=None,
                 continue
             from importlib import import_module
             from .idle_enforcement import checker_factory
-            result = import_module(module).analyze(Path(idle_build), Path(idle_source), c, g)
+            producer = import_module(module)
+            result = (producer.analyze(Path(idle_build), Path(idle_source), c, g, target[2])
+                      if module == 'checker.idle_smt_ir' else
+                      producer.analyze(Path(idle_build), Path(idle_source), c, g))
             calls.append('I3.'+key+'_ir (historical CFG/SSA analysis)')
             proofs[key] = result.to_dict()
             if result.data['historical_check'] != 'established':
