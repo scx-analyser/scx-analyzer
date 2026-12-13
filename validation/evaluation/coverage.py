@@ -9,9 +9,9 @@ An admitted pair that the ground truth does not mark `holds` would be reported a
 
   python3 validation/evaluation/coverage.py IR_BUILD_DIR SOURCE_DIR [OUT.json] [--merged PR=SHA ...]
 
-Requires checker/family.py, which exists only on the #108 branch: run it from a checkout that
-contains #108 (and #104/#105 for their I3 proofs), naming each merged PR head with `--merged` so
-that OUT.json records it; see provenance.py. The JSON also records the repository HEAD and sha256
+SOURCE_DIR must be a pinned v7.1 tree: checker.family also verifies kernel/bpf/verifier.c, btf.c and
+include/linux/btf.h, and BUILD_DIR's .config. `--merged` names PR heads merged into a local checkout
+for a candidate run (each must be an ancestor of HEAD); none is needed on main. See provenance.py. The JSON also records the repository HEAD and sha256
 digests of the call graph, catalog, ground truth, IR files and pinned sources.
 
 IR_BUILD_DIR is the output of extractor/build_kernel_ir.sh; SOURCE_DIR holds the pinned

@@ -5,24 +5,34 @@ ground truth does the tool decide on its own, and what blocks the rest? Does the
 are wrong? Does the extractor work on kernels it was not built from? Do the behaviours we predicted from the source
 actually happen?
 
-**Sections 1 and 2 are a candidate run, not results of main.** The family classifier they exercise (#108) and the
-IR proofs for idle SMT (#104) and `prev_cpu` (#105) are still open pull requests. The run used main at `a1a0ef7` with
-these exact heads merged locally (merge commit `b9ad753`, not pushed):
+**Sections 1 and 2 are results of main** at `a10dd69` (main `7c04b4d`, which includes the family classifier #108,
+its admission path #109, and the IR proofs #104/#105). The inputs are:
+- the call graph after #113;
+- the pinned v7.1 IR built with clang 18.1.3;
+- the pinned v7.1 source tree (`8cd9520d`).
 
-| PR | Head |
+Scripts and raw results are in [`validation/evaluation/`](../../validation/evaluation/). Each JSON records how it
+was produced: the repository HEAD and its parents, and the sha256 of every input. Those inputs are the call graph,
+catalog, ground truth, `checker/family.py`, the IR files and `.config`, and the pinned sources, including
+`kernel/bpf/verifier.c`, `btf.c` and `include/linux/btf.h`, which the classifier now also checks.
+
+**Chapter 04 and this chapter.** Chapter 04 was generated from C's `f196750d` handoff, which has no family results,
+so it reports 0/80. The D7 scorer gives the same numbers as section 1 when it recomputes the family results from the
+pinned artifacts (#109):
+
+```
+python3 validation/scoring/results.py --run --source-dir SRC --build-dir BUILD
+```
+
+| Measure | Value |
 |---|---|
-| #104 | `a982f5d58382ae1703b8521631f4dacb70689e75` |
-| #105 | `ddb775381644ab5c7652bc4bbe1eed9ee2023bce` |
-| #108 | `9de1286ea7b44ffa8013955ec7c3a82c4d159a2c` |
-
-Its other inputs were the pinned v7.1 IR built with clang 18.1.3 and the pinned sources. The numbers in chapter 04
-(0 of 80 family pairs automated on main) stand until those PRs merge. If their heads change, sections 1 and 2 must be
-re-run.
-
-The scripts need `checker/family.py`, so they only run on a checkout that contains #108. Scripts and raw results are
-in [`validation/evaluation/`](../../validation/evaluation/). Each JSON records how it was produced: the repository
-HEAD and its parents, the PR heads (checked to be ancestors of HEAD), and the sha256 of the call graph, catalog,
-ground truth, IR files and pinned sources.
+| Coverage of `holds` pairs | 27/80 (34%) |
+| Family results not in the ground truth | 0 |
+| Mechanism precision | 56/56 |
+| Mechanism recall | 56/56 |
+| Static/runtime class agreement | 27/27 |
+| Fail tests whose mechanism the tool reports | 4/23 |
+| Safety verdicts decided | 0 (all stay `unknown`) |
 
 ## 1. What is automated, and what blocks the rest
 
@@ -32,40 +42,52 @@ point where it gives up (applicable rules, rule gaps, call-graph audit) and grou
 
 | Family | `holds` pairs | Automated | Wrong | Not covered |
 |---|---|---|---|---|
-| I1 locking | 57 | 29 | 0 | 28 |
+| I1 locking | 57 | 24 | 0 | 33 |
 | I2 ownership | 8 | 0 | 0 | 8 |
 | I3 arguments | 15 | 3 | 0 | 12 |
-| **All** | **80** | **32** | **0** | **48** |
+| **All** | **80** | **27** | **0** | **53** |
 
-**Wrong** counts pairs the tool admitted that the ground truth does not mark `holds`; there are none. Of the 32
-automated pairs, 28 are enforced statically (BTF kfunc sets + verifier). For 25 of those the call-path audit alone is
-enough; the other 3 (`scx_bpf_create_dsq`, `scx_bpf_dispatch_cancel`, `scx_bpf_kick_cpu` I1) also need an IR proof that
-their writes are safe. The remaining 4 rest on a runtime guard proved from the IR: `scx_bpf_kick_cpu` I3,
-`scx_bpf_cpuperf_set` I3, `scx_bpf_test_and_clear_cpu_idle` I3, and `scx_bpf_locked_rq` I1 (static+runtime).
+**Wrong** counts pairs the tool admitted that the ground truth does not mark `holds`; there are none. Of the 27
+automated pairs:
+- 23 are I1 pairs enforced statically: BTF kfunc sets plus the verifier, with a call path that has no shared writes,
+  locks or indirect calls;
+- 1 is static+runtime: `scx_bpf_locked_rq` I1, whose "no rq locked" error is proved from the IR;
+- 3 are I3 pairs whose runtime CPU check is proved from the IR: `scx_bpf_kick_cpu`, `scx_bpf_cpuperf_set` and
+  `scx_bpf_test_and_clear_cpu_idle` (#104).
 
 | Family | Blocker | Pairs | What would unblock it |
 |---|---|---|---|
-| I1 | Writes, locks or lock assertions on the call path with no per-kfunc IR proof | 11 | More per-kfunc IR proofs, like the kick_cpu one |
+| I1 | Writes, locks or lock assertions on the call path with no per-kfunc IR proof | 13 | Per-kfunc IR proofs that the writes are safe |
 | I1 | A source-verified protection rule applies: lock obligations on written fields are not checked at family level | 9 | Lockset analysis per written field (C3/C6), admitted per obligation |
-| I1 | A runtime entry-state predicate the static model cannot express (`kf_tasks`, `in_select_cpu`, locked rq, the dump CPU) | 5 | A runtime-predicate model in C2; for `scx_bpf_dump_bstr` and `scx_bpf_task_cgroup`, also fixing their callback lists |
+| I1 | An entry-state condition the static context model cannot prove | 8 | A C2 model of callback-entry lock state and runtime predicates |
 | I1 | Only a `draft` rule applies (`I1.task_slice_vtime.unlocked_writers`: `scx_bpf_task_set_slice`, `scx_bpf_task_set_dsq_vtime`) | 2 | Finishing the rule in the catalog |
 | I1 | Indirect calls (ops callbacks) on the call path (`scx_bpf_sub_dispatch`) | 1 | Resolving ops callbacks |
 | I2 | No family-level checker for ownership | 8 | An I2 family checker; #103 starts on the dispatch CAS |
-| I3 | No IR proof for the argument check (`dsq_id`, `enq_flags`, affinity, `prev_cpu`) | 10 | Per-check IR proofs; #105's `prev_cpu` proof exists but is not yet used at family level |
+| I3 | No IR proof for the argument check (`dsq_id`, `enq_flags`, affinity, `prev_cpu`) | 10 | Per-check IR proofs; #105's `prev_cpu` proof is not yet used at family level |
 | I3 | An applicable rule is still `draft` (`I3.idle.kfunc_allowed_mask`) | 2 | Finishing the rule in the catalog |
 
 A pair goes in the first group that applies. The four `dsq_insert` pairs are also under the draft rule, but they
-are counted under protection because their source-verified `I1.dsq_insert.commit_guards` rule would still block them.
+are counted under protection, because their source-verified `I1.dsq_insert.commit_guards` rule would still block them.
 
-Two predicate pairs have a second gap. For `scx_bpf_dump_bstr` and `scx_bpf_task_cgroup`, the callbacks the
-catalog lists do not match the ones the classifier derives (`callbacks_mismatch`), so a predicate model alone
-would not admit them.
+The 8 entry-state pairs fall into two kinds:
+- **Runtime predicates (5 pairs):** `kf_tasks`, `in_select_cpu`, the locked rq and the dump CPU, for
+  `scx_bpf_select_cpu_and`/`dfl`, `__scx_bpf_select_cpu_and`, `scx_bpf_dump_bstr` and `scx_bpf_task_cgroup`.
+  `scx_bpf_dump_bstr` and `scx_bpf_task_cgroup` also have a `callbacks_mismatch` gap: the callbacks the catalog lists
+  do not match the ones the classifier derives.
+- **The rq lock at callback entry (3 pairs):** `scx_bpf_create_dsq`, `scx_bpf_dsq_move_set_slice` and
+  `scx_bpf_dsq_move_set_vtime` require the rq lock to be `not_held` when the callback is entered. C2 cannot prove
+  that for unlocked callbacks such as `ops.init_task` or `ops.cgroup_init`.
 
-Of the 48 missing pairs:
+The first version of the classifier (#108 at `9de1286e`) admitted these 3, together with `scx_bpf_dispatch_cancel` I1
+and `scx_bpf_kick_cpu` I1 (now under "writes on the call path"). The merged version requires both `held` and
+`not_held` entry-lock proofs and checks every shared write uniformly. That stricter version drops those 5 pairs:
+32 → 27.
+
+Of the 53 missing pairs:
 - 19 need field-level proofs: 9 I1 lock proofs and 10 I3 argument proofs;
-- 11 need per-kfunc IR proofs of their call-path effects;
+- 13 need per-kfunc IR proofs of their call-path effects;
 - 8 need an I2 checker;
-- 5 need runtime predicates;
+- 8 need entry-state reasoning;
 - 4 need a draft rule finished;
 - 1 needs ops callbacks resolved.
 
@@ -81,7 +103,8 @@ In each case the tool reports nothing rather than guessing.
 
 Each mutant names the pairs it should make the classifier drop. IR and source inputs are hash-pinned, so every
 mutated IR or source file is first rejected outright ("pinned … hash mismatch"); that run is recorded. The scored run
-redirects the hash check to the mutated bytes inside the test process only, so the semantic checks decide.
+redirects the hash check to the mutated bytes inside the test process only, so the semantic checks decide. A mutant
+whose target pair is not admitted on main scores `n/a`.
 
 | Id | Input | Mutation | Expected to drop | Result |
 |---|---|---|---|---|
@@ -92,32 +115,31 @@ redirects the hash check to the mutated bytes inside the test process only, so t
 | G3 | graph | add a call into a boundary function | `scx_bpf_now` I1 | caught |
 | G4 | graph | add an rq lock acquisition | `scx_bpf_now` I1 | caught |
 | G5 | graph | drop the node's events (incomplete extraction) | `scx_bpf_now` I1 | caught |
-| G6 | graph | write event without the matching `writes` entry | `scx_bpf_now` I1 | **missed** |
-| C1 | catalog | mark `I1.any.context` draft | its 17 pairs | caught (17) |
-| C2 | catalog | allow the dispatch-only kfuncs in `ops.enqueue` | 2 pairs | caught |
-| S1 | source | drop `KF_SLEEPABLE` from `scx_bpf_create_dsq` | `create_dsq` I1 | caught |
-| S2 | source | register `scx_bpf_kick_cpu` in the dispatch set | `kick_cpu` I1 | caught |
+| G6 | graph | write event without the matching `writes` entry | `scx_bpf_now` I1 | caught |
+| C1 | catalog | mark `I1.any.context` draft | its 16 pairs | caught (16) |
+| C2 | catalog | allow the dispatch-only kfuncs in `ops.enqueue` | `dispatch_nr_slots` I1 | caught |
+| S1 | source | drop `KF_SLEEPABLE` from `scx_bpf_create_dsq` | `create_dsq` I1 (not admitted) | n/a |
+| S2 | source | register `scx_bpf_kick_cpu` in the dispatch set | `kick_cpu` I1 (not admitted) | n/a |
 | I1 | IR | kick_cpu: skip the CPU range check | `kick_cpu` I3 | caught |
 | I2 | IR | kick_cpu: invert the range check | `kick_cpu` I3 | caught |
-| I3 | IR | kick_cpu: make a kick-mask `lock btsq` non-atomic | `kick_cpu` I1 | caught |
+| I3 | IR | kick_cpu: make a kick-mask `lock btsq` non-atomic | `kick_cpu` I1 (not admitted) | n/a |
 | I4 | IR | cpuperf_set: skip the CPU range check | `cpuperf_set` I3 | caught |
 | I5 | IR | test_and_clear_cpu_idle: skip the CPU range check | its I3 | caught |
 | I6 | IR | locked_rq: skip the "no rq locked" check | `locked_rq` I1 | caught |
-| I7 | IR | locked_rq: invert that check | `locked_rq` I1 | **missed** |
+| I7 | IR | locked_rq: invert that check | `locked_rq` I1 | caught |
 
-**15 of the 17 targeted mutants are caught. Both controls are unchanged, and no mutant added a pair.**
+**All 14 applicable targeted mutants are caught. Both controls are unchanged, and no mutant added a pair.**
 
-Some mutants drop more than their target, because one IR check backs more than one pair:
-- S1 and S2 also drop the three I3 IR pairs, because those proofs re-check the source too.
-- I1 and I2 also drop `kick_cpu` I1, and I3 also drops `kick_cpu` I3. Both `kick_cpu` pairs rest on the same proof
-  of the function. The two misses are real weaknesses in #108:
-- **I7:** the `locked_rq` IR check confirms that the guard and the `scx_error` call exist, but not which branch reaches
-  the error. A guard that fires in the wrong case still passes.
-- **G6:** the call-graph audit reads a node's `writes` list but not its `write` events. A graph where the two disagree
-  (which the contract forbids, but nothing enforces) hides the write.
+The three `n/a` mutants still fail closed, even though their target pair is gone:
+- S1 and S2 drop the three I3 IR pairs, because those proofs re-check the source.
+- I3 drops `kick_cpu` I3, because both `kick_cpu` checks verify the same function.
 
-Neither changes today's 32 pairs, because the real inputs are consistent. Both are cheap to fix: compare the error
-block with the branch's false/true edge, and audit write events as well as `writes`.
+The first version of the classifier missed two mutants:
+- **I7:** a `locked_rq` guard inverted so that the error fires when a rq *is* locked.
+- **G6:** a `write` event without its `writes` entry.
+
+Both were fixed before #108 merged. The `locked_rq` IR check now verifies the polarity of the null test, and the
+call-graph audit reads write and atomic events as well as `writes`.
 
 ## 3. Other kernel versions
 

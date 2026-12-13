@@ -10,9 +10,10 @@ bytes (in this process only), so the semantic checks are what decides. Only that
 
   python3 mutation_test.py REPO BUILD_DIR SOURCE_DIR OUT_DIR [--merged PR=SHA ...]
 
-REPO must contain checker/family.py, which exists only on the #108 branch; mutants I1-I3 target
-the #104/#105 I3 proofs and score `n/a` without them. Name each merged PR head with `--merged` so
-OUT_DIR/mutation-results.json records it (with the HEAD and input digests; see provenance.py).
+SOURCE_DIR must be a full pinned v7.1 tree (checker.family also verifies kernel/bpf/verifier.c, btf.c
+and include/linux/btf.h). A targeted mutant whose target pair is not in the baseline scores `n/a`.
+OUT_DIR/mutation-results.json records the HEAD and input digests (see provenance.py); `--merged`
+names PR heads merged into a local checkout for a candidate run.
 """
 import copy
 import hashlib
