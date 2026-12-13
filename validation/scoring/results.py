@@ -32,29 +32,39 @@ DETECT_ONLY = {"warn", "lockdep"}
 VERDICTS = ("holds", "violated", "unknown", "not_applicable")
 
 
-def run_checker(callgraph: Path, catalog_dir: Path, report: Path) -> Path:
-    """Run C's scoped execution (checker.execute) on every catalog family; return its report.
+def run_checker(callgraph: Path, catalog_dir: Path, report: Path, *,
+                source_dir: Path | None = None, build_dir: Path | None = None) -> Path:
+    """Run C's execution (checker.execute) on every catalog family; return its report.
 
-    Without the idle IR and an authenticated capture it runs fewer analyzers than C's handoff.
+    Without verified pinned kernel sources and LLVM IR build artifacts it produces scoped diagnostics only.
     """
+    if (source_dir is None) != (build_dir is None):
+        sys.exit("results: --source-dir and --build-dir must be provided together")
     report.parent.mkdir(parents=True, exist_ok=True)
     report.unlink(missing_ok=True)  # execute never overwrites its output
     cats = [a for p in sorted(catalog_dir.glob("I*.yaml")) for a in ("--catalog", str(p))]
+    artifact_args = (
+        ["--idle-build", str(build_dir), "--idle-source", str(source_dir), "--source-dir", str(source_dir)]
+        if source_dir is not None and build_dir is not None else []
+    )
     r = subprocess.run([sys.executable, "-m", "checker.execute", "--callgraph", str(callgraph), *cats,
-                        "--output", str(report)], cwd=REPO)
+                        *artifact_args, "--output", str(report)], cwd=REPO)
     if r.returncode not in (0, 3):  # 3: completed with unresolved scopes, the normal case
         sys.exit(f"results: checker.execute failed ({r.returncode})")
     return report
 
 
 def load_findings(path: Path, *, callgraph: Path | None = None,
-                  catalog_dir: Path | None = None) -> tuple[dict, dict, object]:
+                  catalog_dir: Path | None = None,
+                  source_dir: Path | None = None,
+                  build_dir: Path | None = None) -> tuple[dict, dict, object]:
     """Family results, scoped diagnostics and scope accounting of a checker.execute report or a bare envelope.
 
     A finding for one access, rule or context does not discharge the rest of its family, and a report's own
-    claims (`family_verdicts_claimed`, `accounting`) cannot show that no scope was left out. Family results are
-    admitted ONLY after independent structural verification against the repository's pinned call graph and
-    catalog files via checker.family.verify_family_results(). Scoped findings always remain scoped.
+    claims (`family_verdicts_claimed`, `accounting`, or public hashes) cannot prove semantic validity. Family
+    results are admitted ONLY when verified pinned kernel sources and LLVM IR build artifacts are supplied and
+    checker.family.verify_family_results() deterministically recomputes and matches the report; otherwise
+    family admission fails closed ({}). Scoped findings always remain scoped.
     """
     data = json.loads(path.read_text(encoding="utf-8"))
     env = data.get("scoped_findings", data)
@@ -63,7 +73,13 @@ def load_findings(path: Path, *, callgraph: Path | None = None,
     scoped = merge(env["findings"])
     accounting = data.get("accounting") if env is not data else None
     family = {}
-    if isinstance(data, dict) and "family_results" in data and "family_findings" in data:
+    if (
+        isinstance(data, dict)
+        and "family_results" in data
+        and "family_findings" in data
+        and source_dir is not None
+        and build_dir is not None
+    ):
         cg_path = callgraph or (REPO / "extractor/out/v7.1.callgraph.json")
         cat_dir = catalog_dir or (REPO / "catalog/invariants")
         cat_files = sorted(cat_dir.glob("I*.yaml"))
@@ -72,7 +88,9 @@ def load_findings(path: Path, *, callgraph: Path | None = None,
             from checker.family import verify_family_results
             cg = load_data(cg_path)
             catalog = merge_catalogs([load_data(p) for p in cat_files])
-            verified = verify_family_results(data, cg, catalog)
+            verified = verify_family_results(
+                data, cg, catalog, source_dir=source_dir, build_dir=build_dir,
+            )
             family = merge(verified)
     return family, scoped, accounting
 
@@ -248,21 +266,33 @@ def main(argv=None) -> int:
     ap.add_argument("--callgraph", type=Path, default=REPO / "extractor/out/v7.1.callgraph.json")
     ap.add_argument("--catalog-dir", type=Path, default=REPO / "catalog/invariants")
     ap.add_argument("--findings", type=Path, help="default: the C handoff, or with --run validation/results/execution.json")
+    ap.add_argument("--source-dir", type=Path, default=None,
+                    help="pinned v7.1 Linux source tree for deterministic family-result recomputation")
+    ap.add_argument("--build-dir", type=Path, default=None,
+                    help="pinned v7.1 LLVM IR build directory (.config, ir-manifest.txt, build_policy.ll)")
     ap.add_argument("--ground-truth", type=Path, default=REPO / "catalog/ground_truth.csv")
     ap.add_argument("--outcomes", type=Path, default=REPO / "validation/scoring/inputs/outcomes.jsonl",
                     help="harness outcomes; default: those of the main run kept in scoring/inputs/")
     ap.add_argument("-o", "--out", type=Path, default=REPO / "docs/report/04-results.md")
     a = ap.parse_args(argv)
+    if (a.source_dir is None) != (a.build_dir is None):
+        sys.exit("results: --source-dir and --build-dir must be provided together")
     if a.run:
-        a.findings = run_checker(a.callgraph, a.catalog_dir, a.findings or REPO / "validation/results/execution.json")
+        a.findings = run_checker(
+            a.callgraph, a.catalog_dir, a.findings or REPO / "validation/results/execution.json",
+            source_dir=a.source_dir, build_dir=a.build_dir,
+        )
     a.findings = a.findings or HANDOFF
-    tool, scoped, accounting = load_findings(a.findings, callgraph=a.callgraph, catalog_dir=a.catalog_dir)
+    tool, scoped, accounting = load_findings(
+        a.findings, callgraph=a.callgraph, catalog_dir=a.catalog_dir,
+        source_dir=a.source_dir, build_dir=a.build_dir,
+    )
     truth = load_truth(a.ground_truth)
     tests = load_outcomes(a.outcomes)
     s = score(tool, truth, tests)
     rel = lambda p: str(p.resolve().relative_to(REPO)) if p.resolve().is_relative_to(REPO) else str(p)
     sha = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()[:12]
-    scope_prefix = "verified family results + scoped diagnostics, " if tool else "scoped diagnostics only, "
+    scope_prefix = "recomputed family results + scoped diagnostics, " if tool else "scoped diagnostics only, "
     inputs = {"findings": f"{rel(a.findings)} (sha256 {sha(a.findings)})",
               "ground truth": f"{rel(a.ground_truth)} (sha256 {sha(a.ground_truth)})",
               "scope": scope_prefix + (f"accounting {json.dumps(accounting, sort_keys=True)}"

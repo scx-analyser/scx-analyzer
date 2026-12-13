@@ -134,7 +134,7 @@ class Findings(unittest.TestCase):
             with self.assertRaises(Exception):
                 load_findings(write(d, {"kernel_version": "7.1", "findings": [{"kfunc": "k"}]}))
 
-    def test_verified_family_results_admitted_while_scoped_stay_scoped(self):
+    def _forged_report(self, root: str = "scx_bpf_cpuperf_set") -> dict:
         from checker.context import SOURCE_COMMIT, SOURCE_VERSION
         from checker.execute import merge_catalogs
         from checker import family as fam
@@ -142,27 +142,48 @@ class Findings(unittest.TestCase):
 
         graph = load_data(ROOT / "extractor/out/v7.1.callgraph.json")
         catalog = merge_catalogs([load_data(ROOT / f"catalog/invariants/I{i}.yaml") for i in (1, 2, 3)])
-        rules = fam._applicable_rules(catalog, "I1", "scx_bpf_nr_cpu_ids")
+        rules = fam._applicable_rules(catalog, "I1", root)
         rids = sorted(r["id"] for r in rules)
         rule_results = {
-            r["id"]: {"status": "discharged",
-                      "mechanisms": ["verifier"] if r["id"] == "I1.bpf_spin_lock.no_calls" else ["kfunc_set", "verifier"],
-                      "obligations": {}, "gaps": []}
+            r["id"]: {
+                "status": "discharged",
+                "mechanisms": ["verifier"] if r["id"] == "I1.bpf_spin_lock.no_calls" else ["kfunc_set", "verifier"],
+                "obligations": {
+                    oid: {"status": "discharged", "mechanisms": ["kfunc_set", "verifier"], "gaps": []}
+                    for oid in (
+                        o["id"] for o in r.get("obligations", ())
+                        if root in o.get("applies_to", r["applies_to"]) or "*" in o.get("applies_to", r["applies_to"])
+                    )
+                },
+                "gaps": [],
+            }
             for r in rules
         }
-        scopes = [{"family": "I1", "root": "scx_bpf_nr_cpu_ids", "rule": rid, "obligation": None,
-                   "status": "discharged"} for rid in rids]
+        scopes = []
+        for r in rules:
+            obs = [
+                o["id"] for o in r.get("obligations", ())
+                if root in o.get("applies_to", r["applies_to"]) or "*" in o.get("applies_to", r["applies_to"])
+            ]
+            if obs:
+                for oid in obs:
+                    scopes.append({"family": "I1", "root": root, "rule": r["id"], "obligation": oid, "status": "discharged"})
+            else:
+                scopes.append({"family": "I1", "root": root, "rule": r["id"], "obligation": None, "status": "discharged"})
         entry = {
-            "kfunc": "scx_bpf_nr_cpu_ids", "invariant": "I1", "verdict": "unknown",
+            "kfunc": root, "invariant": "I1", "verdict": "unknown",
             "static_or_runtime": "static", "mechanisms": ["kfunc_set", "verifier"],
             "excluded_phases": ["runtime"], "applicable_rules": rids, "rule_results": rule_results,
             "unmodeled_writes": [], "unresolved_facets": [],
-            "provenance": {"version": SOURCE_VERSION, "commit": SOURCE_COMMIT,
-                           "source_files": dict(fam.POLICY_SOURCES)},
-            "evidence": [{"function": "scx_kfunc_ids_any", "file": "kernel/sched/ext.c", "line": 9784, "detail": "btf"}],
-            "explanation": "verified I1 family result",
+            "provenance": {
+                "version": SOURCE_VERSION, "commit": SOURCE_COMMIT,
+                "source_files": dict(fam.POLICY_SOURCES),
+                "ir_artifacts": dict(fam.IR_ARTIFACTS),
+            },
+            "evidence": [{"function": "scx_kfunc_ids_any", "file": "kernel/sched/ext.c", "line": 9784, "detail": "forged"}],
+            "explanation": "forged self-consistent I1 family result",
         }
-        rep = {
+        return {
             "format": "scxa.scoped-execution.v1",
             "source": {"version": SOURCE_VERSION, "commit": SOURCE_COMMIT},
             "graph_sha256": fam.graph_digest(graph),
@@ -174,18 +195,95 @@ class Findings(unittest.TestCase):
             "family_findings": {"kernel_version": SOURCE_VERSION, "findings": [fam._to_finding(entry)]},
             "family_verdicts_claimed": False,
         }
-        with tempfile.TemporaryDirectory() as d:
-            tool, scoped, _ = load_findings(write(d, rep))
-        self.assertEqual(set(tool), {("scx_bpf_nr_cpu_ids", "I1")})
-        self.assertEqual(tool["scx_bpf_nr_cpu_ids", "I1"]["static_or_runtime"], "static")
-        self.assertEqual(set(scoped), {("k", "I1")})  # scoped stays strictly scoped!
 
-        # Tampering with applicable rules or scope status blocks admission completely.
-        tampered = json.loads(json.dumps(rep))
-        tampered["scopes"][0]["status"] = "unsupported"
+    def test_family_admission_fails_closed_without_artifacts(self):
+        rep = self._forged_report("scx_bpf_nr_cpu_ids")
         with tempfile.TemporaryDirectory() as d:
-            tool_bad, _, _ = load_findings(write(d, tampered))
-        self.assertEqual(tool_bad, {})
+            p = write(d, rep)
+            tool_none, scoped, _ = load_findings(p)
+            tool_missing, _, _ = load_findings(p, source_dir=Path(d) / "no_src", build_dir=Path(d) / "no_bld")
+        self.assertEqual(tool_none, {})
+        self.assertEqual(tool_missing, {})
+        self.assertEqual(set(scoped), {("k", "I1")})
+
+    def test_forged_cpuperf_set_i1_report_rejected_even_with_real_artifacts(self):
+        import os
+        from checker import family as fam
+        from checker.runner import ROOT
+
+        rep = self._forged_report("scx_bpf_cpuperf_set")
+        candidates_src = [
+            Path(os.environ["SCXA_SOURCE_DIR"]) if "SCXA_SOURCE_DIR" in os.environ else None,
+            ROOT / ".dist/pinned-linux-v7.1-combined",
+            ROOT.parent.parent / ".dist/pinned-linux-v7.1-combined",
+        ]
+        candidates_bld = [
+            Path(os.environ["SCXA_BUILD_DIR"]) if "SCXA_BUILD_DIR" in os.environ else None,
+            ROOT / ".dist/idle-guard-real-ir",
+            ROOT.parent.parent / ".dist/idle-guard-real-ir",
+        ]
+        src = next((c for c in candidates_src if c and all((c / r).is_file() for r in fam.POLICY_SOURCES)), None)
+        bld = next((c for c in candidates_bld if c and all((c / r).is_file() for r in fam.IR_ARTIFACTS)), None)
+        with tempfile.TemporaryDirectory() as d:
+            p = write(d, rep)
+            self.assertEqual(load_findings(p)[0], {})
+            if src is not None and bld is not None:
+                tool_real, scoped_real, _ = load_findings(p, source_dir=src, build_dir=bld)
+                self.assertEqual(tool_real, {})
+                self.assertEqual(set(scoped_real), {("k", "I1")})
+
+    def test_genuine_recomputed_report_admitted_and_single_mutation_rejected(self):
+        import copy
+        import os
+        from checker import execute as exe, family as fam
+        from checker.runner import ROOT, load_data
+
+        candidates_src = [
+            Path(os.environ["SCXA_SOURCE_DIR"]) if "SCXA_SOURCE_DIR" in os.environ else None,
+            ROOT / ".dist/pinned-linux-v7.1-combined",
+            ROOT.parent.parent / ".dist/pinned-linux-v7.1-combined",
+        ]
+        candidates_bld = [
+            Path(os.environ["SCXA_BUILD_DIR"]) if "SCXA_BUILD_DIR" in os.environ else None,
+            ROOT / ".dist/idle-guard-real-ir",
+            ROOT.parent.parent / ".dist/idle-guard-real-ir",
+        ]
+        src = next((c for c in candidates_src if c and all((c / r).is_file() for r in fam.POLICY_SOURCES)), None)
+        bld = next((c for c in candidates_bld if c and all((c / r).is_file() for r in fam.IR_ARTIFACTS)), None)
+        if src is None or bld is None:
+            self.skipTest("pinned v7.1 kernel source and LLVM IR build artifacts unavailable")
+
+        graph = load_data(ROOT / "extractor/out/v7.1.callgraph.json")
+        catalogs = [load_data(ROOT / f"catalog/invariants/I{i}.yaml") for i in (1, 2, 3)]
+        rep = exe.execute(graph, catalogs, idle_build=bld, idle_source=src, source_dir=src)
+        rep["scoped_findings"]["findings"].append(ACCESS)
+
+        with tempfile.TemporaryDirectory() as d:
+            p = write(d, rep)
+            # Without artifacts, even a genuine report fails closed to scoped-only:
+            self.assertEqual(load_findings(p)[0], {})
+            # With verified pinned artifacts, deterministic recomputation admits all genuine pairs:
+            tool, scoped, _ = load_findings(p, source_dir=src, build_dir=bld)
+            self.assertGreaterEqual(len(tool), 20)
+            self.assertIn(("scx_bpf_nr_cpu_ids", "I1"), tool)
+            self.assertIn(("scx_bpf_locked_rq", "I1"), tool)
+            self.assertIn(("scx_bpf_cpuperf_set", "I3"), tool)
+            self.assertIn(("scx_bpf_kick_cpu", "I3"), tool)
+            self.assertNotIn(("scx_bpf_cpuperf_set", "I1"), tool)
+            self.assertIn(("k", "I1"), scoped)
+            self.assertNotIn(("k", "I1"), tool)
+
+            # Mutating one mechanism in an otherwise-recomputed report causes rejection ({}):
+            bad_mech = copy.deepcopy(rep)
+            bad_mech["family_results"][0]["mechanisms"] = ["kfunc_set"]
+            bad_mech["family_findings"]["findings"][0]["enforcement"] = ["kfunc_set"]
+            self.assertEqual(load_findings(write(d, bad_mech), source_dir=src, build_dir=bld)[0], {})
+
+            # Forging verdict "holds" causes rejection ({}):
+            bad_verdict = copy.deepcopy(rep)
+            bad_verdict["family_results"][0]["verdict"] = "holds"
+            bad_verdict["family_findings"]["findings"][0]["verdict"] = "holds"
+            self.assertEqual(load_findings(write(d, bad_verdict), source_dir=src, build_dir=bld)[0], {})
 
 
 if __name__ == "__main__":
