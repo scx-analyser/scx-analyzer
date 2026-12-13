@@ -16,7 +16,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .debuginfo import DebugInfo, Frame, Source, Subprogram
-from .events import PRIMITIVE_FRAME, Event, EventExtractor, access_expr, guard_info, write_lines, write_op
+from .events import (PRIMITIVE_FRAME, Event, EventExtractor, access_expr, branch_regions, guard_info,
+                     write_lines, write_op)
 from .fields import FieldResolver, asm_rmw_op
 from .ir import Function, Instruction, Module, call_target
 
@@ -433,8 +434,16 @@ class Program:
         events += [Event(max(s.line, 0), s.column, s.seq, {"kind": "call", "target": s.target})
                    for s in sites]
         events.sort(key=self.branch_order(events))
-        ordered = []
         file = facts.sub.file if facts.sub else None
+        regions = branch_regions(self.source, file, facts.sub.line,
+                                 self.source.end_line(file, facts.sub.line)) if file else None
+        if regions is not None:
+            # with the source, `cond` is every enclosing then/else branch, not only guards' branches
+            for e in events:
+                if e.line > 0:
+                    e.branch_cond = [r.condition() for r in sorted(regions, key=lambda r: (r.order, r.negated))
+                                     if r.contains(e.line, e.column)]
+        ordered = []
         for e in events:
             data = {"kind": e.data["kind"]}
             data.update({k: v for k, v in e.data.items() if k not in ("kind", "line", "_branch")})
