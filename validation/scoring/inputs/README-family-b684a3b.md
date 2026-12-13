@@ -7,9 +7,11 @@ f196750d scoped handoff, frozen BPF predictions, harness outcomes or the canonic
 `957b14078d4c9c10099b54545fffa9e4c20b9caef17be57620b4a1290f868b21`.
 The corresponding versioned score report is
 `docs/report/04-results-b684a3b.md` (SHA-256
-`edbae46d2130f50fcfc0369ceb1fe5bd1fd341426c7c6fc4a792005db7e50dd6`
-in this checkout). Re-rendering may change path separators or line endings; compare
-the score values and input digests as well as bytes.
+`1e920a18b168e3628d54266dc693538509366a025cc19acbb1886ee2448d2005`
+for the committed Git blob; its Windows working-tree bytes have SHA-256
+`edbae46d2130f50fcfc0369ceb1fe5bd1fd341426c7c6fc4a792005db7e50dd6`).
+Re-rendering may change path separators or line endings; compare the score values
+and input digests as well as bytes.
 
 The kernel source is Linux v7.1 commit
 `8cd9520d35a6c38db6567e97dd93b1f11f185dc6`. Required IR release:
