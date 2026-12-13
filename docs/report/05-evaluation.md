@@ -5,8 +5,8 @@ ground truth does the tool decide on its own, and what blocks the rest? Does the
 are wrong? Does the extractor work on kernels it was not built from? Do the behaviours we predicted from the source
 actually happen?
 
-**Sections 1 and 2 are results of main** at `a10dd69` (main `7c04b4d`, which includes the family classifier #108,
-its admission path #109, and the IR proofs #104/#105). The inputs are:
+**Sections 1 and 2 are results of main** at `3668793`, which includes the family classifier (#108), its admission
+path (#109), the IR proofs (#104, #105, #114) and the versioned D7 report (#115). The inputs are:
 - the call graph after #113;
 - the pinned v7.1 IR built with clang 18.1.3;
 - the pinned v7.1 source tree (`8cd9520d`).
@@ -16,13 +16,12 @@ was produced: the repository HEAD and its parents, and the sha256 of every input
 catalog, ground truth, `checker/family.py`, the IR files and `.config`, and the pinned sources, including
 `kernel/bpf/verifier.c`, `btf.c` and `include/linux/btf.h`, which the classifier now also checks.
 
-**Chapter 04 and this chapter.** Chapter 04 was generated from C's `f196750d` handoff, which has no family results,
-so it reports 0/80. The D7 scorer gives the same numbers as section 1 when it recomputes the family results from the
-pinned artifacts (#109):
-
-```
-python3 validation/scoring/results.py --run --source-dir SRC --build-dir BUILD
-```
+**Chapter 04 and this chapter agree.** Chapter 04 is generated from C's artifact-backed `checker.execute` report
+on main `b684a3b` (#115, `validation/scoring/inputs/family-execution-b684a3b.json`, sha256 `957b1407…`). #116 makes
+it the canonical input. The D7 scorer admits a family result only when it recomputes the same result from the pinned
+v7.1 sources and IR (#109); with #116 it refuses to write a report without them. Rerunning `checker.execute` reproduces that
+JSON byte for byte. The scorer (`results.py --source-dir SRC --build-dir BUILD`) then gives the numbers below, which
+are also those of section 1, where `coverage.py` reaches the same 27 pairs independently:
 
 | Measure | Value |
 |---|---|
