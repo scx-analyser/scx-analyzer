@@ -30,24 +30,22 @@
 \setbeamerfont{frametitle}{series=\bfseries,size=\Large}
 \setbeamertemplate{itemize items}{\textbullet}
 \setbeamertemplate{footline}{%
-  \hspace{1em}\textcolor{muted}{\scriptsize scx-analyzer \textperiodcentered\ Linux v7.1 \texttt{8cd9520d35a6}}%
-  \hfill\textcolor{muted}{\scriptsize\insertframenumber/\inserttotalframenumber}\hspace{1em}\vspace{0.6em}}
-\newcommand{\src}[1]{\par\vfill{\scriptsize\textcolor{muted}{Source: #1}}}
+  \leavevmode\hfill\textcolor{muted}{\scriptsize\insertframenumber/\inserttotalframenumber}\hspace{1em}\vspace{0.6em}}
+\newcommand{\src}[1]{}
 \newcommand{\code}[1]{\texttt{#1}}
 \newcommand{\bignum}[2]{{\Huge\bfseries\textcolor{#1}{#2}}}
 
 \title{scx-analyzer}
 \subtitle{Which kernel invariants do sched\_ext kfuncs rely on,\\and how does the kernel enforce them?}
-\author{Adem Abdelbaki \and Kasbane Haytam \and Houssameddine Abous \and Othmane HOUSNI}
+\author{\mbox{Adem Abdelbaki}\qquad\mbox{Kasbane Haytam}\\[0.3em]\mbox{Houssameddine Abous}\qquad\mbox{Othmane HOUSNI}}
 \institute{EPFL}
-\date{December 15--16, 2026}
+\date{}
 
 \begin{document}
 
 % ==== 1. Title ==============================================================
 \begin{frame}[plain]
   \titlepage
-  \centering\scriptsize\textcolor{muted}{Linux v7.1, commit \texttt{8cd9520d35a6} \quad\textperiodcentered\quad clang 18.1.3}
 \end{frame}
 \note{Speaker: Adem Abdelbaki (15 s). Say: ``Hello, we are Adem, Haytam, Houssameddine and Othmane. Our question: when a BPF scheduler calls into the Linux kernel, what must stay true, and who makes sure of it?''}
 
