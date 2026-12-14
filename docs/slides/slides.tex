@@ -110,7 +110,7 @@ how each one is enforced.}
   \end{itemize}
   \src{\code{README.md}, \code{docs/plan.md}, \code{contracts/}}
 \end{frame}
-\note{Speaker: othmanehousni (50 s). A writes down the invariants by hand and turns them into a ground truth.
+\note{Speaker: Othmane HOUSNI (50 s). A writes down the invariants by hand and turns them into a ground truth.
 B extracts a call graph from the compiled kernel. C analyses that graph and the IR to find how each invariant is
 enforced. D runs real BPF schedulers in a VM and scores C against A's ground truth.}
 
@@ -221,7 +221,7 @@ schedules the ejection of the BPF scheduler, but the current call still performs
   \end{columns}
   \src{\code{extractor/out/v7.1.callgraph.json}; \code{docs/report/02-extractor-short.md}}
 \end{frame}
-\note{Speaker: kaspro-coder (50 s). Plain Python over textual LLVM IR, no LLVM bindings. We keep -O2 because that
+\note{Speaker: Kasbane Haytam (50 s). Plain Python over textual LLVM IR, no LLVM bindings. We keep -O2 because that
 is the code that runs. Limit: no full control-flow graph, but every event inside an if/else carries its branch
 condition (282 events). On v7.3 the old extractor silently produced an empty graph; it now handles the new file layout
 and refuses to write an empty graph.}
@@ -250,7 +250,7 @@ and refuses to write an empty graph.}
   \end{columns}
   \src{\code{checker/}; \code{docs/report/03-tool.md}}
 \end{frame}
-\note{Speaker: housss77 (50 s). The design rule is fail closed: anything the analysis cannot see, such as an
+\note{Speaker: Houssameddine Abous (50 s). The design rule is fail closed: anything the analysis cannot see, such as an
 opaque call, a recursion limit or a missing path, gives UNKNOWN, never a guessed verdict.}
 
 % ==== 8. What is established ================================================
@@ -278,7 +278,7 @@ opaque call, a recursion limit or a missing path, gives UNKNOWN, never a guessed
   \textcolor{warn}{\textbf{UNKNOWN}}; 54 actual-IR tests incl.\ adversarial controls.
   \src{\code{docs/report/03-tool.md}; \code{checker/family.py}}
 \end{frame}
-\note{Speaker: housss77 (55 s). These are bounded implications in the compiled code, not counts of executions. An
+\note{Speaker: Houssameddine Abous (55 s). These are bounded implications in the compiled code, not counts of executions. An
 access-level fact cannot prove a whole family safe. The classifier combines these facts with the verifier rules to
 classify how each family is enforced; the next slides score that.}
 
@@ -305,7 +305,7 @@ classify how each family is enforced; the next slides score that.}
   \end{columns}
   \src{\code{validation/tests/\{pass,fail\}}; \code{docs/report/04-results.md}}
 \end{frame}
-\note{Speaker: othmanehousni (50 s). The tests validate the ground truth: every violation we wrote fails the way the
+\note{Speaker: Othmane HOUSNI (50 s). The tests validate the ground truth: every violation we wrote fails the way the
 ground truth predicts: the verifier rejects it, or scx\_error ejects the scheduler at run time. Example: kicking an invalid CPU,
 inserting into a bogus DSQ, mixing FIFO and vtime on one DSQ.}
 
@@ -329,15 +329,15 @@ inserting into a bogus DSQ, mixing FIFO and vtime on one DSQ.}
     \item The tool \textbf{never guesses}: without a proof it answers \code{unknown}.
     \item 27 = 23 static (I1) + 1 static+runtime + 3 run-time checks proved from the IR (I3).
     \item \textbf{Mutation test:} 14/14 corrupted inputs caught; no mutant ever made the tool admit a pair.
-    \item 53 pairs left: field-level lock proofs, an I2 checker, run-time predicates.
+    \item 53 pairs left: field-level lock/argument proofs (19), IR proofs of call-path effects (13), an I2 checker (8), entry-state predicates (8).
   \end{itemize}
-  \src{\code{validation/scoring/results.py --run}; \code{docs/report/05-evaluation.md}}
+  \src{\code{docs/report/04-results.md}; \code{docs/report/05-evaluation.md}}
 \end{frame}
-\note{Speaker: othmanehousni (55 s). The classifier decides 27 of the 80 pairs, with no mistake: every mechanism it
+\note{Speaker: Othmane HOUSNI (55 s). The classifier decides 27 of the 80 pairs, with no mistake: every mechanism it
 names is the one in the ground truth. It classifies how the kernel enforces a family, not whether the family is
 safe, so all safety verdicts stay unknown. The mutation test changes one input at a time (call graph, catalog,
 source, IR); every applicable mutant makes the classifier drop the pair. The 53 missing pairs need field-level
-lock proofs, an I2 checker, or run-time predicates.}
+lock/argument proofs, IR proofs of call-path effects, an I2 checker, or entry-state predicates.}
 
 % ==== 11. Lessons and limits ================================================
 \begin{frame}{Lessons and limits}
@@ -355,8 +355,8 @@ lock proofs, an I2 checker, or run-time predicates.}
   \vfill
   \centering\large Thank you. Questions?
 \end{frame}
-\note{Speaker: one bullet each (60 s total). Adem Abdelbaki: bullets 1-2; kaspro-coder: bullet 3; housss77: bullet 4;
-othmanehousni: bullet 5.}
+\note{Speaker: one bullet each (60 s total). Adem Abdelbaki: bullets 1-2; Kasbane Haytam: bullet 3; Houssameddine Abous: bullet 4;
+Othmane HOUSNI: bullet 5.}
 
 % ==== Backup ================================================================
 \appendix
