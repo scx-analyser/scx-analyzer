@@ -6,13 +6,21 @@ Sections 1–4 preserve the audited published-main snapshot **064a16e8b1714a1b06
 and output files; do not relabel the snapshots below. Section 7 records the newer
 published baseline and frozen experiment; section 5 now uses the verified release.
 
-## 0. Current artifact-backed family evaluation (December 13)
+## 0. Current canonical artifact-backed family evaluation (December 13–14)
 
-Sections 1?8 below preserve earlier snapshots and frozen predictions. The current integrated analyzer revision is main `b684a3b57af30d6a5dc6865848c16e2f55f003fe`. It uses Linux v7.1 commit `8cd9520d35a6c38db6567e97dd93b1f11f185dc6`, the published graph and catalogs, the [original IR release](https://github.com/scx-analyser/scx-analyzer/releases/tag/ir-v7.1-8cd9520), and an independently obtained source snapshot at that exact kernel commit. No kernel rebuild or VM replay is needed for this recorded family evaluation. The source directory must contain the 27 DWARF-referenced files and all six policy files checked by `checker/family.py`.
+Sections 1–8 below preserve earlier snapshots and frozen predictions. The current integrated analyzer revision is main `b684a3b57af30d6a5dc6865848c16e2f55f003fe` (with the versioned execution committed in #115 and promoted to canonical `docs/report/04-results.md` in #116). It uses Linux v7.1 commit `8cd9520d35a6c38db6567e97dd93b1f11f185dc6`, the published graph and catalogs, the [original IR release](https://github.com/scx-analyser/scx-analyzer/releases/tag/ir-v7.1-8cd9520), and an independently obtained source snapshot at that exact kernel commit. No kernel rebuild or VM replay is needed for this recorded family evaluation. The source directory must contain all 11 hash-checked pinned files (`kernel/sched/{ext.c,ext_idle.c,ext_internal.h,sched.h}`, `kernel/bpf/{verifier.c,btf.c}`, `include/linux/{btf.h,cpumask.h,jump_label.h}`, and `arch/x86/include/asm/{bitops.h,jump_label.h}`); if any file is missing or differs, family admission rejects the report.
 
-The six policy-file SHA-256 values are `kernel/sched/ext.c` `a2c72d918df33b9968b703294d98f2e8c9d350aa9cad2855505ea21482e060f0`, `ext_idle.c` `6da814d949fc9bb01665503ffed3338a3c2ea5178cea29969543182e801a27a7`, `ext_internal.h` `4e77613b6c407dc27970319163903491ba6c6ff881ce65b06520ec029940116c`, `kernel/bpf/verifier.c` `53b597e0e9b774a62ba95c8e3568f481cd828b2053a9e631f157b1317c753f28`, `kernel/bpf/btf.c` `27876833eea58761f27bdc45214c09ac8379b4d018e22e0de052955055359581`, and `include/linux/btf.h` `bd2c38189112ea32b2a8a806605ff1fb85b74296b0951c8de199c771249c33ac`. These are identities, not proof of an independently authenticated build. The build requires `build_policy.ll` SHA-256 `b459386730dcc4fe370dc577b8ba0bd607d8a810ff66b32a745f26450ac6ba6f`, `core.ll` `414f274a03fadabca98d47a3516934c2abfdd7a7922c9ae720adce92d6bd06ab`, `.config` `eff72ca65cb9d386713c2a4fc5a3b16e764c1f2fcf96593cec17269f126ceae4`, and `ir-manifest.txt` `6c793049da2ea0cebbdf3c6dabe1b76b7795027036aeccbf31cec2b7d18975f7`.
+The six `checker/family.py` policy-file SHA-256 values are `kernel/sched/ext.c` `a2c72d918df33b9968b703294d98f2e8c9d350aa9cad2855505ea21482e060f0`, `ext_idle.c` `6da814d949fc9bb01665503ffed3338a3c2ea5178cea29969543182e801a27a7`, `ext_internal.h` `4e77613b6c407dc27970319163903491ba6c6ff881ce65b06520ec029940116c`, `kernel/bpf/verifier.c` `53b597e0e9b774a62ba95c8e3568f481cd828b2053a9e631f157b1317c753f28`, `kernel/bpf/btf.c` `27876833eea58761f27bdc45214c09ac8379b4d018e22e0de052955055359581`, and `include/linux/btf.h` `bd2c38189112ea32b2a8a806605ff1fb85b74296b0951c8de199c771249c33ac`. The additional five headers (`kernel/sched/sched.h`, `include/linux/cpumask.h`, `include/linux/jump_label.h`, `arch/x86/include/asm/bitops.h`, `arch/x86/include/asm/jump_label.h`) are verified by `checker/idle_ir.py` and `checker/cpuperf_ir.py`. These are identities, not proof of an independently authenticated build. The build requires `build_policy.ll` SHA-256 `b459386730dcc4fe370dc577b8ba0bd607d8a810ff66b32a745f26450ac6ba6f`, `core.ll` `414f274a03fadabca98d47a3516934c2abfdd7a7922c9ae720adce92d6bd06ab`, `.config` `eff72ca65cb9d386713c2a4fc5a3b16e764c1f2fcf96593cec17269f126ceae4`, and `ir-manifest.txt` `6c793049da2ea0cebbdf3c6dabe1b76b7795027036aeccbf31cec2b7d18975f7`.
 
-Use a Python 3.12+ environment installed from `checker/requirements.txt`. Set `PINNED_V71_SOURCE` to the source root and `PINNED_V71_IR_BUILD` to the original release's build root. From the repository root, run the **two-step** command below. Unlike the scorer's shorter `--run`, it explicitly invokes C8's conditional atomic producer as well as the C7/C9/C10 historical analyses. The output names are new; the f196750d and prospective-replay files remain untouched.
+Use a Python 3.12+ environment installed from `checker/requirements.txt`. Set `PINNED_V71_SOURCE` to the source root and `PINNED_V71_IR_BUILD` to the original release's build root. To verify and re-score the committed canonical execution (`validation/scoring/inputs/family-execution-b684a3b.json`, Git-blob SHA-256 `957b14078d4c9c10099b54545fffa9e4c20b9caef17be57620b4a1290f868b21`) into a fresh output matching canonical `docs/report/04-results.md` (Git-blob SHA-256 `f3585ea97ad8548475514199865acca05999baa59b3109a60e44eaa2354aca74`):
+
+```sh
+python validation/scoring/results.py \
+  --source-dir "$PINNED_V71_SOURCE" --build-dir "$PINNED_V71_IR_BUILD" \
+  -o .dist/final-reproduction/04-results.md
+```
+
+To regenerate both the execution JSON and the scored report from scratch (explicitly invoking C8's conditional atomic producer as well as the C7/C9/C10 analyses, unlike `results.py --run`), run the **two-step** command below. The output names are new; the historical `d1e4e5f` and `f196750d` scoped-only handoffs remain untouched.
 
 ```sh
 mkdir -p .dist/final-reproduction
@@ -32,7 +40,7 @@ python validation/scoring/results.py \
   -o .dist/final-reproduction/04-results.md
 ```
 
-The scorer deterministically recomputes and checks C7 family results against the pinned artifacts. Omitting either directory fails family admission closed; a serialized completeness flag cannot replace them. This context-free run deliberately omits the archived authenticated BPF objects and does not alter the two frozen permission predictions. The published graph's canonical SHA-256 is `b30156338411ece16b0a087817a71f434fc313c6ec86cf6e5674292b01f7ce63`; the combined catalog's is `31dcbd99d5aa3851f2850489ca09ccfd9ffebaade0909fab95c68803082fdfba`. On the current input identities, C7 classifies 27/80 HOLDS families (I1 24/57, I2 0/8, I3 3/15) while all invariant safety verdicts remain UNKNOWN. The 6,667 routing rows are accounting, not proof coverage. Full concrete context subjects require the separate authenticated capture and Linux `bpftool` procedure in section 4.
+The scorer deterministically recomputes and checks C7 family results against the pinned artifacts. Omitting `--source-dir`/`--build-dir` fails family admission closed and (as of #116) exits non-zero rather than silently overwriting the canonical report with 0/80; a serialized completeness flag cannot replace the artifacts. This context-free run deliberately omits the archived authenticated BPF objects and does not alter the two frozen permission predictions. The published graph's canonical SHA-256 is `b30156338411ece16b0a087817a71f434fc313c6ec86cf6e5674292b01f7ce63`; the combined catalog's is `31dcbd99d5aa3851f2850489ca09ccfd9ffebaade0909fab95c68803082fdfba`. On the current input identities, C7 classifies 27/80 HOLDS families (I1 24/57, I2 0/8, I3 3/15; 56/56 precision and recall, 27/27 class agreement, 4/23 fail-test mechanisms) while all invariant safety verdicts remain UNKNOWN. The 6,667 routing rows are accounting, not proof coverage. Full concrete context subjects require the separate authenticated capture and Linux `bpftool` procedure in section 4.
 
 ## 1. Install without a kernel build
 
@@ -538,12 +546,14 @@ retrospective outcomes and prospective comparison. Reading those records is
 offline inspection, not a new production admission or rerun. Do not substitute
 the new replay outcomes into the original scoring snapshot.
 
-Verified evaluation: #72 merged at 98835bc, #80 at 2281d2e and #99 at
-f196750d. The versioned `scoped-findings-f196750d.json` is regenerated into
+Historical scoped-only evaluation (December 12): #72 merged at 98835bc, #80 at 2281d2e and #99 at
+f196750d. At that snapshot, `scoped-findings-f196750d.json` was scored into
 `04-results.md` in #101: four scoped diagnostic pairs, 0/80 family classification
 coverage, 44/44 tests matching their expectation, 23/23 fail tests whose mechanism
 the ground truth lists, and 0/23 whose mechanism the tool reports. Precision,
-recall and decided agreement remain undefined. Zero real C5 paths are admitted.
+recall and decided agreement remained undefined, with zero real C5 paths admitted.
+That historical handoff is preserved unchanged; see section 0 (#115/#116) for the
+current canonical 27/80 evaluation in `04-results.md`.
 
 ### Final published-input execution
 
@@ -657,9 +667,9 @@ merged. Use #101 and the versioned f196750d findings for final recorded scoring.
 Evidence archive publication remains a separate authorization gate.
 
 
-## Final published CPUperf integration (December 12)
+## Historical CPUperf scoped-only snapshot (December 12)
 
-Implementation main: `f196750d4818c0cf262b4390478ce1c30c0f411a` (#99 regular merge). The historical CPUperf extension is now published. Exact artifact-backed execution produced five semantic subjects, ten invocation records, four flat UNKNOWN findings, two historical scopes, 6,667 routing rows and 501 applicability-unresolved rows. C5 admits zero real paths. Routing is accounting, not proof coverage.
+Implementation main: `f196750d4818c0cf262b4390478ce1c30c0f411a` (#99 regular merge). This section preserves the December 12 scoped-only CPUperf snapshot prior to C7 family classification (#108/#109/#115/#116). Exact artifact-backed execution at `f196750d` produced five semantic subjects, ten invocation records, four flat UNKNOWN findings, two historical scopes, 6,667 routing rows and 501 applicability-unresolved rows. C5 admitted zero real paths. Routing is accounting, not proof coverage.
 
 CPUperf validates the historical `ops_cpu_valid(sch, cpu, NULL)` requirement at ext.c:9436 for both physical stores corresponding to ext.c:9458. The computed CFG has 36 blocks/57 edges; acquired-path store instruction 142 has 40 structural prefixes and caller-held instruction 198 has five. Both range and possible-mask success branches are necessary, failure successors cannot reach either store, and the checked immutable CPU SSA value derives both rq field addresses. No static-key value or scx_error termination is assumed. Persistent truth, locking, hidden accesses, interference and aggregate enforcement remain UNKNOWN.
 
@@ -669,22 +679,24 @@ Graph canonical SHA-256: 5b7d43a8d0563b981bf51ca37963dc6e10aa9522d1d2e10112914ba
 
 [Exact versioned handoff and full provenance](https://github.com/scx-analyser/scx-analyzer/pull/80#issuecomment-7653108996). The old 75790dc3 findings and frozen predictions are preserved. Context permissions/targets and idle evidence are unchanged; reauthentication advances only the trusted-main ancestry anchor. No prospective replay was repeated.
 
-The published scorer and oracle reproduce 0/80 family classification coverage, four scoped diagnostic pairs, 44/44 recorded harness expectation matches, 23/23 fail tests whose mechanism the ground truth lists and 0/23 flat tool mechanisms. Undefined precision/agreement denominators remain undefined. These measures describe different evidence; the historical proof does not imply family coverage. The four-diagnostic `04-results.md` is regenerated from `scoped-findings-f196750d.json` in #101; the previous 75790dc3 handoff remains preserved.
+In that December 12 scoped-only snapshot, the scorer and oracle reproduced 0/80 family classification coverage, four scoped diagnostic pairs, 44/44 recorded harness expectation matches, 23/23 fail tests whose mechanism the ground truth lists and 0/23 flat tool mechanisms, with undefined precision/agreement denominators. That four-diagnostic snapshot was scored into `04-results.md` from `scoped-findings-f196750d.json` in #101; both historical scoped-only handoffs (`75790dc3` and `7252ec1b`) remain preserved, while #115/#116 supersede `04-results.md` with the canonical 27/80 artifact-backed family evaluation (section 0).
 
 
-### Reproduce the final versioned scoring report
+### Reproduce the historical December 12 scoped-only scoring report (#101)
 
-Checkout #101 revision `cfca0d57d20a7dcf4a2c748d59df22483846977c`, or later main
-containing it. This scores recorded inputs without running analysis or replay:
+To reproduce the preserved December 12 scoped-only `0/80` baseline (rather than
+the current canonical `27/80` `docs/report/04-results.md` in section 0), pass
+`--findings validation/scoring/inputs/scoped-findings-f196750d.json` explicitly:
 
 ```sh
-python validation/scoring/results.py --findings validation/scoring/inputs/scoped-findings-f196750d.json --ground-truth catalog/ground_truth.csv --outcomes validation/scoring/inputs/outcomes.jsonl --out .dist/reproduced-04-results.md
+python validation/scoring/results.py --findings validation/scoring/inputs/scoped-findings-f196750d.json --ground-truth catalog/ground_truth.csv --outcomes validation/scoring/inputs/outcomes.jsonl --out .dist/reproduced-04-results-f196750d.md
 ```
 
 Exit 0 means scoring completed. Canonical Linux rendering from committed input
-bytes matches the report byte-for-byte. Native Windows checkout newline conversion
+bytes matches the historical #101 report byte-for-byte. Native Windows checkout newline conversion
 and rendered path separators can change bytes without changing metrics. Use Git-blob
 input bytes and POSIX rendering for checksum reproduction. The exact findings
 SHA-256 is `7252ec1bf71b3a72c9c11baa2fbce78558357bfb745862139ec94da16b962471`.
-Do not substitute `--run`: without the original IR and authenticated context
-capture, it executes fewer analyses than the complete handoff.
+For the current canonical `27/80` report (#115/#116), run section 0's commands
+with `--source-dir` and `--build-dir`; `results.py --run` without those pinned
+artifacts is refused (#116).
