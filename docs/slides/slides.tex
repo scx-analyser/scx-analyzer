@@ -329,14 +329,14 @@ inserting into a bogus DSQ, mixing FIFO and vtime on one DSQ.}
     \item The tool \textbf{never guesses}: without a proof it answers \code{unknown}.
     \item 27 = 23 static (I1) + 1 static+runtime + 3 run-time checks proved from the IR (I3).
     \item \textbf{Mutation test:} 14/14 corrupted inputs caught; no mutant ever made the tool admit a pair.
-    \item 53 pairs left: field-level lock/argument proofs (19), IR proofs of call-path effects (13), an I2 checker (8), entry-state predicates (8).
+    \item 53 pairs left, mainly: field-level lock/argument proofs (19), IR proofs of call-path effects (13), an I2 checker (8), entry-state predicates (8).
   \end{itemize}
   \src{\code{docs/report/04-results.md}; \code{docs/report/05-evaluation.md}}
 \end{frame}
 \note{Speaker: Othmane HOUSNI (55 s). The classifier decides 27 of the 80 pairs, with no mistake: every mechanism it
 names is the one in the ground truth. It classifies how the kernel enforces a family, not whether the family is
 safe, so all safety verdicts stay unknown. The mutation test changes one input at a time (call graph, catalog,
-source, IR); every applicable mutant makes the classifier drop the pair. The 53 missing pairs need field-level
+source, IR); every applicable mutant makes the classifier drop the pair. The 53 missing pairs mainly need field-level
 lock/argument proofs, IR proofs of call-path effects, an I2 checker, or entry-state predicates.}
 
 % ==== 11. Lessons and limits ================================================
