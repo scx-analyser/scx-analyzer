@@ -154,16 +154,24 @@ the A7 ground truth (`catalog/ground_truth.csv`, `family` rows) and the harness 
 `docs/report/04-results.md`:
 
 ```sh
-python3 validation/scoring/results.py         # score the inputs kept in scoring/inputs/
-python3 validation/scoring/results.py --run   # run checker.execute on the call graph and every catalog family first
+python3 validation/scoring/results.py --source-dir SRC --build-dir IR   # score the inputs kept in scoring/inputs/
+python3 validation/scoring/results.py --run --source-dir SRC --build-dir IR   # run checker.execute first
 ```
 
+`IR` is the release [`ir-v7.1-8cd9520`](https://github.com/scx-analyser/scx-analyzer/releases/tag/ir-v7.1-8cd9520)
+unpacked (`.config`, `ir-manifest.txt`, `kernel/sched/build_policy.ll`, `kernel/sched/core.ll`). `SRC` holds these
+files of Linux v7.1 `8cd9520d`, each checked by hash: `kernel/sched/{ext.c,ext_idle.c,ext_internal.h,sched.h}`,
+`kernel/bpf/{verifier.c,btf.c}`, `include/linux/{btf.h,cpumask.h,jump_label.h}` and
+`arch/x86/include/asm/{bitops.h,jump_label.h}`. Family results are admitted only when `checker.family` recomputes
+them from these; if one file is missing or differs, the whole report is rejected. The scorer then stops instead of
+writing a report without them; a scoped-only `--findings` still scores without `SRC`/`IR`.
+
 Inputs, in [`scoring/inputs/`](scoring/inputs/) so the report can be regenerated:
-- `scoped-findings-f196750d.json`, the default: the `scoped_findings` envelope of C's `checker.execute` run on main
-  `f196750d` (after #99, which adds the CPUperf historical check), handed off on #80 (sha256 `7252ec1b...62471`,
-  validated against `contracts/findings.schema.json`). That run had inputs D cannot recompute locally: the original IR
-  for the idle and CPUperf analyses, and the authenticated capture of run 48583129528 / artifact 16425801557 for the
-  context subjects. `--run` uses only what is in the checkout, so it runs fewer analyzers.
+- `family-execution-b684a3b.json`, the default: C's `checker.execute` report on main `b684a3b` with the pinned IR
+  and sources (#115, sha256 `957b1407...68b21`; see [`README-family-b684a3b.md`](scoring/inputs/README-family-b684a3b.md)).
+  Rerunning `checker.execute` as described there gives the same bytes.
+- `scoped-findings-f196750d.json`: the scoped-only handoff from main `f196750d`, handed off on #80 (sha256
+  `7252ec1b...62471`), kept unchanged.
 - `scoped-findings.json`: the earlier handoff, from main `d1e4e5f` (sha256 `75790dc3...aacd8`), kept unchanged.
 - `outcomes.jsonl`: the harness outcomes of the same main run 48583129528 (artifact `harness-results`).
 
@@ -172,10 +180,10 @@ report's input line carries the sha256 of the findings and ground truth it used,
 
 A scoped finding covers one access, rule or context, not the whole family: a positive class for one access does not
 discharge the family's other accesses, entry constraints or obligations, and a report's own claims
-(`family_verdicts_claimed`, `accounting`) cannot show that no scope was left out. Until a reviewed producer of
-whole-family results exists, every finding is a scoped diagnostic, whatever the input claims: it is shown per pair
-("scoped only") and counted on its own line, but is left out of coverage, verdicts, mechanisms, class and the
-fail-test columns.
+(`family_verdicts_claimed`, `accounting`) cannot show that no scope was left out. Only family results that
+`checker.family.verify_family_results` (#108, #109) recomputes and matches count as family results. Every other
+finding is a scoped diagnostic, whatever the input claims: it is shown per pair ("scoped only") and counted on its
+own line, but is left out of coverage, verdicts, mechanisms, class and the fail-test columns.
 
 Several findings for one pair merge: verdict `violated` > `unknown` > `holds` > `not_applicable`, mechanisms
 unioned, class as in the ground truth's family rows (`static+runtime` if both appear, `unknown` if any is `unknown`).

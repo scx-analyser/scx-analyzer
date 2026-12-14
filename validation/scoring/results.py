@@ -2,9 +2,10 @@
 """D6 + D7: run the checker on every kfunc, then score it against tests and the manual ground truth.
 
 Inputs (all optional except the ground truth):
-  findings      checker.execute report or findings envelope; default: C's handoff in scoring/inputs/,
-                --run produces a fresh report from the call graph. Every finding is a scoped diagnostic:
-                no reviewed producer of whole-family results exists yet
+  findings      checker.execute report or findings envelope; default: the artifact-backed execution of main
+                b684a3b in scoring/inputs/, --run produces a fresh report from the call graph. Family results are
+                admitted only when --source-dir and --build-dir let checker.family recompute them; every other
+                finding is a scoped diagnostic
   ground truth  catalog/ground_truth.csv (A7), family rows = one per (kfunc, invariant)
   outcomes      D2 harness outcomes; default: the main run's, in scoring/inputs/
 
@@ -21,7 +22,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO))
-HANDOFF = REPO / "validation/scoring/inputs/scoped-findings-f196750d.json"
+HANDOFF = REPO / "validation/scoring/inputs/family-execution-b684a3b.json"
 # harness outcome -> findings `enforcement` values that explain it (validation/README.md).
 # A failed lockdep_assert_held() is a plain WARN, so `warn` also matches a `lockdep` site.
 OUTCOME_MECH = {"verifier_reject": {"verifier", "kfunc_set"}, "runtime_error": {"scx_error"},
@@ -52,6 +53,10 @@ def run_checker(callgraph: Path, catalog_dir: Path, report: Path, *,
     if r.returncode not in (0, 3):  # 3: completed with unresolved scopes, the normal case
         sys.exit(f"results: checker.execute failed ({r.returncode})")
     return report
+
+
+def rel_path(p: Path) -> str:
+    return str(p.resolve().relative_to(REPO)) if p.resolve().is_relative_to(REPO) else str(p)
 
 
 def load_findings(path: Path, *, callgraph: Path | None = None,
@@ -262,10 +267,10 @@ def render(tool: dict, scoped: dict, truth: dict, tests: list[dict], s: dict, in
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--run", action="store_true", help="run checker.execute first and score its findings")
+    ap.add_argument("--run", action="store_true", help="run checker.execute first and score its findings; needs --source-dir and --build-dir")
     ap.add_argument("--callgraph", type=Path, default=REPO / "extractor/out/v7.1.callgraph.json")
     ap.add_argument("--catalog-dir", type=Path, default=REPO / "catalog/invariants")
-    ap.add_argument("--findings", type=Path, help="default: the C handoff, or with --run validation/results/execution.json")
+    ap.add_argument("--findings", type=Path, help="default: scoring/inputs/family-execution-b684a3b.json, or with --run validation/results/execution.json")
     ap.add_argument("--source-dir", type=Path, default=None,
                     help="pinned v7.1 Linux source tree for deterministic family-result recomputation")
     ap.add_argument("--build-dir", type=Path, default=None,
@@ -277,6 +282,9 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     if (a.source_dir is None) != (a.build_dir is None):
         sys.exit("results: --source-dir and --build-dir must be provided together")
+    if a.run and a.source_dir is None:
+        # Without the artifacts checker.execute produces no family results, so the report would read 0/80.
+        sys.exit("results: --run needs --source-dir and --build-dir (validation/README.md)")
     if a.run:
         a.findings = run_checker(
             a.callgraph, a.catalog_dir, a.findings or REPO / "validation/results/execution.json",
@@ -287,10 +295,16 @@ def main(argv=None) -> int:
         a.findings, callgraph=a.callgraph, catalog_dir=a.catalog_dir,
         source_dir=a.source_dir, build_dir=a.build_dir,
     )
+    claimed = json.loads(a.findings.read_text(encoding="utf-8")).get("family_results")
+    if claimed and not tool:
+        # Writing 0/80 over a report whose family results were simply not checked would hide them.
+        sys.exit(f"results: {rel_path(a.findings)} has {len(claimed)} family results and none were admitted; pass "
+                 "--source-dir/--build-dir with the pinned v7.1 sources and IR (validation/README.md), "
+                 "or a scoped-only --findings")
     truth = load_truth(a.ground_truth)
     tests = load_outcomes(a.outcomes)
     s = score(tool, truth, tests)
-    rel = lambda p: str(p.resolve().relative_to(REPO)) if p.resolve().is_relative_to(REPO) else str(p)
+    rel = rel_path
     sha = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()[:12]
     scope_prefix = "recomputed family results + scoped diagnostics, " if tool else "scoped diagnostics only, "
     inputs = {"findings": f"{rel(a.findings)} (sha256 {sha(a.findings)})",
