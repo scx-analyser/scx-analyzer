@@ -293,13 +293,11 @@ classify how each family is enforced; the next slides score that.}
         \item 23 tests violate an invariant (4 rejected by the verifier, 19 ejected at run time); 21 are
               correct controls.
         \item The tests exercise 10 of the 59 kfuncs: 17 of the 177 (kfunc, family) pairs.
-        \item Replay on the same build: all 44 outcome labels matched the original capture.
-        \item +2 behaviour tests confirm predictions from the source.
       \end{itemize}
     \end{column}
     \begin{column}{0.44\textwidth}
       \centering
-      \bignum{good}{44/44}\\\small tests match their expectation\\[1em]
+      \bignum{good}{44/44}\\\small tests match their expectation\\\scriptsize (same-build replay: 44/44)\\[1em]
       \bignum{good}{23/23}\\\small failing tests whose mechanism\\the ground truth lists
     \end{column}
   \end{columns}
@@ -312,11 +310,10 @@ inserting into a bogus DSQ, mixing FIFO and vtime on one DSQ.}
 % ==== 10. Scoring ===========================================================
 \begin{frame}{D. Scoring the tool against the ground truth}
   \centering
-  \small
+  \footnotesize
   \begin{tabular}{lr}
     \toprule
     Coverage of ground-truth \code{holds} pairs & \textbf{27 / 80} \\
-    Wrong classifications & \textbf{0} \\
     Mechanism precision / recall (27 covered pairs) & 56/56 \ / \ 56/56 \\
     Static/runtime class agreement & 27/27 \\
     Fail tests whose mechanism the tool reports & 4 / 23 \\
@@ -325,11 +322,12 @@ inserting into a bogus DSQ, mixing FIFO and vtime on one DSQ.}
   \end{tabular}
   \vspace{0.6em}
   \raggedright
-  \begin{itemize}
+  \begin{itemize}\small
     \item The tool \textbf{never guesses}: without a proof it answers \code{unknown}.
     \item 27 = 23 static (I1) + 1 static+runtime + 3 run-time checks proved from the IR (I3).
     \item \textbf{Mutation test:} 14/14 corrupted inputs caught; no mutant ever made the tool admit a pair.
-    \item 53 pairs left, mainly: field-level lock/argument proofs (19), IR proofs of call-path effects (13), an I2 checker (8), entry-state predicates (8).
+    \item Results count only if the scorer recomputes them from the pinned sources and IR; otherwise nothing is admitted.
+    \item 53 left, mainly: field-level and call-path proofs (19 + 13), an I2 checker (8), entry-state predicates (8).
   \end{itemize}
   \src{\code{docs/report/04-results.md}; \code{docs/report/05-evaluation.md}}
 \end{frame}
@@ -337,7 +335,8 @@ inserting into a bogus DSQ, mixing FIFO and vtime on one DSQ.}
 names is the one in the ground truth. It classifies how the kernel enforces a family, not whether the family is
 safe, so all safety verdicts stay unknown. The mutation test changes one input at a time (call graph, catalog,
 source, IR); every applicable mutant makes the classifier drop the pair. The 53 missing pairs mainly need field-level
-lock/argument proofs, IR proofs of call-path effects, an I2 checker, or entry-state predicates.}
+lock/argument proofs, IR proofs of call-path effects, an I2 checker, or entry-state predicates. 4/23 is not an error: the 4 are the fail tests on the three I3 pairs the tool covers (kick\_cpu x2,
+cpuperf\_set, test\_and\_clear\_cpu\_idle); the other 19 are on pairs it leaves unknown.}
 
 % ==== 11. Lessons and limits ================================================
 \begin{frame}{Lessons and limits}
