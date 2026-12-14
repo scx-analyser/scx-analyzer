@@ -38,7 +38,7 @@
 
 \title{scx-analyzer}
 \subtitle{Which kernel invariants do sched\_ext kfuncs rely on,\\and how does the kernel enforce them?}
-\author{Adessrrrr \and Kasbane Haytam \and Houssameddine Abous \and Othmane HOUSNI}
+\author{Adem Abdelbaki \and Kasbane Haytam \and Houssameddine Abous \and Othmane HOUSNI}
 \institute{EPFL}
 \date{December 15--16, 2026}
 
@@ -49,7 +49,7 @@
   \titlepage
   \centering\scriptsize\textcolor{muted}{Linux v7.1, commit \texttt{8cd9520d35a6} \quad\textperiodcentered\quad clang 18.1.3}
 \end{frame}
-\note{Speaker: Adessrrrr (20 s). One sentence: we took every sched\_ext kfunc of Linux v7.1 and asked what the kernel
+\note{Speaker: Adem Abdelbaki (20 s). One sentence: we took every sched\_ext kfunc of Linux v7.1 and asked what the kernel
 must guarantee when a BPF scheduler calls it, and how that guarantee is enforced.}
 
 % ==== 2. Problem ============================================================
@@ -84,7 +84,7 @@ must guarantee when a BPF scheduler calls it, and how that guarantee is enforced
   \end{columns}
   \src{\code{catalog/kfuncs.csv}; \code{docs/report/01-catalog.md}}
 \end{frame}
-\note{Speaker: Adessrrrr (50 s). The verifier decides at load time which callback may call which kfunc. After that,
+\note{Speaker: Adem Abdelbaki (50 s). The verifier decides at load time which callback may call which kfunc. After that,
 the kernel itself has to protect its own state: locks, ownership of the task, and validity of the CPU numbers and
 queue ids that the BPF program passes in. We wanted a complete, checkable list of those obligations, and to measure
 how each one is enforced.}
@@ -150,7 +150,7 @@ enforced. D runs real BPF schedulers in a VM and scores C against A's ground tru
   \end{columns}
   \src{\code{catalog/invariants/I1-I3.yaml}; \code{docs/report/01-catalog-short.md}}
 \end{frame}
-\note{Speaker: Adessrrrr (55 s). Because the verifier already enforces the calling context, the catalog is about
+\note{Speaker: Adem Abdelbaki (55 s). Because the verifier already enforces the calling context, the catalog is about
 what must hold after a call is accepted. An obligation is one write, bound to its exact lines, with the locks and
 checks it needs. Predicates are historical: the check ran and passed before the write; we do not claim it is still
 true at the write. A schema and a validator check the catalog in CI.}
@@ -185,7 +185,7 @@ true at the write. A schema and a validator check the catalog in CI.}
   \end{columns}
   \src{\code{catalog/ground\_truth.csv}, \code{catalog/ground\_truth.md} (main \code{98835bc})}
 \end{frame}
-\note{Speaker: Adessrrrr (55 s). The unit we score on is a kfunc times a family: 177 pairs. 80 are known to hold,
+\note{Speaker: Adem Abdelbaki (55 s). The unit we score on is a kfunc times a family: 177 pairs. 80 are known to hold,
 87 do not apply, and 10 stay unknown because the kfunc still does a write no rule covers; those are excluded from
 scoring rather than guessed. A finding we did not expect: several checks only detect the violation. scx\_error
 schedules the ejection of the BPF scheduler, but the current call still performs the write.}
@@ -355,7 +355,7 @@ lock proofs, an I2 checker, or run-time predicates.}
   \vfill
   \centering\large Thank you. Questions?
 \end{frame}
-\note{Speaker: one bullet each (60 s total). Adessrrrr: bullets 1-2; kaspro-coder: bullet 3; housss77: bullet 4;
+\note{Speaker: one bullet each (60 s total). Adem Abdelbaki: bullets 1-2; kaspro-coder: bullet 3; housss77: bullet 4;
 othmanehousni: bullet 5.}
 
 % ==== Backup ================================================================
