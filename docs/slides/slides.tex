@@ -49,8 +49,7 @@
   \titlepage
   \centering\scriptsize\textcolor{muted}{Linux v7.1, commit \texttt{8cd9520d35a6} \quad\textperiodcentered\quad clang 18.1.3}
 \end{frame}
-\note{Speaker: Adem Abdelbaki (20 s). One sentence: we took every sched\_ext kfunc of Linux v7.1 and asked what the kernel
-must guarantee when a BPF scheduler calls it, and how that guarantee is enforced.}
+\note{Speaker: Adem Abdelbaki (15 s). Say: ``Hello, we are Adem, Haytam, Houssameddine and Othmane. Our question: when a BPF scheduler calls into the Linux kernel, what must stay true, and who makes sure of it?''}
 
 % ==== 2. Problem ============================================================
 \begin{frame}{The problem}
@@ -84,10 +83,7 @@ must guarantee when a BPF scheduler calls it, and how that guarantee is enforced
   \end{columns}
   \src{\code{catalog/kfuncs.csv}; \code{docs/report/01-catalog.md}}
 \end{frame}
-\note{Speaker: Adem Abdelbaki (50 s). The verifier decides at load time which callback may call which kfunc. After that,
-the kernel itself has to protect its own state: locks, ownership of the task, and validity of the CPU numbers and
-queue ids that the BPF program passes in. We wanted a complete, checkable list of those obligations, and to measure
-how each one is enforced.}
+\note{Speaker: Adem Abdelbaki (40 s). Say: ``sched\_ext lets you write the Linux CPU scheduler as a small BPF program. This program talks to the kernel through 59 functions, called kfuncs. Many of these calls change data that other CPUs use at the same time. If this goes wrong, the kernel's data gets corrupted. So we ask: which rules must hold when this data changes? And who enforces each rule: the verifier, which checks the program before it runs; a check inside the kernel; or nobody?''}
 
 % ==== 3. Approach ===========================================================
 \begin{frame}{Approach: four epics, one ground truth}
@@ -150,10 +146,7 @@ enforced. D runs real BPF schedulers in a VM and scores C against A's ground tru
   \end{columns}
   \src{\code{catalog/invariants/I1-I3.yaml}; \code{docs/report/01-catalog-short.md}}
 \end{frame}
-\note{Speaker: Adem Abdelbaki (55 s). Because the verifier already enforces the calling context, the catalog is about
-what must hold after a call is accepted. An obligation is one write, bound to its exact lines, with the locks and
-checks it needs. Predicates are historical: the check ran and passed before the write; we do not claim it is still
-true at the write. A schema and a validator check the catalog in CI.}
+\note{Speaker: Adem Abdelbaki (50 s). Say: ``This is the catalog. The verifier already checks where each kfunc may be called. So we focus on what must hold once the call is accepted. There are three families. I1, locking: the right lock is held when the data changes. I2, ownership: only the owner of a task may change it, and only in legal steps. I3, arguments: a CPU number or a queue id from the BPF program is checked before it is used. We wrote 35 rules and 100 obligations. An obligation is one exact line in the kernel where data changes, with the locks and checks it needs.''}
 
 % ==== 5. Ground truth =======================================================
 \begin{frame}{A. Ground truth: how is each (kfunc, family) enforced?}
@@ -185,10 +178,7 @@ true at the write. A schema and a validator check the catalog in CI.}
   \end{columns}
   \src{\code{catalog/ground\_truth.csv}, \code{catalog/ground\_truth.md} (main \code{98835bc})}
 \end{frame}
-\note{Speaker: Adem Abdelbaki (55 s). The unit we score on is a kfunc times a family: 177 pairs. 80 are known to hold,
-87 do not apply, and 10 stay unknown because the kfunc still does a write no rule covers; those are excluded from
-scoring rather than guessed. A finding we did not expect: several checks only detect the violation. scx\_error
-schedules the ejection of the BPF scheduler, but the current call still performs the write.}
+\note{Speaker: Adem Abdelbaki (45 s). Say: ``From the catalog, we build the ground truth: for each kfunc and each family, how is the rule enforced? That gives 177 pairs: 80 hold, 87 do not apply, and 10 stay unknown, because the code does something no rule covers. We say unknown rather than guess. Two surprises. Argument checks are never done by the verifier, only at run time. And some checks only detect a problem: the kernel reports the error, but still makes the change. Everyone else is scored against this table.''}
 
 % ==== 6. Extractor (1/2) ====================================================
 \begin{frame}{B. Extractor (1/2): reading the kernel as it is compiled}
@@ -392,7 +382,7 @@ cpuperf\_set, test\_and\_clear\_cpu\_idle); the other 19 are on pairs it leaves 
   \vfill
   \centering\large Thank you. Questions?
 \end{frame}
-\note{Speaker: one bullet each (60 s total). Adem Abdelbaki: bullets 1-2; Kasbane Haytam: bullet 3; Houssameddine Abous: bullet 4;
+\note{Speaker: one bullet each (60 s total). Adem Abdelbaki, bullets 1-2 (15 s). Say: ``Two lessons from the catalog. Our reference covers all 177 pairs, and the tool already classifies 27 of the 80 that hold, with no mistake. And detecting an error is not preventing it.''. Then: Kasbane Haytam: bullet 3; Houssameddine Abous: bullet 4;
 Othmane HOUSNI: bullet 5.}
 
 % ==== Backup ================================================================
