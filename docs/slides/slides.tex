@@ -59,7 +59,7 @@ must guarantee when a BPF scheduler calls it, and how that guarantee is enforced
       \begin{itemize}
         \item sched\_ext lets a \textbf{BPF program} schedule tasks, through \textbf{59 kfuncs}:
               insert into a queue, move a task, kick a CPU, \dots
-        \item Each call writes \textbf{shared scheduler state} that other CPUs also see: DSQ lists,
+        \item Many kfuncs modify \textbf{shared scheduler state} that other CPUs also see: DSQ lists,
               \code{p->scx.ops\_state}, \code{rq->scx}, kick masks.
       \end{itemize}
       \vspace{0.6em}
@@ -176,7 +176,7 @@ true at the write. A schema and a validator check the catalog in CI.}
       \small
       \begin{itemize}
         \item Context: always \textbf{static} (verifier).
-        \item I3 is \textbf{never static}: the verifier never sees CPU or DSQ-id values.
+        \item I3 is \textbf{never static}: the verifier does not enforce these CPU and DSQ-id validity predicates.
         \item \textbf{Detect, not prevent:} a WARN or \code{scx\_error} \emph{followed by the write}.
               \scriptsize e.g.\ \code{scx\_bpf\_kick\_cpu}: \code{KICK\_IDLE}+\code{PREEMPT} raises
               \code{scx\_error} (ext.c:8909) but the kick is still recorded.
@@ -233,7 +233,7 @@ and refuses to write an empty graph.}
     \begin{column}{0.5\textwidth}
       \begin{itemize}
         \item \textbf{Context:} 37 callbacks; real BPF ELF $\to$ sections, struct\_ops, kfunc relocations.
-        \item \textbf{Lockset:} object-specific lock states, HELD only when all exits agree.
+        \item \textbf{Lockset:} object-specific lock states, HELD only when all modeled exits agree.
         \item \textbf{Guards:} need explicit predicate + control-flow evidence; source order is not enough.
         \item \textbf{State model:} \code{ops\_state}, QSEQ, cmpxchg transitions.
       \end{itemize}
@@ -256,8 +256,8 @@ opaque call, a recursion limit or a missing path, gives UNKNOWN, never a guessed
 % ==== 8. What is established ================================================
 \begin{frame}{C. What the tool can prove today}
   \small
-  \textbf{Historical checks from the hash-verified LLVM IR}: every structural path to the write passed the check
-  on the \emph{same} SSA value that the write uses.\\[0.6em]
+  \textbf{Historical checks from the hash-verified LLVM IR}: every structural path to the write passed the
+  required historical checks, with the write addressing the \emph{same} checked CPU SSA value.\\[0.6em]
   \begin{columns}[T]
     \begin{column}{0.48\textwidth}
       \begin{block}{\small Idle (\code{scx\_bpf\_test\_and\_clear\_cpu\_idle})}\scriptsize
@@ -325,7 +325,7 @@ inserting into a bogus DSQ, mixing FIFO and vtime on one DSQ.}
   \begin{itemize}\small
     \item The tool \textbf{never guesses}: without a proof it answers \code{unknown}.
     \item 27 = 23 static (I1) + 1 static+runtime + 3 run-time checks proved from the IR (I3).
-    \item \textbf{Mutation test:} 14/14 corrupted inputs caught; no mutant ever made the tool admit a pair.
+    \item \textbf{Mutation test:} 14/14 applicable targeted mutations caught; no mutant ever made the tool admit a pair.
     \item Results count only if the scorer recomputes them from the pinned sources and IR; otherwise nothing is admitted.
     \item 53 left, mainly: field-level and call-path proofs (19 + 13), an I2 checker (8), entry-state predicates (8).
   \end{itemize}
@@ -342,14 +342,14 @@ cpuperf\_set, test\_and\_clear\_cpu\_idle); the other 19 are on pairs it leaves 
 \begin{frame}{Lessons and limits}
   \small
   \begin{itemize}
-    \item \textbf{The ground truth is complete; automatic classification is partial.} A hand catalog of 100
-          obligations, checked by 44 real tests; the tool classifies 27/80 with 0 wrong.
+    \item \textbf{The reference catalog covers all 177 pairs (10 unresolved); automatic classification is partial.}
+          100 catalogued obligations, checked by 44 real tests; the tool classifies 27/80 \code{holds} pairs with 0 wrong.
     \item \textbf{Detection $\neq$ prevention.} Several kernel checks report the error and still do the write.
     \item \textbf{Optimised code needs IR + DWARF.} Most helpers are inlined at \code{-O2}.
-    \item \textbf{Proof is per access, verdicts are per family.} Closing the gap needs full control-flow graphs,
-          alias analysis and ownership/interference reasoning.
-    \item \textbf{Limits:} tests and scoring at v7.1 only, on 10 kfuncs; indirect calls (\code{sched\_class}) stay
-          unknown; value ranges and flag combinations (an I4 family) are future work.
+    \item \textbf{IR proofs are per access; classification is per family (safety verdicts stay \code{unknown}).}
+          Closing the remaining gap needs full control-flow graphs, alias analysis and ownership/interference reasoning.
+    \item \textbf{Limits:} semantic evaluation is pinned to v7.1 and runtime tests cover 10 kfuncs; indirect calls
+          (\code{sched\_class}) stay unknown; value ranges and flag combinations (an I4 family) are future work.
   \end{itemize}
   \vfill
   \centering\large Thank you. Questions?
