@@ -1,0 +1,420 @@
+﻿% scx-analyzer: final presentation (10 min + 5 min Q&A).
+% Build: latexmk -pdf slides.tex        (slides)
+%        latexmk -pdf slides-notes.tex  (speaker notes, one page per slide)
+% Every number is on main (catalog, ground truth, docs/report/*); the source is in the footnote of each slide.
+\documentclass[aspectratio=169,11pt]{beamer}
+\ifdefined\withnotes \setbeameroption{show only notes} \fi
+
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta,shapes.misc}
+
+% ---- look ----------------------------------------------------------------
+\definecolor{ink}{HTML}{1F2937}
+\definecolor{accent}{HTML}{B91C1C}   % EPFL-like red
+\definecolor{muted}{HTML}{6B7280}
+\definecolor{good}{HTML}{047857}
+\definecolor{warn}{HTML}{B45309}
+\definecolor{paleA}{HTML}{FEE2E2}
+\definecolor{paleB}{HTML}{E0F2FE}
+\definecolor{paleC}{HTML}{FEF3C7}
+\definecolor{paleD}{HTML}{DCFCE7}
+\usefonttheme{professionalfonts}
+\setbeamertemplate{navigation symbols}{}
+\setbeamercolor{normal text}{fg=ink}
+\setbeamercolor{frametitle}{fg=accent}
+\setbeamercolor{structure}{fg=accent}
+\setbeamercolor{alerted text}{fg=accent}
+\setbeamerfont{frametitle}{series=\bfseries,size=\Large}
+\setbeamertemplate{itemize items}{\textbullet}
+\setbeamertemplate{footline}{%
+  \leavevmode\hfill\textcolor{muted}{\scriptsize\insertframenumber/\inserttotalframenumber}\hspace{1em}\vspace{0.6em}}
+\newcommand{\src}[1]{}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\bignum}[2]{{\Huge\bfseries\textcolor{#1}{#2}}}
+
+\title{scx-analyzer}
+\subtitle{Which kernel invariants do sched\_ext kfuncs rely on,\\and how does the kernel enforce them?}
+\author{\mbox{Adem Abdelbaki}\qquad\mbox{Kasbane Haytam}\\[0.3em]\mbox{Houssameddine Abous}\qquad\mbox{Othmane HOUSNI}}
+\institute{EPFL}
+\date{}
+
+\begin{document}
+
+% ==== 1. Title ==============================================================
+\begin{frame}[plain]
+  \titlepage
+\end{frame}
+\note{Speaker: Adem Abdelbaki (15 s). Say: ``Hello, we are Adem, Haytam, Houssameddine and Othmane. Our question: when a BPF scheduler calls into the Linux kernel, what must stay true, and who makes sure of it?''}
+
+% ==== 2. Problem ============================================================
+\begin{frame}{The problem}
+  \begin{columns}[T]
+    \begin{column}{0.55\textwidth}
+      \begin{itemize}
+        \item sched\_ext lets a \textbf{BPF program} schedule tasks, through \textbf{59 kfuncs}:
+              insert into a queue, move a task, kick a CPU, \dots
+        \item Many kfuncs modify \textbf{shared scheduler state} that other CPUs also see: DSQ lists,
+              \code{p->scx.ops\_state}, \code{rq->scx}, kick masks.
+      \end{itemize}
+      \vspace{0.6em}
+      \textbf{Questions}
+      \begin{enumerate}
+        \item Which invariants must hold at those writes?
+        \item How is each one enforced: \textcolor{good}{verifier (static)},
+              \textcolor{warn}{run-time check}, or \textcolor{accent}{not at all}?
+      \end{enumerate}
+    \end{column}
+    \begin{column}{0.42\textwidth}
+      \begin{tikzpicture}[node distance=6mm, every node/.style={font=\small}]
+        \node[draw, rounded corners, fill=paleB, minimum width=40mm, minimum height=8mm] (bpf) {BPF scheduler};
+        \node[draw, rounded corners, fill=paleA, minimum width=40mm, minimum height=8mm, below=10mm of bpf] (k) {59 kfuncs};
+        \node[draw, rounded corners, fill=paleC, minimum width=40mm, minimum height=8mm, below=10mm of k] (s) {shared state};
+        \draw[-{Latex}] (bpf) -- node[right] {\scriptsize call} (k);
+        \draw[-{Latex}] (k) -- node[right] {\scriptsize write} (s);
+        \node[left=1mm of k, text width=13mm, align=right, font=\scriptsize\color{good}] {verifier\\(load time)};
+        \node[left=1mm of s, text width=13mm, align=right, font=\scriptsize\color{warn}] {locks,\\checks};
+      \end{tikzpicture}
+    \end{column}
+  \end{columns}
+  \src{\code{catalog/kfuncs.csv}; \code{docs/report/01-catalog.md}}
+\end{frame}
+\note{Speaker: Adem Abdelbaki (40 s). Say: ``sched\_ext lets you write the Linux CPU scheduler as a small BPF program. This program talks to the kernel through 59 functions, called kfuncs. Many of these calls change data that other CPUs use at the same time. If this goes wrong, the kernel's data gets corrupted. So we ask: which rules must hold when this data changes? And who enforces each rule: the verifier, which checks the program before it runs; a check inside the kernel; or nobody?''}
+
+% ==== 3. Approach ===========================================================
+\begin{frame}{Approach: four epics, one ground truth}
+  \centering
+  \begin{tikzpicture}[
+      box/.style={draw, rounded corners, minimum width=30mm, minimum height=15mm, align=center, font=\small},
+      arr/.style={-{Latex[length=2.5mm]}, thick}]
+    \node[box, fill=paleA] (a) {\textbf{A. Catalog}\\invariants +\\ground truth};
+    \node[box, fill=paleB, right=8mm of a] (b) {\textbf{B. Extractor}\\kernel IR $\to$\\call graph};
+    \node[box, fill=paleC, right=8mm of b] (c) {\textbf{C. Checkers}\\analyses +\\classifier};
+    \node[box, fill=paleD, right=8mm of c] (d) {\textbf{D. Validation}\\44 BPF tests\\+ scoring};
+    \draw[arr] (a) -- (b); \draw[arr] (b) -- (c); \draw[arr] (c) -- (d);
+    \draw[arr, accent] (a.south) -- ++(0,-8mm) -| node[pos=0.25, below, font=\scriptsize] {ground truth = the oracle} (d.south);
+  \end{tikzpicture}
+  \vspace{1em}
+  \begin{itemize}\small
+    \item One pinned kernel for everybody: Linux v7.1 \code{8cd9520d35a6}.
+    \item Epics talk only through \textbf{JSON contracts} (catalog, call graph, findings), validated in CI.
+    \item Every claim cites a kernel \code{file:line} at the pin.
+  \end{itemize}
+  \src{\code{README.md}, \code{docs/plan.md}, \code{contracts/}}
+\end{frame}
+\note{Speaker: Othmane HOUSNI (50 s). A writes down the invariants by hand and turns them into a ground truth.
+B extracts a call graph from the compiled kernel. C analyses that graph and the IR to find how each invariant is
+enforced. D runs real BPF schedulers in a VM and scores C against A's ground truth.}
+
+% ==== 4. Catalog ============================================================
+\begin{frame}{A. The invariant catalog}
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+      \small
+      \textbf{Inventory:} 59 kfuncs in 7 BTF sets. The calling context is checked at \textbf{load time}
+      (\code{scx\_kfunc\_context\_filter}, ext.c:9860).\\[0.6em]
+      \textbf{Three families}
+      \begin{description}[I3]\small
+        \item[I1] locking: the right lock is held at the write
+        \item[I2] ownership: the writer owns the task; \code{ops\_state} moves only along legal edges
+        \item[I3] arguments: CPU / DSQ id / flags checked before use
+      \end{description}
+    \end{column}
+    \begin{column}{0.46\textwidth}
+      \centering
+      \begin{tabular}{lrr}
+        \toprule
+        Family & Rules & Obligations \\
+        \midrule
+        I1 & 20 & 26 \\
+        I2 & 6 & 30 \\
+        I3 & 9 & 44 \\
+        \midrule
+        \textbf{Total} & \textbf{35} & \textbf{100} \\
+        \bottomrule
+      \end{tabular}\\[0.4em]
+      {\scriptsize 32 rules source-verified, 3 draft}\\[0.8em]
+      \begin{block}{\small One obligation}\scriptsize
+        access (struct, field, op) $\cdot$ exact store sites $\cdot$ locks / predicates required,
+        \emph{where} each check runs and what happens on failure $\cdot$ evidence $\cdot$ example call paths
+      \end{block}
+    \end{column}
+  \end{columns}
+  \src{\code{catalog/invariants/I1-I3.yaml}; \code{docs/report/01-catalog-short.md}}
+\end{frame}
+\note{Speaker: Adem Abdelbaki (50 s). Say: ``This is the catalog. The verifier already checks where each kfunc may be called. So we focus on what must hold once the call is accepted. There are three families. I1, locking: the right lock is held when the data changes. I2, ownership: only the owner of a task may change it, and only in legal steps. I3, arguments: a CPU number or a queue id from the BPF program is checked before it is used. We wrote 35 rules and 100 obligations. An obligation is one exact line in the kernel where data changes, with the locks and checks it needs.''}
+
+% ==== 5. Ground truth =======================================================
+\begin{frame}{A. Ground truth: how is each (kfunc, family) enforced?}
+  \begin{columns}[T]
+    \begin{column}{0.52\textwidth}
+      \centering\small
+      \begin{tabular}{lrrrrr}
+        \toprule
+        & static & st.+rt. & runtime & unknown & n/a \\
+        \midrule
+        I1 & 42 & 15 & 0 & 2 & 0 \\
+        I2 & 0 & 0 & 8 & 4 & 47 \\
+        I3 & 0 & 0 & 15 & 4 & 40 \\
+        \bottomrule
+      \end{tabular}\\[0.8em]
+      \bignum{good}{80}\ holds \quad \bignum{warn}{10}\ unknown \quad \bignum{muted}{87}\ n/a\\[0.4em]
+      {\scriptsize 318 rows (177 family, 131 rule, 10 gap), 186 kernel lines cited; generated, CI fails on drift}
+    \end{column}
+    \begin{column}{0.45\textwidth}
+      \small
+      \begin{itemize}
+        \item Context: always \textbf{static} (verifier).
+        \item I3 is \textbf{never static}: the verifier does not enforce these CPU and DSQ-id validity predicates.
+        \item \textbf{Detect, not prevent:} a WARN or \code{scx\_error} \emph{followed by the write}.
+              \scriptsize e.g.\ \code{scx\_bpf\_kick\_cpu}: \code{KICK\_IDLE}+\code{PREEMPT} raises
+              \code{scx\_error} (ext.c:8909) but the kick is still recorded.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+  \src{\code{catalog/ground\_truth.csv}, \code{catalog/ground\_truth.md} (main \code{98835bc})}
+\end{frame}
+\note{Speaker: Adem Abdelbaki (45 s). Say: ``From the catalog, we build the ground truth: for each kfunc and each family, how is the rule enforced? That gives 177 pairs: 80 hold, 87 do not apply, and 10 stay unknown, because the code does something no rule covers. We say unknown rather than guess. Two surprises. Argument checks are never done by the verifier, only at run time. And some checks only detect a problem: the kernel reports the error, but still makes the change. Everyone else is scored against this table.''}
+
+% ==== 6. Extractor (1/2) ====================================================
+\begin{frame}{B. Extractor (1/2): reading the kernel as it is compiled}
+  \begin{columns}[c]
+    \begin{column}{0.36\textwidth}
+      \centering
+      \begin{tikzpicture}[node distance=5mm, every node/.style={font=\small},
+          box/.style={draw, rounded corners, fill=paleB, minimum width=38mm, minimum height=7mm, align=center}]
+        \node[box] (c) {\code{ext.c}, \code{ext\_idle.c}, \code{core.c}};
+        \node[box, below=of c] (ir) {LLVM IR at \code{-O2}\\+ DWARF debug info};
+        \node[box, below=of ir, fill=paleC] (g) {call graph + events\\(JSON)};
+        \draw[-{Latex}] (c) -- node[right, font=\scriptsize] {clang, $\approx$30 s} (ir);
+        \draw[-{Latex}] (ir) -- node[right, font=\scriptsize] {Python, 9.9 s} (g);
+      \end{tikzpicture}
+    \end{column}
+    \begin{column}{0.6\textwidth}
+      \begin{itemize}
+        \item \textbf{Why \code{-O2}:} it is how the kernel is built, so it is the code that actually runs.
+        \item \textbf{Problem:} at \code{-O2} most helpers are \emph{inlined}; their calls disappear.
+        \item \textbf{DWARF} says which inlined function and source line each instruction comes from
+              $\Rightarrow$ we put the lost \textbf{call edges} back, at \code{file:line}.
+        \item Pointers are resolved back to \textbf{struct fields}: \code{rq.scx.nr\_immed}, not
+              ``address + offset''.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+  \src{\code{extractor/build\_kernel\_ir.sh}; \code{docs/report/02-extractor-short.md}}
+\end{frame}
+\note{Speaker: Kasbane Haytam (25 s). Epic B turns the kernel into something the checkers can analyse. We compile only
+the three sched\_ext files to LLVM IR at -O2, because that is the code that runs. At -O2 most helpers are inlined, so
+we use the DWARF debug info to put those calls back as call edges at the right source line, and we resolve pointers
+back to struct fields. Plain Python over the textual IR, no LLVM bindings.}
+
+% ==== 6b. Extractor (2/2) ===================================================
+\begin{frame}{B. Extractor (2/2): what the call graph records}
+  \begin{columns}[T]
+    \begin{column}{0.58\textwidth}
+      \small
+      \textbf{Events} per function: locks, lockdep asserts, \code{scx\_error}, WARN, writes, atomics,
+      and \textbf{guards}: a check that protects an effect.\\[0.5em]
+      \begin{block}{\scriptsize Example: \code{scx\_bpf\_cpuperf\_set}, as in the graph}\scriptsize
+        \code{if (perf > SCX\_CPUPERF\_ONE)} $\to$ \textbf{guard} (9431): \code{scx\_error}\\
+        \code{if (ops\_cpu\_valid(sch, cpu, NULL)) \{}\\
+        \hspace*{1em}\code{rq->scx.cpuperf\_target = perf;} $\to$ \textbf{write} (9458),\\
+        \hspace*{2em}\code{cond = ops\_cpu\_valid(sch, cpu, NULL)}
+      \end{block}
+      \vspace{0.3em}
+      \begin{itemize}
+        \item Every event inside an \code{if}/\code{else} carries its \textbf{branch condition} (282 events).
+        \item Also runs on \textbf{v7.0 and v7.3}; refuses to write an empty graph.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.38\textwidth}
+      \centering
+      \begin{tabular}{lr}
+        \toprule
+        Nodes (59 kfuncs) & 199 \\
+        Edges & 367 \\
+        Events & 840 \\
+        Guards (15 jump-label) & 202 \\
+        Time & 9.9 s \\
+        \bottomrule
+      \end{tabular}\\[0.8em]
+      \scriptsize Hand-written fixture: 103 / 108 facts reproduced\\(5 misses: list-neighbour writes)
+    \end{column}
+  \end{columns}
+  \src{\code{extractor/out/v7.1.callgraph.json}; \code{validation/evaluation/}}
+\end{frame}
+\note{Speaker: Kasbane Haytam (30 s). On every function we record the events that matter: locks, asserts, scx\_error,
+WARNs, writes, atomics and guards, including the kernel's jump-label asm goto. Example, cpuperf\_set: the perf range check is a
+guard that leads to scx\_error, and the write to the CPU's runqueue carries its condition, ops\_cpu\_valid. For the 59 kfuncs: 199 nodes, 840 events, 202 guards, in
+under 10 seconds; 103 of 108 hand-written facts reproduced. It also runs on v7.0 and v7.3: on v7.3 sched\_ext was split
+into a directory and the old extractor silently produced an empty graph; it now handles both layouts and refuses to
+write an empty graph. Limit: no full control-flow graph.}
+
+% ==== 7. Checkers ===========================================================
+\begin{frame}{C. Checkers and the enforcement classifier}
+  \small
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+      \begin{itemize}
+        \item \textbf{Context:} 37 callbacks; real BPF ELF $\to$ sections, struct\_ops, kfunc relocations.
+        \item \textbf{Lockset:} object-specific lock states, HELD only when all modeled exits agree.
+        \item \textbf{Guards:} need explicit predicate + control-flow evidence; source order is not enough.
+        \item \textbf{State model:} \code{ops\_state}, QSEQ, cmpxchg transitions.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.46\textwidth}
+      \textbf{C6 classifier:} static / runtime / both / unenforced\\
+      \emph{only with adequate evidence}.
+      \begin{itemize}
+        \item WARN, lockdep: detection only.
+        \item Report-only \code{scx\_error}: not prevention.
+        \item Missing paths or opaque effects $\Rightarrow$ \textcolor{warn}{\textbf{UNKNOWN}}.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+  \src{\code{checker/}; \code{docs/report/03-tool.md}}
+\end{frame}
+\note{Speaker: Houssameddine Abous (50 s). The design rule is fail closed: anything the analysis cannot see, such as an
+opaque call, a recursion limit or a missing path, gives UNKNOWN, never a guessed verdict.}
+
+% ==== 8. What is established ================================================
+\begin{frame}{C. What the tool can prove today}
+  \small
+  \textbf{Historical checks from the hash-verified LLVM IR}: every structural path to the write passed the
+  required historical checks, with the write addressing the \emph{same} checked CPU SSA value.\\[0.6em]
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \begin{block}{\small Idle (\code{scx\_bpf\_test\_and\_clear\_cpu\_idle})}\scriptsize
+        idle enabled + CPU valid before the idle-mask write\\
+        28 blocks, 105 structural prefixes
+      \end{block}
+    \end{column}
+    \begin{column}{0.48\textwidth}
+      \begin{block}{\small CPUperf (\code{scx\_bpf\_cpuperf\_set})}\scriptsize
+        \code{ops\_cpu\_valid} (ext.c:9436) before both stores of ext.c:9458\\
+        36 blocks, 57 edges; failure edges never reach a store
+      \end{block}
+    \end{column}
+  \end{columns}
+  \vspace{0.6em}
+  \textbf{Not established:} that the CPU is still valid at the write, locking, interference.
+  \\$\Rightarrow$ these proofs feed the \textbf{family classifier} (C7); safety verdicts stay
+  \textcolor{warn}{\textbf{UNKNOWN}}; 54 actual-IR tests incl.\ adversarial controls.
+  \src{\code{docs/report/03-tool.md}; \code{checker/family.py}}
+\end{frame}
+\note{Speaker: Houssameddine Abous (55 s). These are bounded implications in the compiled code, not counts of executions. An
+access-level fact cannot prove a whole family safe. The classifier combines these facts with the verifier rules to
+classify how each family is enforced; the next slides score that.}
+
+% ==== 9. Tests ==============================================================
+\begin{frame}{D. Validation: 44 BPF schedulers on the pinned kernel}
+  \begin{columns}[T]
+    \begin{column}{0.52\textwidth}
+      \small
+      \begin{itemize}
+        \item One small BPF scheduler per test, loaded in a VM running the pinned kernel.
+        \item Expected outcome fixed in advance: \code{ok}, \code{verifier\_reject} or \code{runtime\_error}.
+        \item 23 tests violate an invariant (4 rejected by the verifier, 19 ejected at run time); 21 are
+              correct controls.
+        \item The tests exercise 10 of the 59 kfuncs: 17 of the 177 (kfunc, family) pairs.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.44\textwidth}
+      \centering
+      \bignum{good}{44/44}\\\small tests match their expectation\\\scriptsize (same-build replay: 44/44)\\[1em]
+      \bignum{good}{23/23}\\\small failing tests whose mechanism\\the ground truth lists
+    \end{column}
+  \end{columns}
+  \src{\code{validation/tests/\{pass,fail\}}; \code{docs/report/04-results.md}}
+\end{frame}
+\note{Speaker: Othmane HOUSNI (50 s). The tests validate the ground truth: every violation we wrote fails the way the
+ground truth predicts: the verifier rejects it, or scx\_error ejects the scheduler at run time. Example: kicking an invalid CPU,
+inserting into a bogus DSQ, mixing FIFO and vtime on one DSQ.}
+
+% ==== 10. Scoring ===========================================================
+\begin{frame}{D. Scoring the tool against the ground truth}
+  \centering
+  \footnotesize
+  \begin{tabular}{lr}
+    \toprule
+    Coverage of ground-truth \code{holds} pairs & \textbf{27 / 80} \\
+    Mechanism precision / recall (27 covered pairs) & 56/56 \ / \ 56/56 \\
+    Static/runtime class agreement & 27/27 \\
+    Fail tests whose mechanism the tool reports & 4 / 23 \\
+    Safety verdicts decided & 0 (all \code{unknown}) \\
+    \bottomrule
+  \end{tabular}
+  \vspace{0.6em}
+  \raggedright
+  \begin{itemize}\small
+    \item The tool \textbf{never guesses}: without a proof it answers \code{unknown}.
+    \item 27 = 23 static (I1) + 1 static+runtime + 3 run-time checks proved from the IR (I3).
+    \item \textbf{Mutation test:} 14/14 applicable targeted mutations caught; no mutant ever made the tool admit a pair.
+    \item Results count only if the scorer recomputes them from the pinned sources and IR; otherwise nothing is admitted.
+    \item 53 left, mainly: field-level and call-path proofs (19 + 13), an I2 checker (8), entry-state predicates (8).
+  \end{itemize}
+  \src{\code{docs/report/04-results.md}; \code{docs/report/05-evaluation.md}}
+\end{frame}
+\note{Speaker: Othmane HOUSNI (55 s). The classifier decides 27 of the 80 pairs, with no mistake: every mechanism it
+names is the one in the ground truth. It classifies how the kernel enforces a family, not whether the family is
+safe, so all safety verdicts stay unknown. The mutation test changes one input at a time (call graph, catalog,
+source, IR); every applicable mutant makes the classifier drop the pair. The 53 missing pairs mainly need field-level
+lock/argument proofs, IR proofs of call-path effects, an I2 checker, or entry-state predicates. 4/23 is not an error: the 4 are the fail tests on the three I3 pairs the tool covers (kick\_cpu x2,
+cpuperf\_set, test\_and\_clear\_cpu\_idle); the other 19 are on pairs it leaves unknown.}
+
+% ==== 11. Lessons and limits ================================================
+\begin{frame}{Lessons and limits}
+  \small
+  \begin{itemize}
+    \item \textbf{The reference catalog covers all 177 pairs (10 unresolved); automatic classification is partial.}
+          100 catalogued obligations, checked by 44 real tests; the tool classifies 27/80 \code{holds} pairs with 0 wrong.
+    \item \textbf{Detection $\neq$ prevention.} Several kernel checks report the error and still do the write.
+    \item \textbf{Optimised code needs IR + DWARF.} Most helpers are inlined at \code{-O2}.
+    \item \textbf{IR proofs are per access; classification is per family (safety verdicts stay \code{unknown}).}
+          Closing the remaining gap needs full control-flow graphs, alias analysis and ownership/interference reasoning.
+    \item \textbf{Limits:} semantic evaluation is pinned to v7.1 and runtime tests cover 10 kfuncs; indirect calls
+          (\code{sched\_class}) stay unknown; value ranges and flag combinations (an I4 family) are future work.
+  \end{itemize}
+  \vfill
+  \centering\large Thank you. Questions?
+\end{frame}
+\note{Speaker: one bullet each (60 s total). Adem Abdelbaki, bullets 1-2 (15 s). Say: ``Two lessons from the catalog. Our reference covers all 177 pairs, with 10 still open, and the tool already classifies 27 of the 80 that hold, with no mistake. And detecting an error is not preventing it.''. Then: Kasbane Haytam: bullet 3; Houssameddine Abous: bullet 4;
+Othmane HOUSNI: bullet 5.}
+
+% ==== Backup ================================================================
+\appendix
+\begin{frame}{Backup A: an I3 obligation, end to end}
+  \small
+  \code{scx\_bpf\_kick\_cpu(cpu, flags)}
+  \begin{itemize}
+    \item ext.c:8886 \code{if (!ops\_cpu\_valid(sch, cpu, NULL))} $\to$ return at 8887: \textcolor{good}{prevents}.
+    \item Every path to the kick-mask writes (8919--8926) passes that guard.
+    \item ext.c:8909--8910 \code{KICK\_IDLE} with \code{PREEMPT|WAIT}: \code{scx\_error}, \emph{no return}:
+          \textcolor{warn}{detects only}; the kick is still recorded.
+  \end{itemize}
+  \vspace{0.4em}
+  \textbf{Other detect-only sites:} double enqueue WARN (1524--1526), lifecycle edges (752--756),
+  FIFO/PRIQ mixing (1562--1564).\\
+  \textbf{Gaps found:} \code{ops\_cpu\_valid} accepts possible but offline CPUs; with a BPF mask the select\_cpu
+  kfuncs test \code{prev\_cpu} against that mask only (ext\_idle.c:959).
+  \src{\code{docs/report/01-catalog.md}}
+\end{frame}
+
+\begin{frame}{Backup B: CPUperf proof sketch}
+  \small
+  \code{scx\_bpf\_cpuperf\_set(cpu, perf)}
+  \begin{enumerate}
+    \item 9436 \code{if (ops\_cpu\_valid(...))}: range check \code{0 <= cpu < nr\_cpu\_ids} and possible-mask bit.
+    \item 9453 \code{if (!locked\_rq)}: the caller already holds the rq lock, or we take it at 9454; each path has
+          its own physical store of 9458.
+    \item Each store's address derives from the \emph{same} CPU SSA value as the check
+          (\code{\_\_per\_cpu\_offset[cpu]} $\to$ \code{runqueues} $\to$ \code{scx.cpuperf\_target}).
+    \item Failure successors cannot reach either store; \code{scx\_error} is not assumed to stop execution.
+  \end{enumerate}
+  Result: 36 blocks / 57 edges; 40 + 5 structural prefixes. A historical check, not CPU validity at the write.
+  \src{\code{checker/cpuperf\_ir.py}; \code{docs/report/03-tool.md}}
+\end{frame}
+
+\end{document}
