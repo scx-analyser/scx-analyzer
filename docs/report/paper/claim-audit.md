@@ -25,7 +25,7 @@ the committed artifact, not copied from a chapter.
 | 199 nodes (59/98/10/32), 367 call edges, 840 events | `extractor/out/v7.1.callgraph.json` | Recomputed |
 | 202 guards, 98 writes, 17 atomics, 22 locks, 30 unlocks, 24 asserts, 44 errors, 36 WARNs | same | Recomputed by event kind |
 | 45 written fields | graph `writes` and write/atomic events | Recomputed: 45 distinct |
-| Byte-for-byte regeneration from the release IR | `scxa extract --depth 12 --no-build` on the hash-verified release | Re-run 2026-12-16: byte-identical **only** with the recorded build path mapped to the pinned tree (audit-only wrapper); without the mapping, 121 nodes. See `scientific-review.md` CR1 |
+| Byte-for-byte regeneration from the release IR | `scxa extract --depth 12 --no-build` on the hash-verified release, with the pinned tree at the IR's recorded source root (procedure in `extractor/README.md`, PR #120) | Verified on `ubuntu-latest`, run 49879343299: 199/367/840, canonical `b3015633…`, file `78654a87…`, byte-identical; extractor suite 129/129 OK |
 | About 10 s extraction time | `02-extractor-short.md` | Chapter (local runs: about 10 s) |
 | clang 18.1.3, `-O2`, x86-64, NR_CPUS=64 | `extractor/out/v7.1.ir-manifest.txt`, `checker/README-cpuperf-ir.md` | Read |
 | 103/108 fixture facts, 27 nodes, all misses are DSQ list neighbor writes | `contracts/fixtures/callgraph.example.json` vs graph | Recomputed: 103/108 when matching on line plus callee or field (102/108 if op names must match too); the 5 misses are `scx_dispatch_q.list` writes |
@@ -41,7 +41,7 @@ the committed artifact, not copied from a chapter.
 | CPUperf: 36 blocks / 57 edges; stores #142 (40 prefixes), #198 (5) | execution JSON `proofs.cpuperf`; `checker/README-cpuperf-ir.md` | Recomputed from JSON |
 | Idle: 28 blocks, 105 prefixes, checks `check_builtin_idle_enabled` + 2x `ops_cpu_valid`, `ext_idle.c:109` | `proofs.idle` | Recomputed |
 | kick_cpu: 4 obligations, 34 blocks | `proofs.kick_cpu` | Recomputed |
-| C8: 25 blocks, conditional implication text, 6 named gaps | `i2_conditional_scopes[0]` | Recomputed |
+| C8: full CFG 25 blocks / 38 edges; proof scope 25 / 36 (exit edges of `finish_dispatch.exit` removed); conditional implication; 6 named gaps | `i2_conditional_scopes[0]`; `i2_atomic_ir._cfg` run on the release IR | Recomputed |
 | C9: SMT writes at ext_idle.c:103/105, plain writes | `proofs.idle_smt_*` | Recomputed |
 | C10: 9 scopes (3 kfuncs x 3 obligations), direct path only, `scx_select_cpu_dfl` excluded | `proofs.prev_cpu:*` (9 keys), limitations field | Recomputed |
 | Two frozen context predictions confirmed by replay | `docs/report/03-tool.md` §3.9 (#92 verification) | Chapter |

@@ -160,3 +160,42 @@ All of them were retrievable locally from hash-verified artifacts. None required
 - An official path-prefix option in `scxa extract` (implementation; after the deadline).
 - Run the 12 Linux-only build-script tests on Linux CI.
 - A CPUperf inversion mutant to complement I4.
+
+## 10. Final-phase corrections and verification (2026-12-16, later)
+
+**Precision corrections applied to the paper**, each checked against code or source:
+
+| Issue | Evidence | Change |
+|---|---|---|
+| C8 reachability scope | `i2_atomic_ir.py:51-93`: `_cfg()` builds the full `flush_dispatch_buf` CFG (25 blocks, 38 edges) and analyzes a single-entry copy without the two edges leaving `finish_dispatch.exit` (to `for.body` and `for.end`): 25 blocks, 36 edges, recomputed from the release IR | §6 states both graphs, that the loop may process a different entry, that reachability is per entry, and that the three checks are historical (no persistence of scheduler identity, lifetime or buffer coherence at or after the CAS) |
+| Getter kfuncs | Many of the 59 kfuncs only read state (e.g. cpumask getters) | Abstract, §1 and §10 no longer say every kfunc modifies shared state |
+| Why optimized IR | — | The "-O0 studies code that never runs" claim is replaced by what optimized IR exposes for the selected build |
+| Verifier and values | The verifier tracks scalar ranges | §2 says it does not enforce the sched_ext-specific validity predicates (possible CPU, existing DSQ id) |
+| SSA vs kernel state | The CPUperf possible-mask test reads `__cpu_possible_mask` | §6 separates immutable SSA identity of `%cpu` from persistence of the mask predicate |
+| "Sound abstention" | Soundness is not formally established | Replaced |
+| Mutation wording | `mutation-results.json` | "withdraws exactly the classifications whose evidence was invalidated" |
+| "About a third" | 27/80 | Now explicitly refers to the 80 reference `holds` pairs |
+| Premise scope | — | P1–P5 are stated for the supported historical producers only |
+| Internal jargon | — | Epic letters and "D7" removed from the narrative (epics remain only in Team Contributions) |
+
+**CR1 resolved (documentation only, PR #120 for Haytam's review, not merged).** The release IR
+records its source root as an absolute POSIX path ending in `/src`. A symlink at that path does
+**not** work, because `DebugInfo` resolves it. A real copy of the pinned tree at that path, plus
+`--depth 12`, regenerates the graph. Verified on GitHub Actions `ubuntu-latest` (run 49879343299,
+throwaway branch deleted afterwards), from a clean checkout of `main` and with no test harness:
+
+- release `831db4a9…` OK; `ext.c` `a2c72d91…` OK
+- 199 nodes, 367 edges, 840 events
+- canonical JSON `b3015633…` equal; file SHA-256 `78654a87…` equal (`cmp`: byte-identical)
+- **extractor suite on the real IR: 129 tests, OK.** This is the genuine extractor result.
+
+The earlier Windows run with the audit-only mapping (113 pass, 12 skipped, 4 fail) is
+superseded. Those 4 failures came from the temporary harness and are **not** counted as
+extractor results. On a Windows `autocrlf` checkout, the committed graph has CRLF endings
+(file SHA-256 `f597dc10…`), so only the canonical digest is comparable there.
+
+**Analyzer revision.** `checker/`, `extractor/`, `catalog/`, `contracts/`, `scxa` and `tools/`
+are identical between the evaluated revision `b684a3b` and the final head. Later changes are
+evaluation artifacts and scripts under `validation/`, plus two scorer hardening commits
+(refusing to run without pinned artifacts; making `b684a3b` canonical). Re-scoring with the
+final scorer reproduced the committed table.
