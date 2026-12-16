@@ -85,6 +85,66 @@ names the clang version and the `.config` hash, and `extractor/out/v7.1.ir-manif
 build it came from (kernel commit, clang, config and IR SHA-256s). A regenerated graph is comparable when these
 match.
 
+### Regenerating the reference graph from the released IR
+
+The IR used for `out/v7.1.callgraph.json` is published as release
+[`ir-v7.1-8cd9520`](https://github.com/scx-analyser/scx-analyzer/releases/tag/ir-v7.1-8cd9520).
+Its manifest is identical to `out/v7.1.ir-manifest.txt`. Two details matter:
+
+- **Depth.** The reference graph uses `--depth 12`. The default depth produces a smaller graph.
+- **Source path.** The IR's DWARF metadata records the kernel source root of the original
+  build, an absolute POSIX directory that ends in `/src`. The extractor infers the kernel root
+  from the `DIFile` record of `kernel/sched/build_policy.c`. It makes file names
+  kernel-relative only when that recorded directory exists and contains the pinned tree.
+  Otherwise every sched_ext function becomes a body-less boundary node (121 nodes instead of
+  199). The directory must be a real copy of the tree: the extractor resolves symlinks, so a
+  symlink at that path does not work. `--kernel` does not help here, because the recorded
+  paths still differ.
+
+Procedure (Linux; verified on `ubuntu-latest` with Python 3.12 from a clean checkout). The
+release archive and the IR files are not modified:
+
+```sh
+python -m pip install -r checker/requirements.txt
+mkdir -p .dist/evidence/ir
+gh release download ir-v7.1-8cd9520 -R scx-analyser/scx-analyzer \
+  -p scxa-v7.1-ir-artifacts.tar.gz -D .dist/evidence
+echo "831db4a9ba94320c0aaad3463ce36bed5089239d21e930b42d325c99fced2b11  .dist/evidence/scxa-v7.1-ir-artifacts.tar.gz" | sha256sum -c
+tar -xzf .dist/evidence/scxa-v7.1-ir-artifacts.tar.gz -C .dist/evidence/ir
+
+# 1. Read the recorded source root from the IR (the extractor's own rule; nothing hardcoded)
+ROOT=$(python - <<'PY'
+import posixpath, re
+text = open('.dist/evidence/ir/kernel/sched/build_policy.ll').read()
+m = re.search(r'!DIFile\(filename: "([^"]*/)kernel/sched/(?:build_policy|core)\.c", directory: "([^"]*)"', text)
+print(posixpath.normpath(posixpath.join(m[2], m[1])))
+PY
+)
+echo "$ROOT"     # for this release: /tmp/claude-0/-home-user/e6c1319c-.../scratchpad/irb2/src
+
+# 2. Put the pinned kernel tree at exactly that path (a new directory, not a symlink)
+test ! -e "$ROOT" && mkdir -p "$ROOT"
+git -C "$ROOT" init -q
+git -C "$ROOT" fetch -q --depth 1 https://github.com/torvalds/linux 8cd9520d35a6c38db6567e97dd93b1f11f185dc6
+git -C "$ROOT" checkout -q FETCH_HEAD
+echo "a2c72d918df33b9968b703294d98f2e8c9d350aa9cad2855505ea21482e060f0  $ROOT/kernel/sched/ext.c" | sha256sum -c
+
+# 3. Regenerate and compare
+python scxa extract --depth 12 --no-build --build-dir .dist/evidence/ir -o .dist/regen.json
+cmp extractor/out/v7.1.callgraph.json .dist/regen.json && echo BYTE-IDENTICAL
+```
+
+Expected: `wrote 199 nodes for 59 roots`, 367 call edges, 840 events, and `BYTE-IDENTICAL`
+(file SHA-256 `78654a87975790e9b73767467323f4dcb0d8946f8407f52af2d9001ebc0bfeb5`, canonical
+JSON SHA-256 `b30156338411ece16b0a087817a71f434fc313c6ec86cf6e5674292b01f7ce63`). With
+`SCXA_IR_BUILD="$PWD/.dist/evidence/ir"`, `python -m unittest discover -s extractor/tests -t .`
+then runs the real-IR tests as well (129 tests, all passing in the verification run).
+
+On a Windows checkout with `core.autocrlf=true`, the committed graph has CRLF line endings.
+Compare the canonical JSON digest, or the bytes after line-ending normalization, instead of
+using `cmp`. The procedure itself is Linux-only. On Windows, the recorded POSIX path has no
+drive letter. On macOS, `/tmp` resolves to `/private/tmp`. Both break the path match.
+
 ## Extraction (B3)
 
 `extractor/scxa_extract/` reads the textual IR directly (Python, no LLVM bindings):
