@@ -85,7 +85,7 @@ verifier's ban on kfunc calls under a BPF spin lock in the pinned sources, plus 
 that the call path has no shared store, atomic, lock or unverified external call; otherwise an
 IR witness must discharge each write. The invariant verdict stays \unk{}, because
 classifying a mechanism does not prove the invariant on all executions.
-\emph{Admission (D7):} the scorer admits a family result only if re-running the classifier
+\emph{Admission:} the scorer admits a family result only if re-running the classifier
 on the hash-checked sources, configuration, IR, graph and catalog reproduces it exactly, and
 no serialized flag can grant family status. This is deterministic recomputation by the
 same code, not an independent proof checker.

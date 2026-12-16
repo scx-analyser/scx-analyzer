@@ -7,7 +7,9 @@ We analyze the code that actually runs. A script exports the pinned commit with
 emits IR for the two translation units that contain \extc{}, \kf{ext\_idle.c} and
 \kf{core.c}. The build uses clang 18.1.3 at the kernel's normal \texttt{-O2}, for x86-64 with
 \kf{NR\_CPUS=64}. A manifest records the commit, compiler, and \kf{.config} and IR hashes.
-Source or \texttt{-O0} analysis would study code that never runs.
+Optimized IR exposes the transformations of this build (inlining, merged branches, jump
+labels) and the physical loads and stores that implement each source access, which source
+code and unoptimized IR do not show.
 
 \paragraph{Call graph and inlining.}
 The extractor, written in Python over textual IR, starts at the 59 kfunc roots and
@@ -36,7 +38,7 @@ The v7.1 graph has 199 nodes (59 kfunc, 98 internal, 10 boundary, 32 external) a
 scheduler-state fields, 22 locks, 30 unlocks, 24 lockdep assertions, 44
 \kf{scx\_error} and 36 \kf{WARN} sites. Extraction takes about 10\,s. Re-running it
 (\texttt{--depth 12}) on the released IR regenerates the published graph byte for byte,
-provided the build path recorded in the IR's debug info is mapped to the pinned source tree.
+on Linux, provided the pinned tree is placed at the source root recorded in the IR's debug info.
 
 \paragraph{What the graph is not.}
 It is an \emph{annotated call graph}, not a CFG. Conditions are recorded for

@@ -4,7 +4,7 @@
 \paragraph{Setup.}
 The baseline is the generated reference (\S\ref{sec:catalog}); only its 80 \holds{}
 pairs carry an expected class. The tool analyzes the published v7.1 IR and its call
-graph (29 analyzer invocations), and D7 recomputes every family result before admitting
+graph (29 analyzer invocations), and the scorer recomputes every family result before admitting
 it. Workloads: (i)~the 177 pairs; (ii)~44 small BPF schedulers, 21 positive controls
 and 23 negative tests (4 expected verifier rejections, 19 expected runtime errors) on 10
 kfuncs and 17 pairs, run by a harness on the pinned kernel under virtme-ng in CI and
@@ -118,8 +118,9 @@ recall.
 
 \paragraph{Robustness.}
 We mutated one input at a time (graph, catalog, pinned source or IR) and re-ran the
-classifier with the hash pin redirected so that semantic checks decide. All 14
-applicable mutants dropped exactly their target pairs, e.g.\ a write injected into
+classifier with the hash pin redirected so that semantic checks decide. In all 14
+applicable mutants the classifier withdrew exactly the target pairs whose supporting
+evidence was invalidated, e.g.\ a write injected into
 \kf{scx\_bpf\_now}, \kf{I1.any.context} marked draft (16 pairs), or a CPU check removed or
 inverted in the IR. The two neutral controls changed nothing, no mutant added a pair, and
 the three inapplicable mutants still removed pairs whose evidence re-checks the mutated
@@ -127,16 +128,12 @@ input. This is
 targeted evidence that premises are checked, not a soundness guarantee.
 
 \paragraph{Reproducibility and portability.}
-For this paper we re-ran the pipeline on a fresh worktree
-of final main, using the hash-verified IR release and pinned sources. The regenerated
-results table equals the committed one except for one header line. That line differs
-only in path separators and in two input hashes taken on a CRLF Windows checkout; the
-LF-normalized inputs hash to the committed values. The regenerated call graph is
-byte-identical once the IR's recorded build path is mapped, and all 828 checker tests pass
-with no skips when the IR, sources and captured BPF objects are supplied. On v7.3, which splits
-sched\_ext into several files, the extractor first produced a body-less graph without
-warning (it now refuses), and the \kf{kick\_cpu} check moved into the caller. The
-classifier pins v7.1 by hash and refuses other kernels.
+From the hash-verified release and pinned sources, the regenerated results table matches
+the committed one (on a Windows CRLF checkout only one header line differs, in path
+separators and checkout-dependent input hashes). The regenerated call graph is
+byte-identical (\S\ref{sec:repro}), and all 828 checker tests pass with no skips. On v7.3,
+which splits sched\_ext into several files, the extractor first produced a body-less graph
+without warning (it now refuses). The classifier pins v7.1 by hash and refuses other kernels.
 
 \subsection{Threats to validity}
 \label{sec:eval-threats}

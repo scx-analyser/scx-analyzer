@@ -1,8 +1,8 @@
 \begin{abstract}
 \noindent
 Linux sched\_ext lets a BPF program implement scheduling policy by calling
-\emph{kfuncs}, kernel functions that modify shared scheduler state such as dispatch
-queues, runqueue fields and per-task ownership words. The BPF verifier checks where a
+\emph{kfuncs}, kernel functions that read and often modify shared scheduler state such
+as dispatch queues, runqueue fields and per-task ownership words. The BPF verifier checks where a
 kfunc may be called from, but not whether the kernel code behind the call holds the right
 lock, owns the task it modifies, or validates the CPU and queue identifiers it receives.
 For Linux v7.1 we manually derive three invariant families (locking, ownership and

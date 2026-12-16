@@ -28,8 +28,10 @@ enumeration of entry-to-access block sequences used as a test oracle: CFG paths,
 observed or even feasible executions.
 
 \paragraph{From graph property to kernel claim.}
-The proposition supports a kernel-level statement only under five premises, which the
-producer checks or records as limitations.
+For the supported historical producers (CPU-argument guards of \kf{kick\_cpu},
+\kf{cpuperf\_set} and the idle kfuncs, including the C9/C10 scopes), the proposition
+supports a kernel-level statement only under five premises, which each producer checks or
+records as a limitation.
 \textbf{P1 CFG fidelity:} all supported terminators and successors are rebuilt, unknown
 ones abort, and both successors of the two recognized jump labels are kept.
 \textbf{P2 Predicate semantics and polarity:} the branch is the intended check and $e$
@@ -99,8 +101,10 @@ store \#142 on the self-locking path and store \#198 on the caller-locked path. 
 applies Proposition~\ref{prop:cut} to each store and each success edge: all four removals
 make the store unreachable, and no failure successor reaches either store (P1, P2).
 For P3, it follows \kf{\%cpu} through the non-negative extension, the per-CPU offset
-table, the \kf{runqueues} arithmetic and each field GEP. Since \kf{\%cpu} is immutable SSA, the value
-\emph{at} the access is also valid. P4 requires both stores: a witness for \#142 (40
+table, the \kf{runqueues} arithmetic and each field GEP. Because \kf{\%cpu} is an immutable SSA value,
+the store uses the same integer that passed the range test. The possible-mask test, by
+contrast, reads kernel state (\kf{\_\_cpu\_possible\_mask}); its persistence until the
+store is not shown, only that it passed on the path. P4 requires both stores: a witness for \#142 (40
 prefixes) says nothing about \#198 (5). P5 leaves the effects of
 \kf{rq\_lock\_irqsave} and \kf{cpufreq\_update\_util} unresolved, which is why the I1 locking
 obligation for the same access remains \unk{}. The CPU check is proved, but the lock
@@ -114,13 +118,17 @@ prefixes). Here historical and persistent truth differ: the first check reads a 
 key that may change before the store. 
 
 \paragraph{The conditional CAS (C8).}
-C8 combines the edge-removal test with the semantics of one instruction. In
-\kf{flush\_dispatch\_buf}, where \kf{finish\_dispatch} is inlined (25 blocks, 38 edges),
-\kf{lock cmpxchgq} on \kf{ops\_state} with expected value $x$ (the loaded word) succeeds iff
-memory equals $x$ at that instant. Proposition~\ref{prop:cut} shows that every path to the
+C8 combines the edge-removal test with the semantics of one instruction. The CAS lies in
+\kf{flush\_dispatch\_buf}, where \kf{finish\_dispatch} is inlined into a loop over buffer
+entries (25 blocks, 38 edges). The proof uses a single-entry graph (25 blocks, 36 edges)
+that removes the two edges leaving \kf{finish\_dispatch.exit}: the loop may continue with
+a \emph{different} entry, so reachability is scoped to the current entry, not to the
+whole loop. \kf{lock cmpxchgq} on \kf{ops\_state} with expected value $x$ (the loaded word)
+succeeds iff memory equals $x$ at that instant. Within that scope, every path to the
 CAS passes three success edges: the state bits of $x$ are \textsc{queued}, its QSEQ equals the
 buffered entry's, and the task belongs to this scheduler. Hence
 \emph{if} the CAS succeeds, the replaced word was \textsc{queued} with that QSEQ, and the new
-word is \textsc{dispatching} with QSEQ zero, under any interleaving. The witness does not show that
-the CAS ever succeeds, that the entry still refers to a live task, or that the CPU owns the
+word is \textsc{dispatching} with QSEQ zero, under any interleaving. The three checks are historical: the
+witness does not show that scheduler identity, task lifetime or buffer coherence still hold
+at or after the CAS, that the CAS ever succeeds, or that the CPU owns the
 task afterwards. These are the open I2 premises.

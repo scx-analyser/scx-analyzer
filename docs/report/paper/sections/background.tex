@@ -12,8 +12,9 @@ or \textsc{dispatching}, and its upper bits hold a queue sequence number (QSEQ).
 Kfuncs are grouped into BTF ID sets registered per program type~\cite{bpf-kfuncs-doc},
 and a filter (\kf{scx\_kfunc\_context\_filter}) decides at load time which sets each
 callback may use. The verifier~\cite{bpf-verifier-doc} thus enforces calling
-context and argument \emph{types}. It sees neither CPU or DSQ-id \emph{values}
-nor what the kernel does after the call.
+context and argument types. It also tracks scalar values and ranges, but it does not
+enforce the sched\_ext-specific validity predicates studied here, such as ``a possible
+CPU'' or ``an existing DSQ id'', and it does not see what the kernel does after the call.
 
 \paragraph{LLVM IR.}
 LLVM IR~\cite{llvm-cgo04,llvm-langref} is a typed SSA form~\cite{cytron-ssa}. At

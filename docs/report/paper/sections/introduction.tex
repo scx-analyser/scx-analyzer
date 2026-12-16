@@ -4,9 +4,10 @@
 sched\_ext~\cite{sched-ext-doc} moves scheduling policy into a BPF program. The
 program implements callbacks such as \kf{ops.enqueue} and \kf{ops.dispatch} and, from
 them, calls \emph{kfuncs} such as \kf{scx\_bpf\_dsq\_insert} or
-\kf{scx\_bpf\_kick\_cpu}. Each such call runs kernel code that modifies state
-other CPUs also use: dispatch-queue (DSQ) lists and counters, runqueue fields, a
-task's \kf{ops\_state} ownership word, or per-CPU kick masks.
+\kf{scx\_bpf\_kick\_cpu}. Many of these calls run kernel code that modifies state other
+CPUs also use: dispatch-queue (DSQ) lists and counters, runqueue fields, a task's
+\kf{ops\_state} ownership word, or per-CPU kick masks. Others are getters that only read
+such state.
 
 The BPF verifier~\cite{bpf-verifier-doc} checks the BPF program and, through kfunc
 registration sets~\cite{bpf-kfuncs-doc}, \emph{where} each kfunc may be called. It
@@ -60,14 +61,14 @@ pairs and explains every unresolved one.
   ar/.style={-{Stealth[length=4pt]}, semithick},
   node distance=4mm and 6mm]
   \node[art] (src) {Linux v7.1 source (\kf{8cd9520d})};
-  \node[box, below=of src] (cat) {\textbf{Catalog} (A)\\59 kfuncs, 35 rules, 100 obligations};
+  \node[box, below=of src] (cat) {\textbf{Catalog} (manual)\\59 kfuncs, 35 rules, 100 obligations};
   \node[art, below=of cat] (gt) {Reference table: 177 kfunc--family pairs};
-  \node[box, right=of src] (ir) {\textbf{IR build} (B)\\clang 18.1.3, \texttt{-O2}};
-  \node[box, below=of ir] (ext) {\textbf{Extractor} (B)\\199 nodes, 840 events};
-  \node[box, below=of ext] (chk) {\textbf{Checker} (C)\\C2--C5 analyses,\\C8--C10 IR witnesses};
+  \node[box, right=of src] (ir) {\textbf{IR build}\\clang 18.1.3, \texttt{-O2}};
+  \node[box, below=of ir] (ext) {\textbf{Extractor}\\199 nodes, 840 events};
+  \node[box, below=of ext] (chk) {\textbf{Checker}\\C2--C5 analyses,\\C8--C10 IR witnesses};
   \node[box, below=of chk] (cls) {\textbf{Classifier} (C6/C7)\\static, runtime, both, \unk};
-  \node[box, below=of gt, yshift=-7mm] (score) {\textbf{Scoring} (D)\\recompute (D7), compare};
-  \node[box, below=of score] (vm) {\textbf{Kernel tests} (D)\\44 schedulers in a VM};
+  \node[box, below=of gt, yshift=-7mm] (score) {\textbf{Scoring}\\recompute, then compare};
+  \node[box, below=of score] (vm) {\textbf{Kernel tests}\\44 schedulers in a VM};
   \draw[ar] (src) -- (cat);
   \draw[ar] (src) -- (ir);
   \draw[ar] (ir) -- (ext);
@@ -80,7 +81,7 @@ pairs and explains every unresolved one.
   \draw[ar] (gt) -- (score);
   \draw[ar] (vm) -- (score);
 \end{tikzpicture}
-\caption{The \tool{} pipeline. Letters name the responsible team epic. The catalog feeds
+\caption{The \tool{} pipeline. The catalog feeds
 both the checker and the reference table, so the two share a specification
 (\S\ref{sec:eval-threats}). The IR witnesses read the IR directly. Scoring admits a family
 result only after recomputing it from pinned artifacts.}

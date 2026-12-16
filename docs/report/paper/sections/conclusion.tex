@@ -9,8 +9,8 @@ procedure. \emph{Re-scoring the recorded evaluation} needs kernel commit
 (\kf{31dcbd99\ldots}) and the committed execution \path{family-execution-b684a3b.json}
 (\kf{957b1407\ldots}). The scorer \path{validation/scoring/results.py} (with \path{--source-dir} and \path{--build-dir})
 recomputes every family result and regenerates the table. \emph{Regenerating the analysis}
-uses \kf{scxa extract --depth 12 --no-build} (with the IR's recorded build path mapped to
-the source tree) and \kf{python -m checker.execute} (exit code 3 is expected because
+uses \kf{scxa extract --depth 12 --no-build} (on Linux, with the pinned tree at
+the IR's recorded source root) and \kf{python -m checker.execute} (exit code 3 is expected because
 unresolved subjects are retained). \emph{Kernel experiments} rerun with
 \kf{validation/vm/} and \kf{validation/harness/}; recorded outcomes come from an
 authenticated CI capture, whose later replay reproduced all 44 labels.
@@ -25,21 +25,22 @@ object identity are resolved only for specific patterns, so whether two \kf{rq} 
 denote the same runqueue is usually unknown, which blocks most lock obligations. (3)~No
 real I2 path is admitted. (4)~Only historical predicates are proved, and persistent truth
 and cross-CPU interference are out of scope. (5)~Indirect calls and opaque helpers stay
-unresolved. (6)~Results hold for one build. (7)~10 catalog gaps and 3 draft rules remain, and
+unresolved. (6)~One build only. (7)~10 catalog gaps and 3 draft rules remain, and
 the tests exercise 10 of 59 kfuncs.
 
 \section{Conclusion}
 \label{sec:conclusion}
 
 \textbf{RQ1:} three invariant families, encoded as access-level obligations, describe
-how v7.1 protects scheduler state behind every sched\_ext kfunc, and several kernel checks
+how v7.1 protects the state that sched\_ext kfuncs modify (all 59 catalogued, getters
+included), and several kernel checks
 only detect rather than prevent violations. \textbf{RQ2:} optimized IR yields complete,
-artifact-backed enforcement evidence for about a third of the reference pairs, namely those
+artifact-backed enforcement evidence for about a third of the 80 reference \holds{} pairs (27), namely those
 with no shared writes or with a single dominating guard on an immutable argument.
-Ownership and most lock obligations remain out of reach. \textbf{RQ3:} what the tool reports agrees
-with the reference, survives targeted mutation and reproduces, but this is neither global
-recall nor safety. Sound abstention proved practical, and
-object identity and ownership across lock handoffs remain the main gap.
+Ownership and most lock obligations remain out of reach. \textbf{RQ3:} reported mechanisms agree with the
+reference, invalidating their evidence withdraws them, and the evaluation reproduces; this
+is neither global recall nor safety, and overall soundness is not formally established.
+Object identity and ownership across lock handoffs remain the main gap.
 
 \section*{Team Contributions}
 % Adem confirmed the Epic A line and the slides credit in the PR #119 review.
@@ -52,7 +53,7 @@ cross-version runs, behavior tests, the coverage and mutation evaluation, and th
 chapter, and an independent reproduction of the historical-analysis tests.
 \textbf{Houssameddine Abous} (Epic C): checker design and implementation (evidence
 contracts; context, lockset, guard and ownership analyses; enforcement and family
-classifiers; the D7 admission path; IR witnesses C8--C10), the checker chapter, the reproduction
+classifiers; the admission path for family results; IR witnesses C8--C10), the checker chapter, the reproduction
 guide and the integration of this report.
 \textbf{Othmane Housni} (Epic D): test VM, harness and CI capture, the 44 kernel test
 programs, the scorer that produces the results table, and the replay experiment.
