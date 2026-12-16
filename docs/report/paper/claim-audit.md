@@ -24,9 +24,11 @@ the committed artifact, not copied from a chapter.
 |---|---|---|
 | 199 nodes (59/98/10/32), 367 call edges, 840 events | `extractor/out/v7.1.callgraph.json` | Recomputed |
 | 202 guards, 98 writes, 17 atomics, 22 locks, 30 unlocks, 24 asserts, 44 errors, 36 WARNs | same | Recomputed by event kind |
-| 45 written fields, about 10 s, byte-for-byte regeneration | `docs/report/02-extractor-short.md` | Chapter, not re-run |
+| 45 written fields | graph `writes` and write/atomic events | Recomputed: 45 distinct |
+| Byte-for-byte regeneration from the release IR | `scxa extract --depth 12 --no-build` on the hash-verified release | Re-run 2026-12-16: byte-identical **only** with the recorded build path mapped to the pinned tree (audit-only wrapper); without the mapping, 121 nodes. See `scientific-review.md` CR1 |
+| About 10 s extraction time | `02-extractor-short.md` | Chapter (local runs: about 10 s) |
 | clang 18.1.3, `-O2`, x86-64, NR_CPUS=64 | `extractor/out/v7.1.ir-manifest.txt`, `checker/README-cpuperf-ir.md` | Read |
-| 103/108 fixture facts, 27 nodes, all misses are DSQ list neighbor writes | `02-extractor-short.md` | Chapter, not re-run |
+| 103/108 fixture facts, 27 nodes, all misses are DSQ list neighbor writes | `contracts/fixtures/callgraph.example.json` vs graph | Recomputed: 103/108 when matching on line plus callee or field (102/108 if op names must match too); the 5 misses are `scx_dispatch_q.list` writes |
 
 ## Checker (Sections 5 and 6)
 
@@ -58,7 +60,7 @@ the committed artifact, not copied from a chapter.
 | 19 mutants; 14 caught, 2 unchanged, 3 n/a; caught mutants drop exactly the expected pairs; n/a mutants still drop pairs | `validation/evaluation/mutation-results.json` | Recomputed (`dropped == expected_drop`) |
 | v7.3 split layout, silent empty graph, kick_cpu check moved | `05-evaluation.md` §3, `cross-version.json` | Chapter |
 | Behavior tests (select_cpu_and outside affinity) | `05-evaluation.md` §4, `validation/tests/behaviour/` | Chapter |
-| 828 checker tests OK (93 skipped), 19 scoring tests, 151 tools tests, 7 contracts | Local run on worktree at `f5b419de` | Run 2026-12-16 (Python 3.11, Windows) |
+| Checker 828/828 pass, 0 skipped; scoring 19/19; tools 151/151; contracts 7/0 | Local runs on the worktree with the verified IR, sources and captures (Python 3.13.7 venv) | Run 2026-12-16; details in `scientific-review.md` §6 |
 
 ## Reproducibility (Section 8)
 
@@ -71,10 +73,10 @@ the committed artifact, not copied from a chapter.
 
 ## Bibliography
 
-PREVAIL (PLDI'19), Agni (CAV'23), Ipanema (EuroSys'20) and RacerX (SOSP'03) were checked
-online (publisher, DBLP or conference pages). The other papers are standard records cited
-without pages or DOIs that were not checked. Documentation entries point to docs.kernel.org
-and llvm.org. Re-check them once before submission.
+All 13 papers were checked online (publisher, DBLP, or author/conference pages) for
+authors, title, venue and year; pages and DOIs are given only where a source lists them.
+SLAM and Coccinelle were removed as decorative. The 6 documentation URLs return HTTP 200
+(checked 2026-12-16).
 
 ## Claims deliberately not made
 
