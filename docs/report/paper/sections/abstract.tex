@@ -1,0 +1,17 @@
+\begin{abstract}
+\noindent
+Linux sched\_ext lets a BPF program implement scheduling policy by calling
+\emph{kfuncs}, kernel functions that modify shared scheduler state such as dispatch
+queues, runqueue fields and per-task ownership words. The BPF verifier checks where a
+kfunc may be called from, but not whether the kernel code behind the call holds the right
+lock, owns the task it modifies, or validates the CPU and queue identifiers it receives.
+For Linux v7.1 we manually derive three invariant families (locking, ownership and
+state transitions, argument validation) with 35 rules and 100 access-level obligations
+over all 59 sched\_ext kfuncs, plus a generated reference for 177 kfunc--family pairs.
+\tool{} extracts an annotated call graph from optimized LLVM IR, runs context,
+lockset, guard and ownership analyses, and classifies enforcement as static, runtime or
+both only when complete artifact-backed evidence exists. It classifies 27 of the 80
+reference pairs where the invariant holds, agrees with the reference on all 56
+mechanisms it reports for them, and abstains on the rest. These are enforcement classifications, not safety proofs: every automatic invariant
+verdict remains \unk{}.
+\end{abstract}

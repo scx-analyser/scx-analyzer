@@ -1,0 +1,145 @@
+% Verification status (2026-12-16):
+%  - prevail, agni, ipanema, racerx: title/authors/venue/pages/DOI checked online
+%    (ACM DL / Springer / DBLP / conference pages).
+%  - other papers: standard, widely cited records; only title/authors/venue/year
+%    are given (no pages/DOIs that were not checked). Re-check before submission.
+%  - documentation URLs point to docs.kernel.org / llvm.org (latest release);
+%    all kernel facts in the paper are pinned to v7.1.
+
+@misc{sched-ext-doc,
+  author       = {{The Linux Kernel Documentation}},
+  title        = {Extensible Scheduler Class (sched\_ext)},
+  howpublished = {\url{https://docs.kernel.org/scheduler/sched-ext.html}}
+}
+
+@misc{bpf-kfuncs-doc,
+  author       = {{The Linux Kernel Documentation}},
+  title        = {{BPF} Kernel Functions (kfuncs)},
+  howpublished = {\url{https://docs.kernel.org/bpf/kfuncs.html}}
+}
+
+@misc{bpf-verifier-doc,
+  author       = {{The Linux Kernel Documentation}},
+  title        = {{eBPF} verifier},
+  howpublished = {\url{https://docs.kernel.org/bpf/verifier.html}}
+}
+
+@misc{lockdep-doc,
+  author       = {{The Linux Kernel Documentation}},
+  title        = {Runtime locking correctness validator},
+  howpublished = {\url{https://docs.kernel.org/locking/lockdep-design.html}}
+}
+
+@misc{llvm-langref,
+  author       = {{LLVM Project}},
+  title        = {{LLVM} Language Reference Manual},
+  howpublished = {\url{https://llvm.org/docs/LangRef.html}}
+}
+
+@misc{llvm-debug,
+  author       = {{LLVM Project}},
+  title        = {Source Level Debugging with {LLVM}},
+  howpublished = {\url{https://llvm.org/docs/SourceLevelDebugging.html}}
+}
+
+@inproceedings{llvm-cgo04,
+  author    = {Chris Lattner and Vikram Adve},
+  title     = {{LLVM}: A Compilation Framework for Lifelong Program Analysis \& Transformation},
+  booktitle = {Proc.\ CGO},
+  year      = {2004}
+}
+
+@article{cytron-ssa,
+  author  = {Ron Cytron and Jeanne Ferrante and Barry K. Rosen and Mark N. Wegman and F. Kenneth Zadeck},
+  title   = {Efficiently Computing Static Single Assignment Form and the Control Dependence Graph},
+  journal = {ACM TOPLAS},
+  volume  = {13},
+  number  = {4},
+  pages   = {451--490},
+  year    = {1991}
+}
+
+@inproceedings{engler-mc,
+  author    = {Dawson Engler and Benjamin Chelf and Andy Chou and Seth Hallem},
+  title     = {Checking System Rules Using System-Specific, Programmer-Written Compiler Extensions},
+  booktitle = {Proc.\ OSDI},
+  year      = {2000}
+}
+
+@inproceedings{engler-deviant,
+  author    = {Dawson Engler and David Yu Chen and Seth Hallem and Andy Chou and Benjamin Chelf},
+  title     = {Bugs as Deviant Behavior: A General Approach to Inferring Errors in Systems Code},
+  booktitle = {Proc.\ SOSP},
+  year      = {2001}
+}
+
+@inproceedings{racerx,
+  author    = {Dawson Engler and Ken Ashcraft},
+  title     = {{RacerX}: Effective, Static Detection of Race Conditions and Deadlocks},
+  booktitle = {Proc.\ SOSP},
+  pages     = {237--252},
+  year      = {2003},
+}
+
+@inproceedings{locksmith,
+  author    = {Polyvios Pratikakis and Jeffrey S. Foster and Michael Hicks},
+  title     = {{LOCKSMITH}: Context-Sensitive Correlation Analysis for Race Detection},
+  booktitle = {Proc.\ PLDI},
+  year      = {2006}
+}
+
+@inproceedings{slam,
+  author    = {Thomas Ball and Sriram K. Rajamani},
+  title     = {The {SLAM} Project: Debugging System Software via Static Analysis},
+  booktitle = {Proc.\ POPL},
+  year      = {2002}
+}
+
+@inproceedings{coccinelle,
+  author    = {Yoann Padioleau and Julia Lawall and Ren{\'e} Rydhof Hansen and Gilles Muller},
+  title     = {Documenting and Automating Collateral Evolutions in {Linux} Device Drivers},
+  booktitle = {Proc.\ EuroSys},
+  year      = {2008}
+}
+
+@inproceedings{prevail,
+  author    = {Elazar Gershuni and Nadav Amit and Arie Gurfinkel and Nina Narodytska and Jorge A. Navas and Noam Rinetzky and Leonid Ryzhyk and Mooly Sagiv},
+  title     = {Simple and Precise Static Analysis of Untrusted {Linux} Kernel Extensions},
+  booktitle = {Proc.\ PLDI},
+  pages     = {1069--1084},
+  year      = {2019},
+  doi       = {10.1145/3314221.3314590}
+}
+
+@inproceedings{agni,
+  author    = {Harishankar Vishwanathan and Matan Shachnai and Srinivas Narayana and Santosh Nagarakatte},
+  title     = {Verifying the Verifier: {eBPF} Range Analysis Verification},
+  booktitle = {Proc.\ CAV},
+  series    = {LNCS},
+  volume    = {13966},
+  pages     = {226--251},
+  year      = {2023},
+  doi       = {10.1007/978-3-031-37709-9_12}
+}
+
+@inproceedings{lozi-wasted,
+  author    = {Jean-Pierre Lozi and Baptiste Lepers and Justin Funston and Fabien Gaud and Vivien Qu{\'e}ma and Alexandra Fedorova},
+  title     = {The {Linux} Scheduler: A Decade of Wasted Cores},
+  booktitle = {Proc.\ EuroSys},
+  year      = {2016}
+}
+
+@inproceedings{ipanema,
+  author    = {Baptiste Lepers and Redha Gouicem and Damien Carver and Jean-Pierre Lozi and Nicolas Palix and Maria-Virginia Aponte and Willy Zwaenepoel and Julien Sopena and Julia Lawall and Gilles Muller},
+  title     = {Provable Multicore Schedulers with {Ipanema}: Application to Work Conservation},
+  booktitle = {Proc.\ EuroSys},
+  year      = {2020},
+  doi       = {10.1145/3342195.3387544}
+}
+
+@inproceedings{ghost,
+  author    = {Jack Tigar Humphries and Neel Natu and Ashwin Chaugule and Ofir Weisse and Barret Rhoden and Josh Don and Luigi Rizzo and Oleg Rombakh and Paul Turner and Christos Kozyrakis},
+  title     = {{ghOSt}: Fast \& Flexible User-Space Delegation of {Linux} Scheduling},
+  booktitle = {Proc.\ SOSP},
+  year      = {2021}
+}

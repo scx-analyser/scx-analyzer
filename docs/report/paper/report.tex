@@ -1,0 +1,71 @@
+% scx-analyzer final report (CS-477, EPFL, Fall 2026)
+% Build: see README.md in this directory (latexmk -pdf report.tex).
+\documentclass[10pt,twocolumn,letterpaper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{mathptmx}
+\usepackage[scaled=0.92]{helvet}
+\usepackage{courier}
+\usepackage[textwidth=7in,textheight=9in,columnsep=0.33in,top=1in]{geometry}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,calc,shapes.geometric}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage[hidelinks]{hyperref}
+\usepackage{url}
+
+\captionsetup{font=small,labelfont=bf,skip=4pt}
+\setlength{\emergencystretch}{1.5em}
+\raggedbottom
+\setlist{nosep,leftmargin=*}
+\setlength{\textfloatsep}{10pt plus 2pt minus 2pt}
+\setlength{\floatsep}{8pt plus 2pt minus 2pt}
+
+\newtheorem{proposition}{Proposition}
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}
+
+% Terminology macros keep spelling consistent across sections.
+\newcommand{\tool}{\textsf{scx-analyzer}}
+\newcommand{\kf}[1]{\texttt{#1}}
+% Breakable variant for very long identifiers (breaks after underscores).
+\newcommand{\kfus}{\textunderscore\allowbreak}
+\newcommand{\kfb}[1]{\texttt{\let\_\kfus #1}}
+\newcommand{\unk}{\textsc{unknown}}
+\newcommand{\holds}{\textsc{holds}}
+\newcommand{\na}{\textsc{n/a}}
+\newcommand{\extc}{\texttt{ext.c}}
+
+\title{\Large\bfseries scx-analyzer: Inferring Kernel Invariants and Enforcement\\Mechanisms in Linux sched\_ext}
+\author{
+Adem Abdelbaki \quad Haytam Kasbane \quad Houssameddine Abous \quad Othmane Housni\\[2pt]
+\normalsize EPFL --- CS-477 Advanced Operating Systems, Fall 2026\\
+\normalsize\url{https://github.com/scx-analyser/scx-analyzer}
+}
+\date{}
+
+\begin{document}
+\maketitle
+
+\input{sections/abstract}
+\input{sections/introduction}
+\input{sections/background}
+\input{sections/catalog}
+\input{sections/extractor}
+\input{sections/checker}
+\input{sections/correctness}
+\input{sections/evaluation}
+\input{sections/conclusion}
+
+\small
+\bibliographystyle{abbrv}
+\bibliography{refs}
+
+\end{document}

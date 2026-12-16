@@ -1,0 +1,96 @@
+\section{Manual Invariant Analysis}
+\label{sec:catalog}
+
+All facts refer to Linux v7.1, commit \kf{8cd9520d35a6}. Bare line numbers refer to
+\kf{kernel/sched/ext.c}.
+
+\paragraph{Scope and terminology.}
+An inventory script reads the BTF kfunc sets from the pinned commit's Git objects
+(refusing a modified tree) and finds 59 kfuncs in seven sets. Since the verifier already
+enforces calling context, the catalog targets what must hold \emph{after} a call is
+accepted, for writes to state other CPUs observe: DSQ lists and counters,
+\kf{ops\_state}, \kf{holding\_cpu}, \kf{rq->scx} fields and kick masks. We
+distinguish five levels. An \textbf{invariant family} (I1--I3) is a class of
+property. A \textbf{rule} is one source-level statement in a family, e.g.\
+\kf{I1.local\_dsq.rq\_lock} (``a local DSQ is modified only under its owning rq's
+lock''). Protection rules carry obligations, and entry-state rules record the locks
+held at callback entry. An \textbf{obligation} binds one access (structure, fields,
+read/write/atomic, and an object instance such as \kf{dst\_rq}) to its
+\textbf{access sites}, i.e.\ the exact store lines. It also lists the required locks and predicates, where each
+predicate is evaluated, what happens on failure (return, fallback, error), and
+example call paths. The scoring unit is the \textbf{kfunc--family pair}: for each of the
+$59\times3=177$ pairs, the reference states whether the family \holds{}, is \na{}, or is
+\unk{}, with the expected class and mechanisms.
+Predicates are \emph{historical}: on every path from the kfunc the check runs, succeeds,
+and checks the value used at the access; that it is \emph{still} true there is not
+claimed (this matters for mutable state such as the idle static key).
+
+\paragraph{I1: execution context and object-specific locking.}
+A user DSQ is protected by its \kf{dsq->lock}, a local DSQ and \kf{rq->scx} fields by
+the owning rq's lock, and \kf{ops\_state} by atomics. Lock instances are never
+interchangeable: a callback's rq is not \kf{task\_rq(p)}. \emph{Example:}
+\kf{move\_local\_task\_to\_local\_dsq} links a task into a local DSQ (2262--2267)
+and only \emph{asserts} its locks with lockdep (2256--2257). The production
+protection is that its caller \kf{consume\_dispatch\_q} takes \kf{dsq->lock} (2525)
+while the dispatching rq is held.
+
+\paragraph{I2: task ownership and legal state transitions.}
+A writer must own the task, and ownership fields change only along legal edges.
+\emph{Example:} \kf{finish\_dispatch} drops a dispatch request if the QSEQ recorded at
+insert time no longer matches (2708--2709), then claims the task with
+\kf{try\_cmpxchg} \textsc{queued}$\to$\textsc{dispatching} (2724). By contrast,
+\kf{scx\_set\_task\_state()} only \kf{WARN}s on an illegal lifecycle edge (752--753)
+and writes the new state anyway (755--756), so that rule is \emph{unenforced} at that site.
+
+\paragraph{I3: argument validation before relevant accesses.}
+A CPU, DSQ id or flag word from the BPF program must be validated on every path
+before the write that depends on it. \kf{ops\_cpu\_valid()} requires
+$0\le\textit{cpu}<\kf{nr\_cpu\_ids}$ and \kf{cpu\_possible(cpu)}, and calls
+\kf{scx\_error} otherwise. Guards return early, enclose the write, or substitute a fallback
+object (e.g.\ the global DSQ for an invalid id). No I3 check is static, because the verifier never sees these values.
+
+\paragraph{Detection versus prevention.}
+A check \emph{prevents} a violation only if the access cannot execute after the
+check fails. We count \kf{kfunc\_set} and \kf{verifier} as static mechanisms,
+\kf{lock}, \kf{atomic}, \kf{guard} and preventive \kf{scx\_error} as runtime
+mechanisms, and \kf{WARN} and lockdep as detection only. \kf{scx\_bpf\_kick\_cpu}
+shows both kinds of check in one function. Its helper checks \kf{ops\_cpu\_valid()} at 8886 and
+returns at 8887, so every path to the kick-mask writes (8919--8926) passes the guard.
+The check for the flag conflict \kf{SCX\_KICK\_IDLE} with \kf{PREEMPT|WAIT} (8909--8910)
+also calls \kf{scx\_error}, but it does not return, so the idle-kick bit is still set. Because
+\kf{scx\_error} only schedules ejection of the scheduler, this check detects the
+misuse without preventing it. FIFO/priority mixing (1562--1564) behaves the same way.
+
+\paragraph{Construction and reference table.}
+The catalogs were written by hand. A rule is \emph{source-verified} when every cited
+line was checked at the pin, and each obligation records its basis (checked, documented,
+observed or hypothesis). A CI validator checks, e.g., that call paths end at declared sites
+and predicates precede the access. The reference table is
+\emph{generated} from the inventory, the catalogs and a small hand-written file of
+extra call edges, deferred effects and known gaps, and CI fails on drift. It has 318
+rows (177 family, 131 rule and 10 gap rows) citing 186 distinct source lines. A gap row
+is an access no rule covers yet, and it makes its pair \unk{}. Table~\ref{tab:catalog}
+summarizes the result.
+
+\begin{table}[t]
+\centering
+\small
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{@{}lcccccl@{}}
+\toprule
+ & Rules & & \multicolumn{3}{c}{Reference pairs} & Class of \\
+\cmidrule(lr){4-6}
+Family & ver./draft & Obl. & \holds & \unk & \na & \holds{} pairs \\
+\midrule
+I1 & 19/1 & 26 & 57 & 2 & 0  & 42 S, 15 S+R \\
+I2 & \phantom{0}5/1 & 30 & 8  & 4 & 47 & 8 R \\
+I3 & \phantom{0}8/1 & 44 & 15 & 4 & 40 & 15 R \\
+\midrule
+All & 32/3 & 100 & 80 & 10 & 87 & \\
+\bottomrule
+\end{tabular}
+\caption{Catalog and manual reference (S = static, R = runtime). I1 has 7 protection
+and 13 entry-state rules. Calling context is always static. The 15 S+R pairs also
+take or check a lock, or abort on a context violation, on their own path.}
+\label{tab:catalog}
+\end{table}
