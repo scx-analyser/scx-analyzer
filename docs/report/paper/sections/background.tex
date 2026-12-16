@@ -2,8 +2,8 @@
 \label{sec:background}
 
 \paragraph{sched\_ext and kfuncs.}
-A sched\_ext scheduler is a set of BPF programs attached through \kf{struct\_ops} to
-the 37 callbacks of \kf{sched\_ext\_ops}~\cite{sched-ext-doc}. Some callbacks run with a runqueue (rq) lock held (\kf{ops.dispatch}), others not.
+A sched\_ext scheduler~\cite{sched-ext-doc} is a set of BPF programs attached through
+\kf{struct\_ops} to the callbacks of \kf{sched\_ext\_ops} (37 in v7.1). Some callbacks run with a runqueue (rq) lock held (\kf{ops.dispatch}), others not.
 Tasks wait in DSQs. A \emph{local} DSQ belongs to an rq and is
 protected by that rq's lock, while a user DSQ has its own spinlock. The word
 \kf{p->scx.ops\_state} tracks the handoff of a task between the core and the BPF
@@ -23,9 +23,8 @@ atomics and \kf{WARN} are inline assembly, and static keys \kf{asm goto} branche
 \paragraph{Related work.}
 Metacompilation~\cite{engler-mc} and deviant-behavior inference~\cite{engler-deviant}
 check or infer systems rules such as ``lock before access''. RacerX~\cite{racerx}
-and Locksmith~\cite{locksmith} correlate locks with data through lockset analysis,
-SLAM~\cite{slam} model-checks driver API rules, and Coccinelle~\cite{coccinelle}
-matches semantic patches over Linux source. lockdep~\cite{lockdep-doc} validates
+and Locksmith~\cite{locksmith} correlate locks with data through lockset analysis.
+lockdep~\cite{lockdep-doc} validates
 lock usage at run time in debug kernels. For BPF, PREVAIL~\cite{prevail} analyzes
 untrusted programs by abstract interpretation, and Agni~\cite{agni} verifies the
 verifier's range analysis, both about the BPF program rather than the kernel functions it
