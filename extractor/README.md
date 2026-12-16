@@ -89,9 +89,8 @@ match.
 
 The IR used for `out/v7.1.callgraph.json` is published as release
 [`ir-v7.1-8cd9520`](https://github.com/scx-analyser/scx-analyzer/releases/tag/ir-v7.1-8cd9520).
-Its manifest is identical to `out/v7.1.ir-manifest.txt`. Two details matter:
+Its manifest is identical to `out/v7.1.ir-manifest.txt`. One detail matters:
 
-- **Depth.** The reference graph uses `--depth 12`. The default depth produces a smaller graph.
 - **Source path.** The IR's DWARF metadata records the kernel source root of the original
   build, an absolute POSIX directory that ends in `/src`. The extractor infers the kernel root
   from the `DIFile` record of `kernel/sched/build_policy.c`. It makes file names
@@ -130,7 +129,7 @@ git -C "$ROOT" checkout -q FETCH_HEAD
 echo "a2c72d918df33b9968b703294d98f2e8c9d350aa9cad2855505ea21482e060f0  $ROOT/kernel/sched/ext.c" | sha256sum -c
 
 # 3. Regenerate and compare
-python scxa extract --depth 12 --no-build --build-dir .dist/evidence/ir -o .dist/regen.json
+python scxa extract --depth 12 --no-build --build-dir .dist/evidence/ir -o .dist/regen.json   # 12 is the default
 cmp extractor/out/v7.1.callgraph.json .dist/regen.json && echo BYTE-IDENTICAL
 ```
 

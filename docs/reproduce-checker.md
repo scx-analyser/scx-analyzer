@@ -153,7 +153,7 @@ C1's ordinary `-o` writer can overwrite, so do not use it as a prediction freeze
 
 The reference graph is already in Git. Regenerating it from the released IR is
 described in [`extractor/README.md`](../extractor/README.md#regenerating-the-reference-graph-from-the-released-ir)
-(Linux, `--depth 12`, recorded source root). To verify the extractor refuses a build
+(Linux, pinned tree at the IR's recorded source root). To verify the extractor refuses a build
 when IR is absent:
 
 ```sh
@@ -402,7 +402,7 @@ which also contained then-pending catalog/graph snapshots. Do not apply that old
 archive hash to the release, or copy its snapshots over published checkout inputs.
 Preserve source license notices. Release hashes identify bytes, not authenticated
 source-to-IR build provenance. This recipe is for the bounded historical checker. To
-regenerate the entire call graph from the same release (Linux, `--depth 12`, pinned tree
+regenerate the entire call graph from the same release (Linux, pinned tree
 placed at the IR's recorded source root), follow
 [`extractor/README.md`](../extractor/README.md#regenerating-the-reference-graph-from-the-released-ir).
 
@@ -426,7 +426,7 @@ it does not automatically justify RUNTIME.
 
 The result recomputes CFG/SSA evidence, not just textual event ordering. B8's
 graph does not contain a complete CFG or argument bindings. Re-extracting the
-archived IR requires the pinned tree at the IR's recorded source root and `--depth 12`;
+archived IR requires the pinned tree at the IR's recorded source root;
 `--kernel` alone does not map the recorded paths. The documented, verified procedure is in
 [`extractor/README.md`](../extractor/README.md#regenerating-the-reference-graph-from-the-released-ir)
 and is separate from the bounded historical checker above.
