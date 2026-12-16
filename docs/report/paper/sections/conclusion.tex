@@ -9,8 +9,9 @@ procedure. \emph{Re-scoring the recorded evaluation} needs kernel commit
 (\kf{31dcbd99\ldots}) and the committed execution \path{family-execution-b684a3b.json}
 (\kf{957b1407\ldots}). The scorer \path{validation/scoring/results.py} (with \path{--source-dir} and \path{--build-dir})
 recomputes every family result and regenerates the table. \emph{Regenerating the analysis}
-uses \kf{scxa extract --no-build} and \kf{python -m checker.execute} (exit code 3 is
-expected because unresolved subjects are retained). \emph{Kernel experiments} rerun with
+uses \kf{scxa extract --depth 12 --no-build} (with the IR's recorded build path mapped to
+the source tree) and \kf{python -m checker.execute} (exit code 3 is expected because
+unresolved subjects are retained). \emph{Kernel experiments} rerun with
 \kf{validation/vm/} and \kf{validation/harness/}; recorded outcomes come from an
 authenticated CI capture, whose later replay reproduced all 44 labels.
 
@@ -41,10 +42,12 @@ recall nor safety. Sound abstention proved practical, and
 object identity and ownership across lock handoffs remain the main gap.
 
 \section*{Team Contributions}
+% TODO(confirm with each owner before submission, PR #119): the slides credit (Adem)
+% and the replay-experiment credit (Othmane) are inferred from PR authorship only.
 
 \textbf{Adem Abdelbaki} (Epic A): kfunc inventory, catalog schema and validator, the I1--I3
 catalogs, the reference-table generator, the catalog chapter and the presentation slides.
-\textbf{Haytam Kasbane} (Epic B): IR build and extractor, extractor fixture and tests,
+\textbf{Kasbane Haytam} (Epic B): IR build and extractor, extractor fixture and tests,
 cross-version runs, behavior tests, the coverage and mutation evaluation, and the evaluation
 chapter, and an independent reproduction of the historical-analysis tests.
 \textbf{Houssameddine Abous} (Epic C): checker design and implementation (evidence
