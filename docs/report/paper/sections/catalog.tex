@@ -47,7 +47,7 @@ A CPU, DSQ id or flag word from the BPF program must be validated on every path
 before the write that depends on it. \kf{ops\_cpu\_valid()} requires
 $0\le\textit{cpu}<\kf{nr\_cpu\_ids}$ and \kf{cpu\_possible(cpu)}, and calls
 \kf{scx\_error} otherwise. Guards return early, enclose the write, or substitute a fallback
-object (e.g.\ the global DSQ for an invalid id). No I3 check is static, because the verifier never sees these values.
+object (e.g.\ the global DSQ for an invalid id). No I3 check is static: the verifier does not enforce these CPU and DSQ-id validity predicates, so they are checked at run time.
 
 \paragraph{Detection versus prevention.}
 A check \emph{prevents} a violation only if the access cannot execute after the

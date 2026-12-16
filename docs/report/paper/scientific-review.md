@@ -84,9 +84,10 @@ All 13 remaining papers were checked online, and DOIs or pages were added where 
 All 6 documentation URLs return HTTP 200. The citation for the 37-callback count was moved: that count
 comes from the pinned source, not from the documentation.
 
-**MA7. Contributions inferred from authorship (open).** The slides credit (Adem) and the replay-run
-credit (Othmane) come from PR and commit authorship only. They are marked with a TODO comment in
-`conclusion.tex` and must be confirmed by the owners. The author order now follows the presented
+**MA7. Contributions inferred from authorship (partly resolved).** Adem approved Section 3 and
+the Epic A line, including the slides credit, in the PR #119 review, and Adem's I3 wording
+suggestion is applied. The replay-run credit (Othmane) and the Epic B/D lines still come from PR and
+commit authorship only; they are marked with a TODO comment in `conclusion.tex`. The author order now follows the presented
 slides: Abdelbaki, Kasbane Haytam, Abous, Housni.
 
 ## 4. Minor findings
@@ -143,9 +144,9 @@ All of them were retrievable locally from hash-verified artifacts. None required
 
 1. Haytam: fix `reproduce-checker.md` and `extractor/README.md` for graph regeneration (CR1), and
    optionally commit the fixture comparison script (MA5)?
-2. All: confirm your contributions paragraph. Adem: slides credit. Othmane: replay run.
+2. Haytam and Othmane: confirm your contributions paragraphs (Adem has confirmed). Othmane: the replay run.
 3. Othmane (D9 owner): accept A4 and the "Why I2 is 0/8" paragraph?
-4. Adem: confirm the I2 protocol facts in that paragraph (8143-8145, 2415-2422, direct-dispatch path).
+4. Adem: confirm the I2 protocol facts in the new paragraph (8143-8145, 2415-2422, direct-dispatch path). Adem's approval predates this paragraph.
 
 ## 8. Submission blockers
 
