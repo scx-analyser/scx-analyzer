@@ -115,7 +115,8 @@ The atomic \kf{test\_and\_clear\_bit} (\kf{ext\_idle.c}:109) in
 \kfb{scx\_bpf\_test\_and\_clear\_cpu\_idle} is reachable only through the success edges of
 \kf{check\_builtin\_idle\_enabled} and both \kf{ops\_cpu\_valid} branches (28 blocks, 105
 prefixes). Here historical and persistent truth differ: the first check reads a mutable static
-key that may change before the store. 
+key that may change before the store. C9 establishes the same checks for the two SMT-mask
+writes (lines 103, 105); the pair is classified only because all three writes are covered.
 
 \paragraph{The conditional CAS (C8).}
 C8 combines the edge-removal test with the semantics of one instruction. The CAS lies in

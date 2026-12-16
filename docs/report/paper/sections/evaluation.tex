@@ -8,7 +8,7 @@ graph (29 analyzer invocations), and the scorer recomputes every family result b
 it. Workloads: (i)~the 177 pairs; (ii)~44 small BPF schedulers, 21 positive controls
 and 23 negative tests (4 expected verifier rejections, 19 expected runtime errors) on 10
 kfuncs and 17 pairs, run by a harness on the pinned kernel under virtme-ng in CI and
-classified by exit reason; (iii)~19 input mutants.
+classified from the verifier log and the kernel log; (iii)~19 input mutants.
 \emph{Coverage} is the fraction of \holds{} pairs with a non-\unk{} class.
 \emph{Mechanism precision/recall} compare mechanism sets on covered pairs, excluding
 \kf{WARN}/lockdep. \emph{Class agreement} compares static/runtime/both on covered pairs.
@@ -18,9 +18,7 @@ classified by exit reason; (iii)~19 input mutants.
 
 All 44 programs produced their expected outcome, and for all 23 negative tests the
 stopping mechanism, a verifier context rejection or an \kf{scx\_error} ejection with
-the matching reason, is listed by the reference for that pair. Two further tests confirm non-violating predictions, e.g.\ that
-\kf{scx\_bpf\_select\_cpu\_and} with a BPF mask can return a CPU outside a pinned task's
-affinity. These tests cover selected behaviors only, and a passing positive control does not prove an
+the matching reason, is listed by the reference for that pair. These tests cover selected behaviors only, and a passing positive control does not prove an
 invariant.
 
 \subsection{RQ2: How much enforcement is recovered?}
@@ -53,7 +51,7 @@ all calling-context rules and whose IR call path has no shared store, atomic, lo
 unresolved external call (e.g.\ the cpumask getters, \kf{scx\_bpf\_now}). The
 static+runtime pair is \kf{scx\_bpf\_locked\_rq}, and the runtime pairs are the I3 CPU
 checks of \S\ref{sec:correctness}. Coverage is thus concentrated where enforcement is
-simple (no shared writes, or one guard on an immutable argument). The kfuncs that matter
+simple (no shared writes, or a few dominating guards). The kfuncs that matter
 most, \kf{dsq\_insert}, \kf{dsq\_move} and \kf{dsq\_move\_to\_local}, combine lock handoffs,
 the \kf{ops\_state} protocol and fallback guards, and remain uncovered. An earlier, laxer
 classifier admitted 32 pairs; requiring both \textsc{held} and \textsc{not\_held}
@@ -67,10 +65,11 @@ transitions only on explicitly supplied paths. The \emph{IR} layer has one witne
 for one obligation. A family result would need every I2 obligation discharged on real
 paths, which requires facts we do not establish. Called from \kf{ops.dispatch},
 \kf{scx\_bpf\_dsq\_insert} only buffers the task and its QSEQ (8143--8145), and the claim
-happens later in \kf{finish\_dispatch}, reached from the core rather than from the kfunc;
+happens later in \kf{finish\_dispatch}, reached from the core dispatch loop or a later
+\kf{scx\_bpf\_dsq\_move\_to\_local}, not from the insert itself;
 from \kf{ops.enqueue} it records a direct-dispatch request instead. Either way the
-producer-to-consumer path and buffer coherence are open. Task lifetime between insert and flush is not modeled.
-Interference from concurrent dequeues is not modeled either. The move kfuncs also hand
+producer-to-consumer path and buffer coherence are open. Neither task lifetime between insert and flush nor
+concurrent dequeues are modeled. The move kfuncs also hand
 ownership through \kf{holding\_cpu} across an rq-lock switch (2415--2422), which needs
 joint lock and ownership reasoning. C8 removes only the ``what if the CAS succeeds''
 question.
@@ -128,12 +127,10 @@ input. This is
 targeted evidence that premises are checked, not a soundness guarantee.
 
 \paragraph{Reproducibility and portability.}
-From the hash-verified release and pinned sources, the regenerated results table matches
-the committed one (on a Windows CRLF checkout only one header line differs, in path
-separators and checkout-dependent input hashes). The regenerated call graph is
-byte-identical (\S\ref{sec:repro}), and all 828 checker tests pass with no skips. On v7.3,
-which splits sched\_ext into several files, the extractor first produced a body-less graph
-without warning (it now refuses). The classifier pins v7.1 by hash and refuses other kernels.
+Re-scoring and graph regeneration from the released artifacts reproduce the committed
+results (\S\ref{sec:repro}), and all 828 checker tests pass with no skips. On v7.3, which
+splits sched\_ext into several files, the extractor first produced a body-less graph
+without warning (it now refuses); the classifier refuses kernels other than v7.1.
 
 \subsection{Threats to validity}
 \label{sec:eval-threats}
@@ -143,5 +140,4 @@ catalog, so agreement shows consistency with our reading of the source, not
 independent ground truth. \emph{Different builds:} the test kernel uses the VM
 configuration, not the analysis IR's, so tests corroborate argument checks but cannot
 confirm dominance in the analyzed IR. \emph{Selection:} we chose the fixture,
-tests and mutants, and they cover a minority of kfuncs. \emph{Build dependence:} all results hold
-for one commit, compiler and configuration.
+tests and mutants, and they cover a minority of kfuncs.

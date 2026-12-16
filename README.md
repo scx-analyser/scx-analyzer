@@ -106,8 +106,9 @@ python scxa dot scx_bpf_kick_cpu --callgraph extractor/out/v7.1.callgraph.json -
    ```
    The table matches `docs/report/04-results.md`. On a Windows CRLF checkout, only the header
    line differs: it shows Windows path separators and hashes of the CRLF-converted inputs.
-3. Optionally, regenerate the call graph from the released IR. This needs Linux, a mapping of
-   the IR's recorded source path, and `--depth 12`; see [`extractor/README.md`](extractor/README.md).
+3. Optionally, regenerate the call graph from the released IR. This needs Linux, with the pinned
+   kernel tree placed at the source root recorded in the IR's debug info; see
+   [`extractor/README.md`](extractor/README.md).
 
 ## Documentation
 
@@ -134,7 +135,7 @@ python scxa dot scx_bpf_kick_cpu --callgraph extractor/out/v7.1.callgraph.json -
 |---|---|
 | Adem Abdelbaki | Epic A: kfunc inventory, invariant catalog and reference table, catalog chapter, presentation slides |
 | Kasbane Haytam | Epic B: IR build and call-graph extractor, extractor validation, cross-version runs, coverage and mutation evaluation |
-| Houssameddine Abous | Epic C: checker analyses C1–C10, enforcement and family classification, D7 admission, report integration |
-| Othmane Housni | Epic D: test VM, harness and CI capture, kernel test programs, scoring |
+| Houssameddine Abous | Epic C: checker analyses C1–C10, enforcement and family classification, admission of family results, report integration |
+| Othmane HOUSNI | Epic D: test VM, harness and CI capture, kernel test programs, scoring and results chapter, capture replay |
 
-The contributions are described in detail in the paper. The Epic B and D lines are pending confirmation by their owners (PR #119).
+The contributions are described in detail in the paper. The Epic B line is pending confirmation by its owner (PR #119).

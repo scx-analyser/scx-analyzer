@@ -37,7 +37,7 @@ The v7.1 graph has 199 nodes (59 kfunc, 98 internal, 10 boundary, 32 external) a
 367 call edges. Its 840 events include 202 guards, 98 writes and 17 atomics on 45
 scheduler-state fields, 22 locks, 30 unlocks, 24 lockdep assertions, 44
 \kf{scx\_error} and 36 \kf{WARN} sites. Extraction takes about 10\,s. Re-running it
-(\texttt{--depth 12}) on the released IR regenerates the published graph byte for byte,
+(default depth 12) on the released IR regenerates the published graph byte for byte,
 on Linux, provided the pinned tree is placed at the source root recorded in the IR's debug info.
 
 \paragraph{What the graph is not.}

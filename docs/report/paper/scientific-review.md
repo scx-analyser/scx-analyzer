@@ -199,3 +199,15 @@ are identical between the evaluated revision `b684a3b` and the final head. Later
 evaluation artifacts and scripts under `validation/`, plus two scorer hardening commits
 (refusing to run without pinned artifacts; making `b684a3b` canonical). Re-scoring with the
 final scorer reproduced the committed table.
+
+## 11. D9 owner review (Othmane, PR #119 at `c374d2d5`): all items verified and fixed
+
+| Item | Verification | Fix |
+|---|---|---|
+| Must 1: C9 is not only scoped | `checker/family.py:1345-1370` admits `scx_bpf_test_and_clear_cpu_idle` I3 only if `idle_smt_ir` establishes both SMT proofs; all three obligations are discharged | §5.1 lists C9 as required by C7 for that pair; only C8 and C10 remain scoped; §6 "Idle mask" adds 103/105 |
+| Must 2: `--` printed as `-` | PDF text showed `-depth 12`, `-no-build` | Commands use `-{}-` or `\path{}`; PDF text now shows `--no-build`, `--source-dir` |
+| 3: "classified by exit reason" | `validation/harness/harness.py:116-128` uses the verifier log for load failures and dmesg for `scx_error`, lockdep and WARN | "classified from the verifier log and the kernel log" |
+| 4: who calls `flush_dispatch_buf` | Pinned `ext.c`: callers at 2848 (core dispatch loop) and 8530 (`scx_bpf_dsq_move_to_local___v2`) | Wording updated |
+| 5: `--depth 12` | `extractor/scxa_extract/graph.py:70`: `DEFAULT_MAX_DEPTH = 12` | **Correction:** depth was never a separate condition. Our earlier runs changed depth and path mapping together. The only real condition is placing the pinned tree at the recorded source root. Paper, README and PR #120 updated; the CR1 and §10 statements about `--depth 12` above are superseded |
+| 6: "one guard on an immutable argument" | The idle pair also needs `check_builtin_idle_enabled` (a mutable static key) | "a few dominating guards" |
+| Epic D line, name | Owner's statement | "the results chapter" added; "Othmane HOUSNI" used, as Othmane requested |

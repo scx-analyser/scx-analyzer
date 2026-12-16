@@ -94,16 +94,14 @@ same code, not an independent proof checker.
 \label{sec:checker-ir}
 
 Bounded producers read the hash-verified IR directly, rebuild the function's CFG, check
-SSA def-use chains and enumerate every physical access; anything unsupported fails closed. Four witnesses feed C7. Three CPU-argument guards, for \kf{scx\_bpf\_kick\_cpu} (four
+SSA def-use chains and enumerate every physical access; anything unsupported fails closed. Several witnesses feed C7. Three CPU-argument guards, for \kf{scx\_bpf\_kick\_cpu} (four
 mask writes), \kf{scx\_bpf\_cpuperf\_set} and \kf{scx\_bpf\_test\_and\_clear\_cpu\_idle},
 discharge the three classified I3 pairs (\S\ref{sec:correctness}). A polarity check of the
-``no rq locked'' error in \kf{scx\_bpf\_locked\_rq} discharges its I1 pair. Three further
-producers remain \emph{scoped}:
-\textbf{C8} proves a conditional implication for the dispatch CAS
-(\S\ref{sec:correctness}).
-\textbf{C9} shows that two plain SMT-mask writes (\kf{ext\_idle.c}:103, 105) are
-historically guarded like the main idle write, while concurrent interference stays open.
-\textbf{C10} covers nine \kf{prev\_cpu} scopes (three \kf{select\_cpu} kfuncs $\times$ three
+``no rq locked'' error in \kf{scx\_bpf\_locked\_rq} discharges its I1 pair. For
+\kf{scx\_bpf\_test\_and\_clear\_cpu\_idle}, C7 also requires \textbf{C9}, which shows that
+the two plain SMT-mask writes (\kf{ext\_idle.c}:103, 105) are historically guarded like the
+main idle write; concurrent interference stays open. Two further producers remain
+\emph{scoped}: \textbf{C8} proves a conditional implication for the dispatch CAS
+(\S\ref{sec:correctness}), and \textbf{C10} covers nine \kf{prev\_cpu} scopes (three \kf{select\_cpu} kfuncs $\times$ three
 writes) on the \emph{direct} path only. The indirect selector \kf{scx\_select\_cpu\_dfl},
-which may pick another CPU, is excluded rather than given borrowed evidence. Promoting C8--C10 would require the missing ownership, interference and indirect-path
-premises.
+which may pick another CPU, is excluded rather than given borrowed evidence. Promoting C8 and C10 would require the missing ownership and indirect-path premises.
