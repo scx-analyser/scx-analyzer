@@ -59,7 +59,7 @@ the committed artifact, not copied from a chapter.
 | kick_cpu_idle_preempt fails with "PREEMPT/WAIT cannot be used with SCX_KICK_IDLE" | `outcomes.jsonl` | Read |
 | 19 mutants; 14 caught, 2 unchanged, 3 n/a; caught mutants drop exactly the expected pairs; n/a mutants still drop pairs | `validation/evaluation/mutation-results.json` | Recomputed (`dropped == expected_drop`) |
 | v7.3 split layout, silent empty graph, kick_cpu check moved | `05-evaluation.md` §3, `cross-version.json` | Chapter |
-| Behavior tests (select_cpu_and outside affinity) | `05-evaluation.md` §4, `validation/tests/behaviour/` | Chapter |
+| Behavior test (select_cpu_and outside affinity), paper §7.1 | `05-evaluation.md` §4, `validation/tests/behaviour/` | Chapter (CI job cited there; not re-run) |
 | Checker 828/828 pass, 0 skipped; scoring 19/19; tools 151/151; contracts 7/0 | Local runs on the worktree with the verified IR, sources and captures (Python 3.13.7 venv) | Run 2026-12-16; details in `scientific-review.md` §6 |
 
 ## Reproducibility (Section 8)

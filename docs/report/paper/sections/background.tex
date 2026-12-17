@@ -10,7 +10,7 @@ protected by that rq's lock, while a user DSQ has its own spinlock. The word
 scheduler: its two low bits encode \textsc{none}, \textsc{queueing}, \textsc{queued}
 or \textsc{dispatching}, and its upper bits hold a queue sequence number (QSEQ).
 Kfuncs are grouped into BTF ID sets registered per program type~\cite{bpf-kfuncs-doc},
-and a filter (\kf{scx\_kfunc\_context\_filter}) decides at load time which sets each
+and a filter (\kfb{scx\_kfunc\_context\_filter}) decides at load time which sets each
 callback may use. The verifier~\cite{bpf-verifier-doc} thus enforces calling
 context and argument types. It also tracks scalar values and ranges, but it does not
 enforce the sched\_ext-specific validity predicates studied here, such as ``a possible

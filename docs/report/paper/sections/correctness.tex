@@ -48,9 +48,11 @@ callees are not inventoried; they fall under P5.
 unresolved memory, lock and hidden-access effects, unreviewed calls or assembly there are
 rejected, and
 \kf{scx\_error} is never assumed to terminate.
-Under P1--P5: \emph{in this exact IR, under normal execution, every execution of the
-access is preceded on its path by a successful check of the same value}, a historical
-claim that says nothing about locking, interference, faults or other builds.
+Under P1--P5: \emph{in this exact IR, under normal execution, and within the analyzed
+scope, every execution of the access is preceded on its path by a successful check of the
+same value}. The scope is the analyzed function and its access inventory; for C10 it is
+only the direct \kf{select\_cpu} path, not the indirect selector. This historical claim
+says nothing about locking, interference, faults, other paths or other builds.
 
 \begin{figure}[t]
 \centering
@@ -73,13 +75,13 @@ claim that says nothing about locking, interference, faults or other builds.
   \node[ex, right=4mm of lk] (err2) {error;\\return};
   \node[blk, below=of s1, xshift=14mm] (exit) {exit};
   \draw[ar] (entry) -- (rng);
-  \draw[req] (rng) -- node[left, font=\tiny]{$e_1$} (pos);
-  \draw[req] (pos) -- node[left, font=\tiny]{$e_2$} (lk);
+  \draw[req] (rng) -- node[left, font=\tiny]{$e_1$: in range} (pos);
+  \draw[req] (pos) -- node[left, font=\tiny]{$e_2$: possible} (lk);
   \draw[ar] (rng) -- node[above, font=\tiny]{fail} (fail);
   \draw[ar] (pos.east) -| node[pos=0.25, below, font=\tiny]{fail} (fail.south);
-  \draw[ar] (lk) -- (err2);
-  \draw[ar] (lk) -- (acq);
-  \draw[ar] (lk) -- (s2);
+  \draw[ar] (lk) -- node[above, font=\tiny]{yes} (err2);
+  \draw[ar] (lk) -- node[left, font=\tiny, pos=0.45]{no, none held} (acq);
+  \draw[ar] (lk) -- node[right, font=\tiny, pos=0.45]{no, same rq} (s2);
   \draw[ar] (acq) -- (s1);
   \draw[ar] (s1) -- (exit);
   \draw[ar] (s2) -- (exit);
@@ -93,7 +95,7 @@ compiles to two stores; dashed boxes are \kf{scx\_error} exits. Removing either 
 \end{figure}
 
 \paragraph{Worked example: \kf{scx\_bpf\_cpuperf\_set}.}
-The kfunc checks \kf{ops\_cpu\_valid(sch, cpu, NULL)} at 9436 and writes
+The kfunc checks \kfb{ops\_cpu\_valid(sch, cpu, NULL)} at 9436 and writes
 \kf{rq->scx.cpuperf\_target} at 9458 (Figure~\ref{fig:cpuperf}). If the caller holds a different
 rq, it reports and returns (9444--9446). If it holds none, it takes the target rq's lock (9453). In
 the IR, the check becomes a range branch and a possible-mask branch, and the write becomes
@@ -103,24 +105,24 @@ make the store unreachable, and no failure successor reaches either store (P1, P
 For P3, it follows \kf{\%cpu} through the non-negative extension, the per-CPU offset
 table, the \kf{runqueues} arithmetic and each field GEP. Because \kf{\%cpu} is an immutable SSA value,
 the store uses the same integer that passed the range test. The possible-mask test, by
-contrast, reads kernel state (\kf{\_\_cpu\_possible\_mask}); its persistence until the
+contrast, reads kernel state (\kfb{\_\_cpu\_possible\_mask}); its persistence until the
 store is not shown, only that it passed on the path. P4 requires both stores: a witness for \#142 (40
 prefixes) says nothing about \#198 (5). P5 leaves the effects of
-\kf{rq\_lock\_irqsave} and \kf{cpufreq\_update\_util} unresolved, which is why the I1 locking
+\kf{rq\_lock\_irqsave} and \kfb{cpufreq\_update\_util} unresolved, which is why the I1 locking
 obligation for the same access remains \unk{}. The CPU check is proved, but the lock
 protection is not.
 
 \paragraph{Idle mask.}
-The atomic \kf{test\_and\_clear\_bit} (\kf{ext\_idle.c}:109) in
+The atomic \kfb{test\_and\_clear\_bit} (\kf{ext\_idle.c}:109) in
 \kfb{scx\_bpf\_test\_and\_clear\_cpu\_idle} is reachable only through the success edges of
-\kf{check\_builtin\_idle\_enabled} and both \kf{ops\_cpu\_valid} branches (28 blocks, 105
+\kfb{check\_builtin\_idle\_enabled} and both \kf{ops\_cpu\_valid} branches (28 blocks, 105
 prefixes). Here historical and persistent truth differ: the first check reads a mutable static
 key that may change before the store. C9 establishes the same checks for the two SMT-mask
 writes (lines 103, 105); the pair is classified only because all three writes are covered.
 
 \paragraph{The conditional CAS (C8).}
 C8 combines the edge-removal test with the semantics of one instruction. The CAS lies in
-\kf{flush\_dispatch\_buf}, where \kf{finish\_dispatch} is inlined into a loop over buffer
+\kfb{flush\_dispatch\_buf}, where \kf{finish\_dispatch} is inlined into a loop over buffer
 entries (25 blocks, 38 edges). The proof uses a single-entry graph (25 blocks, 36 edges)
 that removes the two edges leaving \kf{finish\_dispatch.exit}: the loop may continue with
 a \emph{different} entry, so reachability is scoped to the current entry, not to the

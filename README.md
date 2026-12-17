@@ -134,8 +134,8 @@ python scxa dot scx_bpf_kick_cpu --callgraph extractor/out/v7.1.callgraph.json -
 | Member | Area |
 |---|---|
 | Adem Abdelbaki | Epic A: kfunc inventory, invariant catalog and reference table, catalog chapter, presentation slides |
-| Kasbane Haytam | Epic B: IR build and call-graph extractor, extractor validation, cross-version runs, coverage and mutation evaluation |
+| Kasbane Haytam | Epic B: IR build and call-graph extractor, extractor validation, cross-version runs, behavior tests, coverage and mutation evaluation |
 | Houssameddine Abous | Epic C: checker analyses C1–C10, enforcement and family classification, admission of family results, report integration |
 | Othmane HOUSNI | Epic D: test VM, harness and CI capture, kernel test programs, scoring and results chapter, capture replay |
 
-The contributions are described in detail in the paper. The Epic B line is pending confirmation by its owner (PR #119).
+The contributions are described in detail in the paper and were confirmed by each member.

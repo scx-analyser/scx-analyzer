@@ -30,7 +30,7 @@ the tests exercise 10 of 59 kfuncs.
 \label{sec:conclusion}
 
 \textbf{RQ1:} three invariant families, encoded as access-level obligations, describe
-how v7.1 protects the state that sched\_ext kfuncs modify (getters included), and several kernel checks
+how v7.1 protects the scheduler state behind all 59 kfuncs, getters included, and several kernel checks
 only detect rather than prevent violations. \textbf{RQ2:} optimized IR yields complete,
 artifact-backed enforcement evidence for about a third of the 80 reference \holds{} pairs (27).
 \textbf{RQ3:} reported mechanisms agree with the
@@ -41,12 +41,12 @@ Object identity and ownership across lock handoffs remain the main gap.
 \section*{Team Contributions}
 % Adem confirmed the Epic A line and the slides credit in the PR #119 review.
 % Othmane confirmed the Epic D line (with the results chapter) and the name casing in PR #119.
-% TODO(confirm, PR #119): the Epic B line (Kasbane Haytam).
+% Kasbane confirmed the Epic B line (with the suggested wording) in PR #119.
 
 \textbf{Adem Abdelbaki} (Epic A): kfunc inventory, catalog schema and validator, the I1--I3
 catalogs, the reference-table generator, the catalog chapter and the presentation slides.
 \textbf{Kasbane Haytam} (Epic B): IR build and extractor, extractor fixture and tests,
-cross-version runs, behavior tests, the coverage and mutation evaluation, and the evaluation
+cross-version runs, behavior tests, the coverage and mutation evaluation with the evaluation
 chapter, and an independent reproduction of the historical-analysis tests.
 \textbf{Houssameddine Abous} (Epic C): the checker (C1--C10), the family classifier
 and its admission path, the checker chapter, the reproduction guide and the integration of

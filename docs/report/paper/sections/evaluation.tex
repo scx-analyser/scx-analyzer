@@ -12,13 +12,13 @@ classified from the verifier log and the kernel log; (iii)~19 input mutants.
 \emph{Coverage} is the fraction of \holds{} pairs with a non-\unk{} class.
 \emph{Mechanism precision/recall} compare mechanism sets on covered pairs, excluding
 \kf{WARN}/lockdep. \emph{Class agreement} compares static/runtime/both on covered pairs.
-\emph{Verdict agreement} is undefined, because no verdict is decided.
 
 \subsection{RQ1: Do the predicted mechanisms appear?}
 
 All 44 programs produced their expected outcome, and for all 23 negative tests the
 stopping mechanism, a verifier context rejection or an \kf{scx\_error} ejection with
-the matching reason, is listed by the reference for that pair. These tests cover selected behaviors only, and a passing positive control does not prove an
+the matching reason, is listed by the reference for that pair. A further test confirms that
+\kfb{scx\_bpf\_select\_cpu\_and} with a BPF mask can return a CPU outside a pinned task's affinity. These tests cover selected behaviors only, and a passing positive control does not prove an
 invariant.
 
 \subsection{RQ2: How much enforcement is recovered?}
@@ -34,7 +34,7 @@ Family & Classified & Blockers of the uncovered pairs (count) \\
 \midrule
 I1 & 24/57 & writes/locks on path without IR witness (13); field lock obligations (9); callback entry state (8); draft rule (2); indirect call (1) \\
 I2 & 0/8 & no family-level I2 discharge; C5 admits no real path (8) \\
-I3 & 3/15 & no IR witness for \kf{dsq\_id}, \kf{enq\_flags}, affinity or \kf{prev\_cpu} checks (10); draft rule (2) \\
+I3 & 3/15 & no family-level proof for \kf{dsq\_id}, \kf{enq\_flags}, affinity or \kf{prev\_cpu} checks (10; \kf{prev\_cpu} has scoped direct-path witnesses, C10); draft rule (2) \\
 \midrule
 All & 27/80 & 53 uncovered \\
 \bottomrule
@@ -64,9 +64,9 @@ protocol and its sites (\S\ref{sec:catalog}). The \emph{model} layer (C5) checks
 transitions only on explicitly supplied paths. The \emph{IR} layer has one witness, C8,
 for one obligation. A family result would need every I2 obligation discharged on real
 paths, which requires facts we do not establish. Called from \kf{ops.dispatch},
-\kf{scx\_bpf\_dsq\_insert} only buffers the task and its QSEQ (8143--8145), and the claim
+\kfb{scx\_bpf\_dsq\_insert} only buffers the task and its QSEQ (8143--8145), and the claim
 happens later in \kf{finish\_dispatch}, reached from the core dispatch loop or a later
-\kf{scx\_bpf\_dsq\_move\_to\_local}, not from the insert itself;
+\kfb{scx\_bpf\_dsq\_move\_to\_local}, not from the insert itself;
 from \kf{ops.enqueue} it records a direct-dispatch request instead. Either way the
 producer-to-consumer path and buffer coherence are open. Neither task lifetime between insert and flush nor
 concurrent dequeues are modeled. The move kfuncs also hand
@@ -105,7 +105,7 @@ On the 27 covered pairs, mechanism sets and classes equal the reference's
 Verdict agreement is 0/0, which means ``not measured'', not zero accuracy. The 4/23 figure
 counts negative tests whose pair the tool classifies with a mechanism matching the
 failure. This is family-level agreement, not causal attribution: one of the four,
-\kf{kick\_cpu\_idle\_preempt}, is ejected by the report-only flag-conflict \kf{scx\_error},
+\kfb{kick\_cpu\_idle\_preempt}, is ejected by the report-only flag-conflict \kf{scx\_error},
 while the tool's evidence concerns \kf{ops\_cpu\_valid}. The other 19 target unclassified pairs.
 
 \paragraph{Extractor fidelity.}
@@ -119,16 +119,14 @@ recall.
 We mutated one input at a time (graph, catalog, pinned source or IR) and re-ran the
 classifier with the hash pin redirected so that semantic checks decide. In all 14
 applicable mutants the classifier withdrew exactly the target pairs whose supporting
-evidence was invalidated, e.g.\ a write injected into
-\kf{scx\_bpf\_now}, \kf{I1.any.context} marked draft (16 pairs), or a CPU check removed or
-inverted in the IR. The two neutral controls changed nothing, no mutant added a pair, and
+evidence was invalidated (e.g.\ a CPU check removed or inverted in the IR). The two neutral controls changed nothing, no mutant added a pair, and
 the three inapplicable mutants still removed pairs whose evidence re-checks the mutated
 input. This is
 targeted evidence that premises are checked, not a soundness guarantee.
 
 \paragraph{Reproducibility and portability.}
 Re-scoring and graph regeneration from the released artifacts reproduce the committed
-results (\S\ref{sec:repro}), and all 828 checker tests pass with no skips. On v7.3, which
+results (\S\ref{sec:repro}), and all 828 checker tests pass with no skips when the IR, sources and captured BPF objects are supplied. On v7.3, which
 splits sched\_ext into several files, the extractor first produced a body-less graph
 without warning (it now refuses); the classifier refuses kernels other than v7.1.
 

@@ -4,7 +4,8 @@ Reviewer stance: a systems researcher who has not seen the talk, checking each i
 claim against code, pinned source, canonical artifacts and fresh test runs. Date 2026-12-16.
 Base revision: `origin/main` = `f5b419de` (unchanged since the first draft); kernel v7.1
 `8cd9520d35a6`. Status values: **fixed** means corrected on this branch after independent
-verification; **open** means it needs a team decision.
+verification; **open** means it needs a team decision. Entries marked
+**[superseded]** are kept for the audit trail; §11–§12 give their final state.
 
 ## 1. Rubric alignment
 
@@ -17,6 +18,7 @@ verification; **open** means it needs a team decision.
 ## 2. Critical findings
 
 **CR1. Graph regeneration was not reproducible as documented (fixed in the paper; guide open).**
+**[superseded]** The guide was fixed in #120. `--depth 12` turned out to be the default and is not a condition (§11).
 The paper said the published graph "regenerates byte for byte" and that `scxa extract
 --no-build` regenerates it from the released IR. Running exactly that on the verified release
 (`ir-v7.1-8cd9520`, SHA-256 `831db4a9…`, all four inner hashes match the manifest) gives
@@ -29,7 +31,7 @@ The paper said the published graph "regenerates byte for byte" and that `scxa ex
   `--depth 12`, it regenerates `extractor/out/v7.1.callgraph.json` **byte-identically** (canonical
   `b3015633…`, 199 nodes, 840 events). The manifests of the release and of the published graph are
   identical. The wrapper is in the reviewer's scratch directory and is not committed.
-- *Fix.* §4 and §8 now state both conditions (`--depth 12` and mapping of the recorded build path).
+- *Fix.* §4 and §8 now state both conditions (`--depth 12` and mapping of the recorded build path). **[superseded]** Only the source-root condition is real (§11).
 - *Open.* `docs/reproduce-checker.md` §3 and `extractor/README.md` still give `--no-build`
   without these conditions. This is owned by Epic B (Haytam). Options: document the condition (doc-only),
   or add a path-prefix option after the deadline.
@@ -84,7 +86,7 @@ All 13 remaining papers were checked online, and DOIs or pages were added where 
 All 6 documentation URLs return HTTP 200. The citation for the 37-callback count was moved: that count
 comes from the pinned source, not from the documentation.
 
-**MA7. Contributions inferred from authorship (partly resolved).** Adem approved Section 3 and
+**MA7. Contributions inferred from authorship (partly resolved).** **[superseded]** All four members confirmed their lines in #119 (§12). Adem approved Section 3 and
 the Epic A line, including the slides credit, in the PR #119 review, and Adem's I3 wording
 suggestion is applied. The replay-run credit (Othmane) and the Epic B/D lines still come from PR and
 commit authorship only; they are marked with a TODO comment in `conclusion.tex`. The author order now follows the presented
@@ -100,7 +102,7 @@ slides: Abdelbaki, Kasbane Haytam, Abous, Housni.
 | mi4 | Remaining layout warning: one 0.5 pt overfull box (invisible). One font substitution (italic small caps). No undefined references. | accepted |
 | mi5 | Cross-version (v7.0/v7.3) and behavior-test claims rest on `05-evaluation.md` and `cross-version.json` hashes. The graphs are not committed, so they were not re-run. | stated as chapter-sourced in the claim audit |
 | mi6 | The prospective-replay and frozen-prediction claims (C2) rest on `03-tool.md` §3.9 and CI artifacts. They were not re-run. | claim audit |
-| mi7 | "Othmane Housni" is written in normal case; the slides use "HOUSNI". | open (cosmetic) |
+| mi7 | "Othmane Housni" is written in normal case; the slides use "HOUSNI". | **[superseded]** "Othmane HOUSNI" used, as Othmane requested |
 
 ## 5. Distinctions checked throughout the paper
 
@@ -178,7 +180,7 @@ All of them were retrievable locally from hash-verified artifacts. None required
 | Premise scope | — | P1–P5 are stated for the supported historical producers only |
 | Internal jargon | — | Epic letters and "D7" removed from the narrative (epics remain only in Team Contributions) |
 
-**CR1 resolved (documentation only, PR #120 for Haytam's review, not merged).** The release IR
+**CR1 resolved (documentation only, PR #120 for Haytam's review, not merged).** **[superseded in part]** #120 was approved by Haytam; the `--depth 12` condition below is withdrawn (§11). The release IR
 records its source root as an absolute POSIX path ending in `/src`. A symlink at that path does
 **not** work, because `DebugInfo` resolves it. A real copy of the pinned tree at that path, plus
 `--depth 12`, regenerates the graph. Verified on GitHub Actions `ubuntu-latest` (run 49879343299,
@@ -211,3 +213,15 @@ final scorer reproduced the committed table.
 | 5: `--depth 12` | `extractor/scxa_extract/graph.py:70`: `DEFAULT_MAX_DEPTH = 12` | **Correction:** depth was never a separate condition. Our earlier runs changed depth and path mapping together. The only real condition is placing the pinned tree at the recorded source root. Paper, README and PR #120 updated; the CR1 and §10 statements about `--depth 12` above are superseded |
 | 6: "one guard on an immutable argument" | The idle pair also needs `check_builtin_idle_enabled` (a mutable static key) | "a few dominating guards" |
 | Epic D line, name | Owner's statement | "the results chapter" added; "Othmane HOUSNI" used, as Othmane requested |
+
+## 12. Final state (2026-12-17)
+
+- **Approvals at `c6200c5`:** Adem (re-approved), Kasbane Haytam (sections 4 and 7, contributions) and Othmane (D9 owner) approved #119. Haytam approved #120 and independently reproduced the byte-identical regeneration.
+- **Final text-only changes after those approvals:**
+  - Othmane's pre-submission list: README confirmation line, TODO removed, §10 RQ1 wording, the condition restored on the 828-test claim, and the behaviour-test sentence brought back in §7.1.
+  - Haytam's contributions wording.
+  - §3 "a callback's rq need not be `task_rq(p)`".
+  - §6 guarantee limited to the analyzed scope, including C10's direct path only.
+  - Table 2 separates "no family-level proof" from "no IR evidence" (`prev_cpu` has scoped C10 witnesses).
+  - Section 5 heading shortened; Figure 2 branch labels added; breakable long identifiers.
+- **Superseded findings:** CR1's `--depth 12` condition, MA7, mi7 (marked above). The remaining open items in §7–§8 were resolved by the reviews and merges recorded here.
