@@ -3,54 +3,60 @@
 
 Every artifact is identified by hash, and \path{docs/reproduce-checker.md} gives the full
 procedure. \emph{Re-scoring the recorded evaluation} needs kernel commit
-\texttt{8cd9520d35a6c38d\allowbreak b6567e97dd93b1f1\allowbreak 1f185dc6}, the IR release \kf{ir-v7.1-8cd9520}
-(SHA-256 \kf{831db4a9\ldots}), eleven pinned source files, the graph
+\texttt{8cd9520d35a6c38d\allowbreak b6567e97dd93b1f1\allowbreak 1f185dc6}, the IR release
+\kf{ir-v7.1-8cd9520} (SHA-256 \kf{831db4a9\ldots}), eleven pinned source files, the graph
 \path{extractor/out/v7.1.callgraph.json} (canonical \kf{b3015633\ldots}), the catalogs
 (\kf{31dcbd99\ldots}) and the committed execution \path{family-execution-b684a3b.json}
-(\kf{957b1407\ldots}). The scorer \path{validation/scoring/results.py} (with \path{--source-dir} and \path{--build-dir})
-recomputes every family result and regenerates the table (on a CRLF Windows checkout, only its header line differs). \emph{Regenerating the analysis}
-uses \texttt{scxa extract -{}-no-build} (Linux; see the extractor README) and \kf{python -m checker.execute} (exit code 3 is expected because
-unresolved subjects are retained). \emph{Kernel experiments} rerun with \kf{validation/vm/} and \kf{validation/harness/};
-a replay of the authenticated CI capture reproduced all 44 outcome labels.
+(\kf{957b1407\ldots}). The scorer \path{validation/scoring/results.py} (with
+\path{--source-dir} and \path{--build-dir}) recomputes every family result and regenerates
+the results table. \emph{Regenerating the analysis} uses \texttt{scxa extract
+-{}-no-build} on Linux, with the pinned tree placed at the source root recorded in the IR's
+debug information (extractor README), followed by \kf{python -m checker.execute}
+(exit code 3 is expected because unresolved subjects are retained). \emph{Kernel
+experiments} rerun with \kf{validation/vm/} and \kf{validation/harness/}; a replay of the
+authenticated CI capture reproduced all 44 outcome labels.
 
 \section{Limitations}
 \label{sec:limits}
 
-\textbf{No family safety verdict is decided.} The 27 classified pairs describe
-\emph{how} enforcement happens, not a proof that the invariant holds on all
-executions. (1)~CFGs are rebuilt only by the IR producers. (2)~Alias and
-object identity are resolved only for specific patterns, so whether two \kf{rq} pointers
-denote the same runqueue is usually unknown, which blocks most lock obligations. (3)~No
-real I2 path is admitted. (4)~Only historical predicates are proved, and persistent truth
-and cross-CPU interference are out of scope. (5)~Indirect calls and opaque helpers stay
-unresolved. (6)~One build only. (7)~10 catalog gaps and 3 draft rules remain, and
+(1)~No family safety verdict is decided. (2)~CFGs are rebuilt only by the IR witnesses.
+(3)~Alias and object identity are resolved only for specific patterns, so whether two
+\kf{rq} pointers denote the same runqueue is usually unknown, which blocks most lock
+obligations. (4)~No real I2 path is admitted. (5)~Only historical predicates are proved,
+and persistent truth and cross-CPU interference are out of scope. (6)~Indirect calls and
+opaque helpers stay unresolved. (7)~One build only. (8)~10 catalog gaps and 3 draft rules remain, and
 the tests exercise 10 of 59 kfuncs.
 
 \section{Conclusion}
 \label{sec:conclusion}
 
-\textbf{RQ1:} three invariant families, encoded as access-level obligations, describe
-how v7.1 protects the scheduler state behind all 59 kfuncs, getters included, and several kernel checks
-only detect rather than prevent violations. \textbf{RQ2:} optimized IR yields complete,
-artifact-backed enforcement evidence for about a third of the 80 reference \holds{} pairs (27).
-\textbf{RQ3:} reported mechanisms agree with the
-reference, invalidating their evidence withdraws them, and the evaluation reproduces; this
-is neither global recall nor safety, and overall soundness is not formally established.
-Object identity and ownership across lock handoffs remain the main gap.
+sched\_ext turns the scheduler's internal state into a programming interface, and the
+safety of that interface rests on checks spread across the kernel side of each kfunc.
+\textbf{RQ1:} three invariant families, encoded as access-level obligations, describe how
+v7.1 protects the scheduler state behind all 59 kfuncs, getters included, and several
+kernel checks only detect violations rather than prevent them. \textbf{RQ2:} optimized IR
+yields complete, artifact-backed enforcement evidence for about a third of the 80
+reference \holds{} pairs (27), concentrated where enforcement is simple.
+\textbf{RQ3:} the reported mechanisms agree with the reference, invalidating their
+evidence withdraws them, and the evaluation reproduces. This is neither global recall nor
+safety, and overall soundness is not formally established. The main open problem, and the one
+that blocks the core dispatch kfuncs, is object identity and ownership across lock
+handoffs.
 
 \section*{Team Contributions}
-% Adem confirmed the Epic A line and the slides credit in the PR #119 review.
-% Othmane confirmed the Epic D line (with the results chapter) and the name casing in PR #119.
-% Kasbane confirmed the Epic B line (with the suggested wording) in PR #119.
+% Each member confirmed their contribution items in the PR #119 review; this pass only
+% rephrases them as sentences.
 
-\textbf{Adem Abdelbaki} (Epic A): kfunc inventory, catalog schema and validator, the I1--I3
-catalogs, the reference-table generator, the catalog chapter and the presentation slides.
-\textbf{Kasbane Haytam} (Epic B): IR build and extractor, extractor fixture and tests,
-cross-version runs, behavior tests, the coverage and mutation evaluation with the evaluation
-chapter, and an independent reproduction of the historical-analysis tests.
-\textbf{Houssameddine Abous} (Epic C): the checker (C1--C10), the family classifier
-and its admission path, the checker chapter, the reproduction guide and the integration of
-this report.
-\textbf{Othmane HOUSNI} (Epic D): test VM, harness and CI capture, the 44 kernel test
-programs, the scorer that produces the results table, the results chapter, and the replay
-experiment.
+\textbf{Adem Abdelbaki} built the kfunc inventory, the catalog schema and validator, the
+I1--I3 catalogs and the reference-table generator, and wrote the catalog chapter of the
+project documentation and the presentation slides.
+\textbf{Kasbane Haytam} built the IR pipeline, the extractor and its fixture and tests,
+ran the cross-version experiments and behavior tests, performed the coverage and mutation
+evaluation and wrote the evaluation chapter, and independently reproduced the
+historical-analysis tests.
+\textbf{Houssameddine Abous} built the checker, its analyses and IR witnesses, and the
+family classifier with its admission path, and wrote the checker chapter and the
+reproduction guide and integrated this report.
+\textbf{Othmane HOUSNI} built the test VM, the harness and CI capture and the scorer that
+produces the results table, wrote the 44 kernel test programs and the results chapter, and
+ran the replay experiment.
