@@ -151,7 +151,9 @@ repeated `--catalog` files. Create output directories first. Scoped output files
 are exclusive: choose a new filename on every run; an existing file yields exit 2.
 C1's ordinary `-o` writer can overwrite, so do not use it as a prediction freezer.
 
-The reference graph is already in Git. To verify the extractor refuses a build
+The reference graph is already in Git. Regenerating it from the released IR is
+described in [`extractor/README.md`](../extractor/README.md#regenerating-the-reference-graph-from-the-released-ir)
+(Linux, pinned tree at the IR's recorded source root). To verify the extractor refuses a build
 when IR is absent:
 
 ```sh
@@ -399,8 +401,10 @@ This archive is **not** the earlier 2,865,025-byte local
 which also contained then-pending catalog/graph snapshots. Do not apply that old
 archive hash to the release, or copy its snapshots over published checkout inputs.
 Preserve source license notices. Release hashes identify bytes, not authenticated
-source-to-IR build provenance. Re-extraction of the entire graph still requires
-suitable source-path mapping; this recipe is for the bounded historical checker.
+source-to-IR build provenance. This recipe is for the bounded historical checker. To
+regenerate the entire call graph from the same release (Linux, pinned tree
+placed at the IR's recorded source root), follow
+[`extractor/README.md`](../extractor/README.md#regenerating-the-reference-graph-from-the-released-ir).
 
 | Reference input under build/ | SHA-256 |
 |---|---|
@@ -422,10 +426,10 @@ it does not automatically justify RUNTIME.
 
 The result recomputes CFG/SSA evidence, not just textual event ordering. B8's
 graph does not contain a complete CFG or argument bindings. Re-extracting the
-archived IR also requires correct original source-path mapping; the prior full-IR
-extractor reproduction used an audit-only relocation helper not shipped as a
-public CLI. `--kernel` alone has not established an arbitrary-path archive recipe.
-That Epic B handoff is separate from the bounded historical checker above.
+archived IR requires the pinned tree at the IR's recorded source root;
+`--kernel` alone does not map the recorded paths. The documented, verified procedure is in
+[`extractor/README.md`](../extractor/README.md#regenerating-the-reference-graph-from-the-released-ir)
+and is separate from the bounded historical checker above.
 
 ## 6. Combined execution, exits and scientific limits
 
