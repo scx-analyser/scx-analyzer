@@ -179,8 +179,9 @@ from (`v7.1`, the course kernel), which must equal `/KERNEL_VERSION`; its `kerne
 equal `/KERNEL_COMMIT`. The validator reads both files and fails with a clear message if
 either is missing or malformed; no commit is hard-coded in the tools.
 `contracts/fixtures/catalog.example.yaml` is illustrative and is paired with the call-graph
-fixture by the checker tests, so it carries the call-graph fixture's value
-(`"TBD (see KERNEL_VERSION)"`) and must change in the same PR as that fixture.
+fixture by the checker tests, so it carries the call-graph fixture's values (`"v7.1"` and the
+same `kernel_commit`; `tools/validate_contracts.py` enforces the pairing) and must change in the
+same PR as that fixture.
 
 ### Enforcement semantics
 
