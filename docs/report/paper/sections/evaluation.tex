@@ -7,8 +7,8 @@ pairs carry an expected class. The tool analyzes the published v7.1 IR and its c
 graph, and the scorer recomputes every family result before admitting
 it. Workloads: (i)~the 177 pairs; (ii)~44 small BPF schedulers, 21 positive controls
 and 23 negative tests (4 expected verifier rejections, 19 expected runtime errors) on 10
-kfuncs and 17 pairs, run by a harness on the pinned kernel under virtme-ng in CI and
-classified from the verifier log and the kernel log; (iii)~19 input mutants.
+kfuncs and 17 pairs, run on the v7.1 kernel in a virtme-ng virtual machine during continuous integration
+and classified from the verifier and kernel logs; (iii)~19 input mutants.
 \emph{Coverage} is the fraction of \holds{} pairs with a non-\unk{} class.
 \emph{Mechanism precision/recall} compare mechanism sets on covered pairs, excluding
 \kf{WARN}/lockdep. \emph{Class agreement} compares static/runtime/both on covered pairs.
@@ -105,7 +105,8 @@ On the 27 covered pairs, mechanism sets and classes equal the reference's
 The 4/23 figure
 counts negative tests whose pair the tool classifies with a mechanism matching the
 failure. This is family-level agreement, not causal attribution: one of the four,
-\kfb{kick\_cpu\_idle\_preempt}, is ejected by the report-only flag-conflict \kf{scx\_error},
+a kick combining \kf{SCX\_KICK\_IDLE} with \kf{SCX\_KICK\_PREEMPT}, is ejected by the
+report-only flag-conflict \kf{scx\_error},
 while the tool's evidence concerns \kf{ops\_cpu\_valid}. The other 19 target unclassified pairs.
 
 \paragraph{Extractor fidelity.}
@@ -125,7 +126,7 @@ input. This is
 targeted evidence that the premises are checked, not a soundness guarantee.
 
 \paragraph{Reproducibility and portability.}
-Re-scoring and graph regeneration from the released artifacts reproduce the committed
+Re-scoring and graph regeneration from the released artifacts reproduce the published
 results (\S\ref{sec:repro}), and all 828 checker tests pass with no skips when the IR, sources and captured BPF objects are supplied. On v7.3, which
 splits sched\_ext into several files, the extractor first produced a body-less graph
 without warning (it now refuses); the classifier refuses kernels other than v7.1.

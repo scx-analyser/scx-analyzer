@@ -5,7 +5,7 @@ All facts refer to Linux v7.1 at the commit given in \S\ref{sec:repro}. Bare lin
 numbers refer to \kf{kernel/sched/ext.c}.
 
 \paragraph{Scope and terminology.}
-The BTF kfunc sets of the pinned kernel contain 59 kfuncs in seven sets. Since the
+The BTF kfunc sets of v7.1 contain 59 kfuncs in seven sets. Since the
 verifier already enforces calling context, the catalog targets what must hold
 \emph{after} a call is accepted, for writes to state other CPUs observe: DSQ lists and
 counters, \kf{ops\_state}, \kf{holding\_cpu}, \kf{rq->scx} fields and kick masks. An \textbf{invariant family} (I1--I3) is a class of
@@ -63,11 +63,11 @@ misuse without preventing it. FIFO/priority mixing (1562--1564) behaves the same
 
 \paragraph{Construction and reference table.}
 The catalogs were written by hand. A rule is \emph{source-verified} when every cited
-line was checked at the pin, and each obligation records its basis (checked, documented,
+line was checked against the v7.1 source, and each obligation records its basis (checked, documented,
 observed or hypothesis). An automated validator checks their consistency, for instance that call paths end at
 declared sites and that predicates precede the access. The reference table is
 \emph{generated} from the inventory, the catalogs and a small hand-written file of extra
-call edges, deferred effects and known gaps, and CI fails if it drifts from them. It has 318
+call edges, deferred effects and known gaps, and an automated check fails if the two diverge. It has 318
 rows (177 family, 131 rule and 10 gap rows) citing 186 distinct source lines. A gap row
 is an access no rule covers yet, and it makes its pair \unk{}. Table~\ref{tab:catalog}
 summarizes the result.

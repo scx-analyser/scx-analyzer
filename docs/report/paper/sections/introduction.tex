@@ -38,7 +38,7 @@ failure behavior, and that separate prevention from detection (\S\ref{sec:catalo
 (2)~An extractor that rebuilds an inlining-aware, field-annotated call graph from
 optimized LLVM IR (\S\ref{sec:extractor}).
 (3)~Context, lockset, guard and ownership analyses, and an enforcement classifier whose
-family-level results are recomputed from pinned artifacts before scoring
+family-level results are recomputed from the recorded inputs before scoring
 (\S\ref{sec:checker}).
 (4)~A correctness argument for historical guard validation on IR, instantiated for three
 CPU-argument checks (\S\ref{sec:correctness}).
@@ -59,7 +59,7 @@ unresolved pair.
   art/.style={draw, align=center, inner sep=2pt, fill=gray!12, text width=25mm},
   ar/.style={-{Stealth[length=4pt]}, semithick},
   node distance=4mm and 6mm]
-  \node[art] (src) {Linux v7.1 source (pinned commit)};
+  \node[art] (src) {Linux v7.1 source};
   \node[box, below=of src] (cat) {\textbf{Catalog} (manual)\\59 kfuncs, 35 rules, 100 obligations};
   \node[art, below=of cat] (gt) {Reference table: 177 kfunc--family pairs};
   \node[box, right=of src] (ir) {\textbf{IR build}\\clang 18.1.3, \texttt{-O2}};
@@ -82,7 +82,7 @@ unresolved pair.
 \end{tikzpicture}
 \caption{The \tool{} pipeline. The catalog feeds both the checker and the reference
 table, so the two share a specification (\S\ref{sec:eval-threats}). The IR witnesses read
-the IR directly. Scoring admits a family result only after recomputing it from the pinned
-artifacts.}
+the IR directly. Scoring admits a family result only after recomputing it from the recorded
+inputs.}
 \label{fig:arch}
 \end{figure}

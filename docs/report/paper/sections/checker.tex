@@ -6,26 +6,24 @@ stronger than \unk{} only if every premise is established by an identified artif
 A missing fact is never read as missing protection, and a fact about one access never
 stands for a family.
 
-\paragraph{Evidence contracts.}
-Graph, catalog and findings are validated against shared schemas, together with the
-kernel pin and the analyzer's identity. Every result keeps three
-things apart: the \emph{obligation} (root, function, field, operation, object, site), the
+\paragraph{Evidence and provenance.}
+Every result keeps three things apart: the \emph{obligation} (root, function, field, operation, object, site), the
 \emph{observed fact}, and its \emph{coverage}, i.e.\ the paths, conjuncts and alternatives
-actually assessed. It also carries its evidence identities: commit, source lines, call
-path, graph and catalog digests, and configuration and IR hashes for build-specific
-claims. Contradictory evidence, such as a wrong pin, is rejected, and an unsupported
+actually assessed. It also records where its evidence comes from: the kernel commit, source lines and call
+path, and fingerprints of the graph and catalog, plus the configuration and IR for
+build-specific claims. Evidence about a different kernel or build is rejected, and an unsupported
 subject becomes \unk{} with a reason (opaque callee, aliasing, budget cut, missing
 provenance).
 
 \paragraph{Calling context.}
-The context model encodes all 37 callbacks of \kf{sched\_ext\_ops} at the pin. For each
+The context model encodes all 37 callbacks of \kf{sched\_ext\_ops} in v7.1. For each
 callback it records the permitted BTF sets (derived from \kfb{scx\_kf\_allow\_flags[]}
 and the context filter), the program types, the kfunc flags and the locks held at entry.
 A kfunc that belongs to two sets is permitted if \emph{any} membership allows the caller,
 and \textsc{denied} only if the membership inventory is complete and every alternative
 denies it. For compiled BPF schedulers, the model reads ELF sections, \kf{struct\_ops}
-attachments and kfunc relocations, resolves the BTF targets, and applies the pinned policy
-to builds whose CI provenance verifies. Two predictions frozen before we inspected the
+attachments and kfunc relocations, resolves the BTF targets, and applies the v7.1 policy
+to binaries whose build provenance can be verified. Two predictions frozen before we inspected the
 outcomes (\kfb{scx\_bpf\_dsq\_move\_to\_local}: \textsc{denied} from \kf{ops.enqueue},
 \textsc{allowed} from \kf{ops.dispatch}) matched a later replay; this shows consistency on
 two cases, not generalization. \emph{Modeled calling permission is not verifier
@@ -81,20 +79,20 @@ only with control-flow evidence, and catalog mechanisms are never copied into
 observations.
 A kfunc--family pair is classified only if \emph{every applicable rule} is discharged,
 since one undischarged lock obligation would make a ``static'' label wrong. Context rules
-are discharged by re-checking, in the pinned sources, BTF registration, the filter gate
+are discharged by re-checking, in the v7.1 sources, BTF registration, the filter gate
 and the verifier's ban on kfunc calls under a BPF spin lock, plus an IR audit showing that
 the call path has no shared store, atomic, lock or unverified external call. Otherwise an
 IR witness must discharge each write. Even then the invariant verdict stays \unk{}, because
 classifying a mechanism does not prove the invariant on all executions.
 \emph{Admission:} the scorer admits a family result only if re-running the classifier on
-the hash-checked sources, configuration, IR, graph and catalog reproduces it exactly, and
-no serialized flag can grant family status. This is deterministic recomputation by the
+the verified sources, configuration, IR, graph and catalog reproduces it exactly; no flag
+stored in a result file can grant family status. This is deterministic recomputation by the
 same code, not an independent proof checker.
 
 \subsection{Specialized IR witnesses}
 \label{sec:checker-ir}
 
-Bounded producers read the hash-verified IR directly: they rebuild the function's CFG,
+Bounded \emph{witness producers} read the IR directly: they rebuild the function's CFG,
 follow SSA def-use chains and enumerate every physical access, and anything they do not
 support fails closed. Several of these witnesses feed the classifier. Three CPU-argument
 guards, in \kf{scx\_bpf\_kick\_cpu} (four mask writes), \kfb{scx\_bpf\_cpuperf\_set}
