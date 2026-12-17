@@ -1,0 +1,141 @@
+\section{Evaluation}
+\label{sec:eval}
+
+\paragraph{Setup.}
+The baseline is the generated reference (\S\ref{sec:catalog}); only its 80 \holds{}
+pairs carry an expected class. The tool analyzes the published v7.1 IR and its call
+graph (29 analyzer invocations), and the scorer recomputes every family result before admitting
+it. Workloads: (i)~the 177 pairs; (ii)~44 small BPF schedulers, 21 positive controls
+and 23 negative tests (4 expected verifier rejections, 19 expected runtime errors) on 10
+kfuncs and 17 pairs, run by a harness on the pinned kernel under virtme-ng in CI and
+classified from the verifier log and the kernel log; (iii)~19 input mutants.
+\emph{Coverage} is the fraction of \holds{} pairs with a non-\unk{} class.
+\emph{Mechanism precision/recall} compare mechanism sets on covered pairs, excluding
+\kf{WARN}/lockdep. \emph{Class agreement} compares static/runtime/both on covered pairs.
+
+\subsection{RQ1: Do the predicted mechanisms appear?}
+
+All 44 programs produced their expected outcome, and for all 23 negative tests the
+stopping mechanism, a verifier context rejection or an \kf{scx\_error} ejection with
+the matching reason, is listed by the reference for that pair. A further test confirms that
+\kfb{scx\_bpf\_select\_cpu\_and} with a BPF mask can return a CPU outside a pinned task's affinity. These tests cover selected behaviors only, and a passing positive control does not prove an
+invariant.
+
+\subsection{RQ2: How much enforcement is recovered?}
+\label{sec:eval-coverage}
+
+\begin{table}[t]
+\centering
+\small
+\setlength{\tabcolsep}{3pt}
+\begin{tabularx}{\columnwidth}{@{}lcX@{}}
+\toprule
+Family & Classified & Blockers of the uncovered pairs (count) \\
+\midrule
+I1 & 24/57 & writes/locks on path without IR witness (13); field lock obligations (9); callback entry state (8); draft rule (2); indirect call (1) \\
+I2 & 0/8 & no family-level I2 discharge; C5 admits no real path (8) \\
+I3 & 3/15 & no family-level proof for \kf{dsq\_id}, \kf{enq\_flags}, affinity or \kf{prev\_cpu} checks (10; \kf{prev\_cpu} has scoped direct-path witnesses, C10); draft rule (2) \\
+\midrule
+All & 27/80 & 53 uncovered \\
+\bottomrule
+\end{tabularx}
+\caption{Automatic coverage of reference \holds{} pairs. Classified: 23 static and 1
+static+runtime (I1), 3 runtime (I3). No classified pair lies outside the reference \holds{}
+set. Each uncovered pair is attributed to the first applicable blocker, read from the
+classifier's own state.}
+\label{tab:coverage}
+\end{table}
+
+Table~\ref{tab:coverage} shows the coverage. The 23 static I1 pairs are kfuncs whose applicable rules are
+all calling-context rules and whose IR call path has no shared store, atomic, lock or
+unresolved external call (e.g.\ the cpumask getters, \kf{scx\_bpf\_now}). The
+static+runtime pair is \kf{scx\_bpf\_locked\_rq}, and the runtime pairs are the I3 CPU
+checks of \S\ref{sec:correctness}. Coverage is thus concentrated where enforcement is
+simple (no shared writes, or a few dominating guards). The kfuncs that matter
+most, \kf{dsq\_insert}, \kf{dsq\_move} and \kf{dsq\_move\_to\_local}, combine lock handoffs,
+the \kf{ops\_state} protocol and fallback guards, and remain uncovered. An earlier, laxer
+classifier admitted 32 pairs; requiring both \textsc{held} and \textsc{not\_held}
+entry-lock proofs and a uniform audit of shared writes removed five.
+
+\paragraph{Why I2 is 0/8.}
+The eight I2 pairs are the \kf{dsq\_insert}, \kf{dsq\_move} and \kf{dsq\_move\_to\_local}
+variants, and the gap lies between three layers. The \emph{manual} layer states the
+protocol and its sites (\S\ref{sec:catalog}). The \emph{model} layer (C5) checks
+transitions only on explicitly supplied paths. The \emph{IR} layer has one witness, C8,
+for one obligation. A family result would need every I2 obligation discharged on real
+paths, which requires facts we do not establish. Called from \kf{ops.dispatch},
+\kfb{scx\_bpf\_dsq\_insert} only buffers the task and its QSEQ (8143--8145), and the claim
+happens later in \kf{finish\_dispatch}, reached from the core dispatch loop or a later
+\kfb{scx\_bpf\_dsq\_move\_to\_local}, not from the insert itself;
+from \kf{ops.enqueue} it records a direct-dispatch request instead. Either way the
+producer-to-consumer path and buffer coherence are open. Neither task lifetime between insert and flush nor
+concurrent dequeues are modeled. The move kfuncs also hand
+ownership through \kf{holding\_cpu} across an rq-lock switch (2415--2422), which needs
+joint lock and ownership reasoning. C8 removes only the ``what if the CAS succeeds''
+question.
+
+\subsection{RQ3: Accuracy, robustness and reproducibility}
+\label{sec:eval-robust}
+
+\begin{table}[t]
+\centering
+\small
+\begin{tabularx}{\columnwidth}{@{}Xr@{}}
+\toprule
+Measure & Result \\
+\midrule
+Classified pairs outside reference \holds{} & 0 \\
+Mechanism precision / recall (covered pairs) & 56/56 \;/\; 56/56 \\
+Enforcement-class agreement (covered pairs) & 27/27 \\
+Automatic safety verdicts decided & 0 of 177 \\
+Kernel tests matching expectation & 44/44 \\
+Negative tests: mechanism in reference / by tool & 23/23 \;/\; 4/23 \\
+Extractor facts reproduced (27-node fixture) & 103/108 \\
+Applicable targeted mutants caught; controls unchanged & 14/14; 2/2 \\
+\bottomrule
+\end{tabularx}
+\caption{Evaluation summary. Ratios over covered pairs are conditional on the tool
+classifying the pair. They are not recall over all 80 \holds{} pairs.}
+\label{tab:eval}
+\end{table}
+
+\paragraph{Accuracy.}
+On the 27 covered pairs, mechanism sets and classes equal the reference's
+(Table~\ref{tab:eval}).
+Verdict agreement is 0/0, which means ``not measured'', not zero accuracy. The 4/23 figure
+counts negative tests whose pair the tool classifies with a mechanism matching the
+failure. This is family-level agreement, not causal attribution: one of the four,
+\kfb{kick\_cpu\_idle\_preempt}, is ejected by the report-only flag-conflict \kf{scx\_error},
+while the tool's evidence concerns \kf{ops\_cpu\_valid}. The other 19 target unclassified pairs.
+
+\paragraph{Extractor fidelity.}
+A fixture written by hand from the source, independently of the extractor, lists 108
+facts on 27 nodes along the paths of \kf{dsq\_insert}, \kf{dsq\_move\_to\_local} and
+\kf{kick\_cpu}. The extractor reproduces 103 (same line, and same callee or field). All five misses are DSQ list
+writes through untyped neighbor pointers. This is agreement on a sample, not whole-graph
+recall.
+
+\paragraph{Robustness.}
+We mutated one input at a time (graph, catalog, pinned source or IR) and re-ran the
+classifier with the hash pin redirected so that semantic checks decide. In all 14
+applicable mutants the classifier withdrew exactly the target pairs whose supporting
+evidence was invalidated (e.g.\ a CPU check removed or inverted in the IR). The two neutral controls changed nothing, no mutant added a pair, and
+the three inapplicable mutants still removed pairs whose evidence re-checks the mutated
+input. This is
+targeted evidence that premises are checked, not a soundness guarantee.
+
+\paragraph{Reproducibility and portability.}
+Re-scoring and graph regeneration from the released artifacts reproduce the committed
+results (\S\ref{sec:repro}), and all 828 checker tests pass with no skips when the IR, sources and captured BPF objects are supplied. On v7.3, which
+splits sched\_ext into several files, the extractor first produced a body-less graph
+without warning (it now refuses); the classifier refuses kernels other than v7.1.
+
+\subsection{Threats to validity}
+\label{sec:eval-threats}
+
+\emph{Shared specification:} the reference and the checker both derive from our
+catalog, so agreement shows consistency with our reading of the source, not
+independent ground truth. \emph{Different builds:} the test kernel uses the VM
+configuration, not the analysis IR's, so tests corroborate argument checks but cannot
+confirm dominance in the analyzed IR. \emph{Selection:} we chose the fixture,
+tests and mutants, and they cover a minority of kfuncs.

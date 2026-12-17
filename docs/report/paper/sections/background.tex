@@ -1,0 +1,36 @@
+\section{Background and Related Work}
+\label{sec:background}
+
+\paragraph{sched\_ext and kfuncs.}
+A sched\_ext scheduler~\cite{sched-ext-doc} is a set of BPF programs attached through
+\kf{struct\_ops} to the callbacks of \kf{sched\_ext\_ops} (37 in v7.1). Some callbacks run with a runqueue (rq) lock held (\kf{ops.dispatch}), others not.
+Tasks wait in DSQs. A \emph{local} DSQ belongs to an rq and is
+protected by that rq's lock, while a user DSQ has its own spinlock. The word
+\kf{p->scx.ops\_state} tracks the handoff of a task between the core and the BPF
+scheduler: its two low bits encode \textsc{none}, \textsc{queueing}, \textsc{queued}
+or \textsc{dispatching}, and its upper bits hold a queue sequence number (QSEQ).
+Kfuncs are grouped into BTF ID sets registered per program type~\cite{bpf-kfuncs-doc},
+and a filter (\kfb{scx\_kfunc\_context\_filter}) decides at load time which sets each
+callback may use. The verifier~\cite{bpf-verifier-doc} thus enforces calling
+context and argument types. It also tracks scalar values and ranges, but it does not
+enforce the sched\_ext-specific validity predicates studied here, such as ``a possible
+CPU'' or ``an existing DSQ id'', and it does not see what the kernel does after the call.
+
+\paragraph{LLVM IR.}
+LLVM IR~\cite{llvm-cgo04,llvm-langref} is a typed SSA form~\cite{cytron-ssa}. At
+\texttt{-O2}, inlined helpers survive only in DWARF inlining chains~\cite{llvm-debug};
+atomics and \kf{WARN} are inline assembly, and static keys \kf{asm goto} branches.
+
+\paragraph{Related work.}
+Metacompilation~\cite{engler-mc} and deviant-behavior inference~\cite{engler-deviant}
+check or infer systems rules such as ``lock before access''. RacerX~\cite{racerx}
+and Locksmith~\cite{locksmith} correlate locks with data through lockset analysis.
+lockdep~\cite{lockdep-doc} validates
+lock usage at run time in debug kernels. For BPF, PREVAIL~\cite{prevail} analyzes
+untrusted programs by abstract interpretation, and Agni~\cite{agni} verifies the
+verifier's range analysis, both about the BPF program rather than the kernel functions it
+calls. Lozi et al.~\cite{lozi-wasted} showed that scheduler invariants break in practice,
+Ipanema~\cite{ipanema} proves work conservation for DSL-written schedulers, and
+ghOSt~\cite{ghost} delegates scheduling to user space. Our lockset and guard analyses follow
+classic designs, applied to the kernel side of the sched\_ext kfunc interface with
+obligation-level specifications and optimized IR.

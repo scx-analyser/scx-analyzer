@@ -1,0 +1,137 @@
+\section{Correctness Arguments}
+\label{sec:correctness}
+
+We have not proved the analyzer sound as a whole. This section states exactly what
+the historical guard witnesses establish and on which premises.
+
+\paragraph{A graph property.}
+Let $G=(V,E)$ be the CFG that a producer rebuilds from the IR of one function, with
+entry $s$. Let $w\in V$ be the block of a relevant access and $e\in E$ the
+\emph{success edge} of a required check. $G\setminus e$ denotes $G$ without $e$.
+
+\begin{proposition}
+\label{prop:cut}
+If $w$ is reachable from $s$ in $G$ but not in $G\setminus e$, then every path
+from $s$ to $w$ in $G$ traverses $e$.
+\end{proposition}
+\begin{proof}
+Suppose a path $\pi$ from $s$ to $w$ in $G$ avoids $e$. All edges of $\pi$ are in
+$G\setminus e$, so $\pi$ is a path from $s$ to $w$ in $G\setminus e$, a contradiction.
+\end{proof}
+
+With several checks, the test is applied to each success edge, so every path to $w$
+traverses all of them. The producer also checks that no failure successor reaches $w$.
+Both are breadth-first reachability queries on the whole rebuilt CFG (an edge to an
+unknown block aborts), and the same test with a defining block removed shows that SSA
+definitions dominate their uses. The \emph{structural prefixes} we report are a bounded
+enumeration of entry-to-access block sequences used as a test oracle: CFG paths, not
+observed or even feasible executions.
+
+\paragraph{From graph property to kernel claim.}
+For the supported historical producers (CPU-argument guards of \kf{kick\_cpu},
+\kf{cpuperf\_set} and the idle kfuncs, including the C9/C10 scopes), the proposition
+supports a kernel-level statement only under five premises, which each producer checks or
+records as a limitation.
+\textbf{P1 CFG fidelity:} all supported terminators and successors are rebuilt, unknown
+ones abort, and both successors of the two recognized jump labels are kept.
+\textbf{P2 Predicate semantics and polarity:} the branch is the intended check and $e$
+is its success side; producers match the exact compare/branch instructions and their
+source lines, and fix which successor is success. Inverted-branch mutants are rejected
+(\S\ref{sec:eval-robust}).
+\textbf{P3 SSA and object binding:} the checked value computes the access address
+through def-use chains whose definitions dominate their uses.
+\textbf{P4 Access inventory:} every instruction of the analyzed function that the field
+resolver attributes to the obligation's field, or that carries its source line, is found
+and proved separately, since one source write may compile to several stores. Writes inside
+callees are not inventoried; they fall under P5.
+\textbf{P5 Explicit unsupported effects:} known helper calls on access-reaching paths keep
+unresolved memory, lock and hidden-access effects, unreviewed calls or assembly there are
+rejected, and
+\kf{scx\_error} is never assumed to terminate.
+Under P1--P5: \emph{in this exact IR, under normal execution, and within the analyzed
+scope, every execution of the access is preceded on its path by a successful check of the
+same value}. The scope is the analyzed function and its access inventory; for C10 it is
+only the direct \kf{select\_cpu} path, not the indirect selector. This historical claim
+says nothing about locking, interference, faults, other paths or other builds.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  font=\scriptsize,
+  blk/.style={draw, rounded corners=1.5pt, align=center, inner sep=2pt, minimum height=5mm, fill=white},
+  st/.style={blk, fill=black!12, very thick},
+  ex/.style={blk, dashed, inner sep=3pt, dash pattern=on 2pt off 1.5pt},
+  ar/.style={-{Stealth[length=3.5pt]}},
+  req/.style={-{Stealth[length=3.5pt]}, very thick},
+  node distance=3mm and 4mm]
+  \node[blk] (entry) {entry; \kf{sch}, \kf{perf} checks};
+  \node[blk, below=of entry] (rng) {$0\le\kf{\%cpu}<\kf{nr\_cpu\_ids}$?};
+  \node[blk, below=of rng] (pos) {\kf{cpu\_possible(\%cpu)}?};
+  \node[blk, below=of pos] (lk) {\kf{locked\_rq \&\& rq!=locked\_rq}?};
+  \node[blk, below=5mm of lk, xshift=-14mm] (acq) {\kf{!locked\_rq}:\\\kf{rq\_lock\_irqsave(rq)}};
+  \node[st, below=of acq] (s1) {store \#142};
+  \node[st, below=5mm of lk, xshift=16mm] (s2) {store \#198\\(rq held by caller)};
+  \node[ex, right=7mm of rng] (fail) {error;\\skip writes};
+  \node[ex, right=4mm of lk] (err2) {error;\\return};
+  \node[blk, below=of s1, xshift=14mm] (exit) {exit};
+  \draw[ar] (entry) -- (rng);
+  \draw[req] (rng) -- node[left, font=\tiny]{$e_1$: in range} (pos);
+  \draw[req] (pos) -- node[left, font=\tiny]{$e_2$: possible} (lk);
+  \draw[ar] (rng) -- node[above, font=\tiny]{fail} (fail);
+  \draw[ar] (pos.east) -| node[pos=0.25, below, font=\tiny]{fail} (fail.south);
+  \draw[ar] (lk) -- node[above, font=\tiny]{yes} (err2);
+  \draw[ar] (lk) -- node[left, font=\tiny, pos=0.45]{no, none held} (acq);
+  \draw[ar] (lk) -- node[right, font=\tiny, pos=0.45]{no, same rq} (s2);
+  \draw[ar] (acq) -- (s1);
+  \draw[ar] (s1) -- (exit);
+  \draw[ar] (s2) -- (exit);
+  \draw[ar] (fail.east) -- ++(2mm,0) |- (exit.east);
+\end{tikzpicture}
+\caption{Simplified CFG of \kf{scx\_bpf\_cpuperf\_set} in the pinned IR (36 blocks and
+57 edges in full). The source write \kf{rq->scx.cpuperf\_target = perf} (\extc{}:9458)
+compiles to two stores; dashed boxes are \kf{scx\_error} exits. Removing either success edge $e_1$ or $e_2$ makes
+\emph{both} unreachable, and both addresses derive from the checked SSA value \kf{\%cpu}.}
+\label{fig:cpuperf}
+\end{figure}
+
+\paragraph{Worked example: \kf{scx\_bpf\_cpuperf\_set}.}
+The kfunc checks \kfb{ops\_cpu\_valid(sch, cpu, NULL)} at 9436 and writes
+\kf{rq->scx.cpuperf\_target} at 9458 (Figure~\ref{fig:cpuperf}). If the caller holds a different
+rq, it reports and returns (9444--9446). If it holds none, it takes the target rq's lock (9453). In
+the IR, the check becomes a range branch and a possible-mask branch, and the write becomes
+store \#142 on the self-locking path and store \#198 on the caller-locked path. The producer
+applies Proposition~\ref{prop:cut} to each store and each success edge: all four removals
+make the store unreachable, and no failure successor reaches either store (P1, P2).
+For P3, it follows \kf{\%cpu} through the non-negative extension, the per-CPU offset
+table, the \kf{runqueues} arithmetic and each field GEP. Because \kf{\%cpu} is an immutable SSA value,
+the store uses the same integer that passed the range test. The possible-mask test, by
+contrast, reads kernel state (\kfb{\_\_cpu\_possible\_mask}); its persistence until the
+store is not shown, only that it passed on the path. P4 requires both stores: a witness for \#142 (40
+prefixes) says nothing about \#198 (5). P5 leaves the effects of
+\kf{rq\_lock\_irqsave} and \kfb{cpufreq\_update\_util} unresolved, which is why the I1 locking
+obligation for the same access remains \unk{}. The CPU check is proved, but the lock
+protection is not.
+
+\paragraph{Idle mask.}
+The atomic \kfb{test\_and\_clear\_bit} (\kf{ext\_idle.c}:109) in
+\kfb{scx\_bpf\_test\_and\_clear\_cpu\_idle} is reachable only through the success edges of
+\kfb{check\_builtin\_idle\_enabled} and both \kf{ops\_cpu\_valid} branches (28 blocks, 105
+prefixes). Here historical and persistent truth differ: the first check reads a mutable static
+key that may change before the store. C9 establishes the same checks for the two SMT-mask
+writes (lines 103, 105); the pair is classified only because all three writes are covered.
+
+\paragraph{The conditional CAS (C8).}
+C8 combines the edge-removal test with the semantics of one instruction. The CAS lies in
+\kfb{flush\_dispatch\_buf}, where \kf{finish\_dispatch} is inlined into a loop over buffer
+entries (25 blocks, 38 edges). The proof uses a single-entry graph (25 blocks, 36 edges)
+that removes the two edges leaving \kf{finish\_dispatch.exit}: the loop may continue with
+a \emph{different} entry, so reachability is scoped to the current entry, not to the
+whole loop. \kf{lock cmpxchgq} on \kf{ops\_state} with expected value $x$ (the loaded word)
+succeeds iff memory equals $x$ at that instant. Within that scope, every path to the
+CAS passes three success edges: the state bits of $x$ are \textsc{queued}, its QSEQ equals the
+buffered entry's, and the task belongs to this scheduler. Hence
+\emph{if} the CAS succeeds, the replaced word was \textsc{queued} with that QSEQ, and the new
+word is \textsc{dispatching} with QSEQ zero, under any interleaving. The three checks are historical: the
+witness does not show that scheduler identity, task lifetime or buffer coherence still hold
+at or after the CAS, that the CAS ever succeeds, or that the CPU owns the
+task afterwards. These are the open I2 premises.
