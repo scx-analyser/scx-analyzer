@@ -67,6 +67,8 @@ Adem Abdelbaki \quad Kasbane Haytam \quad Houssameddine Abous \quad Othmane HOUS
 \input{sections/conclusion}
 
 \small
+\let\oldthebibliography\thebibliography
+\renewcommand{\thebibliography}[1]{\oldthebibliography{#1}\setlength{\itemsep}{0pt plus 0.5pt}}
 \bibliographystyle{abbrv}
 \bibliography{refs}
 

@@ -3,15 +3,13 @@
 
 The checker connects obligations to evidence under one rule: \emph{a result is
 stronger than \unk{} only if every premise is established by an identified artifact}.
-A missing fact is never read as missing protection, and a fact about one access never
-stands for a family.
+A fact about one access never stands for a family.
 
 \paragraph{Evidence and provenance.}
 Every result keeps three things apart: the \emph{obligation} (root, function, field, operation, object, site), the
 \emph{observed fact}, and its \emph{coverage}, i.e.\ the paths, conjuncts and alternatives
-actually assessed. It also records where its evidence comes from: the kernel commit, source lines and call
-path, and fingerprints of the graph and catalog, plus the configuration and IR for
-build-specific claims. Evidence about a different kernel or build is rejected, and an unsupported
+actually assessed. It also records the provenance of its evidence: kernel commit, source lines, call path,
+and fingerprints of the graph, catalog, configuration and IR. Evidence about a different kernel or build is rejected, and an unsupported
 subject becomes \unk{} with a reason (opaque callee, aliasing, budget cut, missing
 provenance).
 
@@ -21,9 +19,8 @@ callback it records the permitted BTF sets (derived from \kfb{scx\_kf\_allow\_fl
 and the context filter), the program types, the kfunc flags and the locks held at entry.
 A kfunc that belongs to two sets is permitted if \emph{any} membership allows the caller,
 and \textsc{denied} only if the membership inventory is complete and every alternative
-denies it. For compiled BPF schedulers, the model reads ELF sections, \kf{struct\_ops}
-attachments and kfunc relocations, resolves the BTF targets, and applies the v7.1 policy
-to binaries whose build provenance can be verified. Two predictions frozen before we inspected the
+denies it. It also applies to compiled BPF schedulers with verified provenance, through their
+\kf{struct\_ops} attachments and kfunc relocations. Two predictions frozen before we inspected the
 outcomes (\kfb{scx\_bpf\_dsq\_move\_to\_local}: \textsc{denied} from \kf{ops.enqueue},
 \textsc{allowed} from \kf{ops.dispatch}) matched a later replay; this shows consistency on
 two cases, not generalization. \emph{Modeled calling permission is not verifier
@@ -33,14 +30,12 @@ acceptance}, and it says nothing about the state a kfunc modifies.
 The lockset analysis maps explicit lock identities (the lock of \kf{dst\_rq},
 \kf{\&dsq->lock}) to \{\textsc{held}, \textsc{not\_held}, \unk\}, with \unk{} as the
 default. A policy binds a function, field and access kind to the locks it requires, and
-multiple requirements are conjunctive. An unconditional lock sets \textsc{held} and an
-unlock sets \textsc{not\_held}. Confirmed direct calls are analyzed context-sensitively
+multiple requirements are conjunctive. Confirmed direct calls are analyzed context-sensitively
 with the caller's state, while indirect calls and opaque effects invalidate the affected
 facts. \emph{A lockdep assertion is checked as a precondition but never acquires a lock.}
 At function exit, states are joined per lock and a fact survives only if all exits agree;
 a lock taken inside a callee does not escape as \textsc{held} merely because no unlock was
-seen, since \kf{guard()} cleanup may release it. A deterministic work budget bounds the
-analysis, and exhausting it yields \unk{}. An access is \textsc{protected} only if every
+seen, since \kf{guard()} cleanup may release it. An access is \textsc{protected} only if every
 required lock is \textsc{held}. The analysis is \emph{not} an automatic verifier of
 real-kernel locking: without CFG and alias information, real lock obligations stay \unk{}.
 
@@ -74,8 +69,8 @@ mechanism has independent positive evidence, \textsc{excluded} if every alternat
 exhaustively ruled out, and \unk{} otherwise. An access is classified \textsc{static},
 \textsc{runtime} or \textsc{both} by its established contributors, and \textsc{none}
 (unenforced) only if everything is excluded; any gap or partially protected path yields
-\unk{}. \kf{WARN} and lockdep count as detection only, an \kf{scx\_error} is preventive
-only with control-flow evidence, and catalog mechanisms are never copied into
+\unk{}. As in \S\ref{sec:catalog}, \kf{WARN} and lockdep only detect, an \kf{scx\_error}
+prevents only with control-flow evidence, and catalog mechanisms are never copied into
 observations.
 A kfunc--family pair is classified only if \emph{every applicable rule} is discharged,
 since one undischarged lock obligation would make a ``static'' label wrong. Context rules
