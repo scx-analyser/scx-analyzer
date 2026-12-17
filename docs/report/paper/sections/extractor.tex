@@ -2,50 +2,54 @@
 \label{sec:extractor}
 
 \paragraph{Why optimized IR.}
-We analyze the code that actually runs. A script exports the pinned commit with
-\kf{git archive}, configures it with sched\_ext, BTF, lockdep and \kf{SCHED\_CORE}, and
-emits IR for the two translation units that contain \extc{}, \kf{ext\_idle.c} and
-\kf{core.c}. The build uses clang 18.1.3 at the kernel's normal \texttt{-O2}, for x86-64 with
-\kf{NR\_CPUS=64}. A manifest records the commit, compiler, and \kf{.config} and IR hashes.
-Optimized IR exposes the transformations of this build (inlining, merged branches, jump
-labels) and the physical loads and stores that implement each source access, which source
-code and unoptimized IR do not show.
+The kernel is always compiled with optimization, normally at \texttt{-O2}, where the
+compiler inlines most static helpers, merges branches and turns some checks into jump
+labels. Optimized IR shows these transformations and the loads and stores behind each
+source access, which neither the source nor unoptimized IR shows. We compile the pinned
+v7.1 kernel with clang 18.1.3 at \texttt{-O2} for x86-64 (\kf{NR\_CPUS=64}), with
+sched\_ext, BTF, lockdep and \kf{SCHED\_CORE} enabled, and emit IR for the two
+translation units that contain \extc{}, \kf{ext\_idle.c} and \kf{core.c}. A manifest
+records the commit, the compiler and the configuration and IR hashes, so a graph is
+only compared with the build it comes from.
 
 \paragraph{Call graph and inlining.}
-The extractor, written in Python over textual IR, starts at the 59 kfunc roots and
-follows direct calls. Because most static helpers have no out-of-line body at
-\texttt{-O2}, it replays each instruction's DWARF inlining chain and turns every inline
-expansion into a call edge at its call-site line. Generic header code
-(\kf{list\_add}, \kf{atomic\_*}, \kf{cpumask\_set\_cpu}) and lock wrappers are folded into their
-callers. Functions outside sched\_ext become body-less \emph{boundary} nodes.
-Indirect calls through \kf{ops} or \kf{sched\_class} slots are kept but not resolved.
+The extractor, a Python program over textual IR, starts from the 59 kfuncs and follows
+direct calls. Since most helpers have no separate body at \texttt{-O2}, we recover them
+from DWARF, which records for each instruction the chain of inlined calls it comes
+from; each inlined expansion becomes a call edge at its original call site. Generic
+header code (\kf{list\_add}, \kf{atomic\_*}, \kf{cpumask\_set\_cpu}) and lock wrappers
+are folded into their callers. Functions outside sched\_ext become body-less
+\emph{boundary} nodes, and indirect calls through \kf{ops} or \kf{sched\_class} slots
+are recorded but not resolved.
 
 \paragraph{Fields and events.}
-Pointers are resolved to a structure and field through struct GEPs, \kf{container\_of}
-arithmetic, pointer-field loads and typed debug values, with member names taken from DWARF
-(e.g.\ \kf{rq.scx.cpuperf\_target}). Unknown pointers stay unattributed. Each node
-carries ordered events: calls, writes and atomics with their object, lock and unlock
-events with their class and argument, lockdep assertions, errors, \kf{WARN}s and guards.
-Macros are recognized by expansion (e.g.\ a \kf{WARN} is \kf{ud2} plus a bug-table
-entry). A conditional
-branch is a \emph{guard} if one side returns, raises \kf{scx\_error}, jumps out or
-assigns a fallback, including inside inlined callees and on \kf{callbr} branches. Other
-events inside a branch carry its condition.
+The extractor traces each pointer back to a structure member through field offsets
+(GEPs), \kf{container\_of} arithmetic, pointer-field loads and typed debug values, with
+names from DWARF (e.g.\ \kf{rq.scx.cpuperf\_target}); a pointer it cannot type is left
+unattributed. Each node carries ordered events: calls, writes and atomics with their
+field, lock and unlock events with their class and argument, lockdep assertions,
+\kf{scx\_error} calls and \kf{WARN}s. Macros are recognized by their expansion (a
+\kf{WARN} is a \kf{ud2} with a bug-table entry). A conditional branch is a
+\emph{guard} when one side returns, raises \kf{scx\_error}, leaves the function or
+assigns a fallback, also inside inlined helpers and on jump-label (\kf{callbr})
+branches. Other events under a branch carry its condition; in
+\kf{scx\_bpf\_cpuperf\_set}, the write to \kf{cpuperf\_target} carries
+\kf{ops\_cpu\_valid(sch, cpu, NULL)}.
 
 \paragraph{Output.}
 The v7.1 graph has 199 nodes (59 kfunc, 98 internal, 10 boundary, 32 external) and
 367 call edges. Its 840 events include 202 guards, 98 writes and 17 atomics on 45
 scheduler-state fields, 22 locks, 30 unlocks, 24 lockdep assertions, 44
-\kf{scx\_error} and 36 \kf{WARN} sites. Extraction takes about 10\,s. Re-running it
-(default depth 12) on the released IR regenerates the published graph byte for byte,
-on Linux, provided the pinned tree is placed at the source root recorded in the IR's debug info.
+\kf{scx\_error} and 36 \kf{WARN} sites. Extraction takes about 10\,s, and re-running
+it on the published IR reproduces the graph byte for byte when the pinned tree is at
+the path recorded in the debug information (\S\ref{sec:repro}).
 
-\paragraph{What the graph is not.}
-It is an \emph{annotated call graph}, not a CFG. Conditions are recorded for
-\kf{if}/\kf{else}, but not for \kf{switch}, \kf{?:} or loops. Event order (source position)
-does not imply dominance, inline copies of a helper share one node, writes through
-untyped pointers (list neighbors, $\phi$s) are unattributed, and atomic and \kf{WARN}
-detection rely on x86-64 assembly. Another compiler, optimization level or configuration
-can change what is inlined, which branches survive and which fields resolve. The checker
-therefore never infers protection from event order, and rebuilds the CFG from IR when it
-needs control flow (\S\ref{sec:checker-ir}).
+\paragraph{Limitations.}
+The result is an \emph{annotated call graph}, not a CFG. Conditions are recorded for
+\kf{if}/\kf{else} but not for \kf{switch}, \kf{?:} or loops, and source order does not
+imply dominance. Inlined copies of a helper share one node, writes through untyped
+pointers (list neighbors, $\phi$s) are unattributed, and atomic and \kf{WARN} detection
+relies on x86-64 assembly. Another compiler, optimization level or configuration can
+change what is inlined, which branches survive and which fields resolve. The checker
+therefore never infers protection from event order, and rebuilds the CFG from IR when
+it needs control flow (\S\ref{sec:checker-ir}).

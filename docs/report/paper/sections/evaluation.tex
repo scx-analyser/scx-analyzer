@@ -111,18 +111,19 @@ while the tool's evidence concerns \kf{ops\_cpu\_valid}. The other 19 target unc
 \paragraph{Extractor fidelity.}
 A fixture written by hand from the source, independently of the extractor, lists 108
 facts on 27 nodes along the paths of \kf{dsq\_insert}, \kf{dsq\_move\_to\_local} and
-\kf{kick\_cpu}. The extractor reproduces 103 (same line, and same callee or field). All five misses are DSQ list
-writes through untyped neighbor pointers. This is agreement on a sample, not whole-graph
-recall.
+\kf{kick\_cpu}. The extractor reproduces 103 (same line, and same callee or field); the
+five misses are all DSQ list writes through untyped neighbor pointers. This is agreement
+on a sample, not whole-graph recall.
 
 \paragraph{Robustness.}
-We mutated one input at a time (graph, catalog, pinned source or IR) and re-ran the
-classifier with the hash pin redirected so that semantic checks decide. In all 14
-applicable mutants the classifier withdrew exactly the target pairs whose supporting
-evidence was invalidated (e.g.\ a CPU check removed or inverted in the IR). The two neutral controls changed nothing, no mutant added a pair, and
-the three inapplicable mutants still removed pairs whose evidence re-checks the mutated
-input. This is
-targeted evidence that premises are checked, not a soundness guarantee.
+We modified one input at a time (graph, catalog, pinned source or IR) and re-ran the
+classifier with the hash check bypassed, so that only its semantic checks could reject
+the change. In all 14 mutants that target a classified pair, it withdrew exactly the
+pairs whose evidence was invalidated, e.g.\ after a write injected into
+\kf{scx\_bpf\_now}, \kf{I1.any.context} marked draft (16 pairs), or a CPU check removed
+or inverted in the IR. The two neutral controls changed nothing, no mutant added a pair,
+and the three mutants without a target still removed pairs whose evidence re-reads the
+modified input. This shows that premises are checked; it is not a soundness guarantee.
 
 \paragraph{Reproducibility and portability.}
 Re-scoring and graph regeneration from the released artifacts reproduce the committed
