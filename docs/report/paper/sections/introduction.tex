@@ -10,13 +10,13 @@ CPUs also use: dispatch-queue (DSQ) lists and counters, runqueue fields, a task'
 such state.
 
 The BPF verifier~\cite{bpf-verifier-doc} checks the BPF program and, through kfunc
-registration sets~\cite{bpf-kfuncs-doc}, \emph{where} each kfunc may be called. It
-does not reason about the kernel side of the call. Kernel code decides whether a DSQ
-lock is held before a task is linked, whether the task is owned before its state changes,
-and whether a CPU number supplied by the scheduler is checked before it indexes a
-bitmap. The mechanisms (locks, compare-and-swap, guards, the \kf{scx\_error()} ejection path)
-sometimes prevent a violation and sometimes, like \kf{WARN\_ON} or lockdep, only detect it.
-They are documented nowhere together and change between releases.
+registration sets~\cite{bpf-kfuncs-doc}, \emph{where} each kfunc may be called. What
+happens inside the call is left to the kernel: it must hold a DSQ's lock before linking a
+task into it, own a task before changing its state, and check a CPU number supplied by
+the scheduler before using it to index a bitmap. The mechanisms involved (locks,
+compare-and-swap, guards, the \kf{scx\_error()} ejection path) sometimes prevent a
+violation and sometimes, like \kf{WARN\_ON} or lockdep, only detect it. They are not
+documented together, and they change between releases.
 
 We ask three questions. \textbf{RQ1:} Which invariants govern scheduler-state
 modifications through sched\_ext kfuncs, and how does the kernel enforce them?
@@ -24,33 +24,32 @@ modifications through sched\_ext kfuncs, and how does the kernel enforce them?
 these mechanisms from the compiled kernel? \textbf{RQ3:} How accurate, complete,
 robust and reproducible is that analysis?
 
-RQ2 is hard because relevant writes sit deep behind inlined helpers, locks are released
+RQ2 is hard because the relevant writes sit deep behind inlined helpers, locks are released
 by scoped cleanup, guards hide in inlined predicates and jump labels, and ownership is a
-protocol on one atomic word. Matching names or source order would report protection that
-does not exist. \tool{} abstains instead: every result is tied to hashed sources, IR and
-configuration, and a missing fact is \unk{}, never a violation.
+protocol on a single atomic word. An analysis that matched names or source order would
+report protection that does not exist. \tool{} is therefore designed to abstain: every
+result is tied to hashed sources, IR and configuration, and a missing fact yields \unk{},
+never a violation.
 
 \paragraph{Contributions.}
-(1)~A manually verified catalog for Linux v7.1: three invariant families, 35
-rules and 100 obligations binding each protected access to its sites, locks,
-predicates and failure behavior, and separating prevention from detection
-(\S\ref{sec:catalog}).
+(1)~A manually verified catalog for Linux v7.1: three invariant families, 35 rules and
+100 obligations that bind each protected access to its sites, locks, predicates and
+failure behavior, and that separate prevention from detection (\S\ref{sec:catalog}).
 (2)~An extractor that rebuilds an inlining-aware, field-annotated call graph from
 optimized LLVM IR (\S\ref{sec:extractor}).
-(3)~Context, lockset, guard and ownership analyses and a family-level enforcement
-classifier whose results are recomputed from pinned artifacts before scoring
+(3)~Context, lockset, guard and ownership analyses, and an enforcement classifier whose
+family-level results are recomputed from the recorded inputs before scoring
 (\S\ref{sec:checker}).
-(4)~A proof argument for historical guard validation on IR, instantiated for three CPU-argument
-checks (\S\ref{sec:correctness}).
+(4)~A correctness argument for historical guard validation on IR, instantiated for three
+CPU-argument checks (\S\ref{sec:correctness}).
 (5)~An evaluation against a generated reference, 44 kernel tests and targeted mutations
 (\S\ref{sec:eval}).
 
-The principal result is deliberately narrow: \tool{} classifies the enforcement of 27 of
-the 80 reference pairs where the invariant holds, agrees on every mechanism it reports,
-decides no safety verdict and covers no ownership pair (Figure~\ref{fig:arch}).
-Section~\ref{sec:catalog} presents the manual invariant analysis, Sections~\ref{sec:extractor}--\ref{sec:correctness}
-the program analysis, and Section~\ref{sec:eval} applies it to all 177 kfunc--family
-pairs and explains every unresolved one.
+Our main result is deliberately narrow. \tool{} classifies the enforcement of 27 of the
+80 reference pairs where the invariant holds and agrees with the reference on every
+mechanism it reports, but it decides no safety verdict and covers no ownership pair.
+Figure~\ref{fig:arch} shows the pipeline, and Section~\ref{sec:eval} explains every
+unresolved pair.
 
 \begin{figure}[t]
 \centering
@@ -60,13 +59,13 @@ pairs and explains every unresolved one.
   art/.style={draw, align=center, inner sep=2pt, fill=gray!12, text width=25mm},
   ar/.style={-{Stealth[length=4pt]}, semithick},
   node distance=4mm and 6mm]
-  \node[art] (src) {Linux v7.1 source (\kf{8cd9520d})};
+  \node[art] (src) {Linux v7.1 source};
   \node[box, below=of src] (cat) {\textbf{Catalog} (manual)\\59 kfuncs, 35 rules, 100 obligations};
   \node[art, below=of cat] (gt) {Reference table: 177 kfunc--family pairs};
   \node[box, right=of src] (ir) {\textbf{IR build}\\clang 18.1.3, \texttt{-O2}};
   \node[box, below=of ir] (ext) {\textbf{Extractor}\\199 nodes, 840 events};
-  \node[box, below=of ext] (chk) {\textbf{Checker}\\C2--C5 analyses,\\C8--C10 IR witnesses};
-  \node[box, below=of chk] (cls) {\textbf{Classifier} (C6/C7)\\static, runtime, both, \unk};
+  \node[box, below=of ext] (chk) {\textbf{Checker}\\context, lockset, guard,\\ownership; IR witnesses};
+  \node[box, below=of chk] (cls) {\textbf{Classifier}\\static, runtime, both, \unk};
   \node[box, below=of gt, yshift=-7mm] (score) {\textbf{Scoring}\\recompute, then compare};
   \node[box, below=of score] (vm) {\textbf{Kernel tests}\\44 schedulers in a VM};
   \draw[ar] (src) -- (cat);
@@ -81,9 +80,9 @@ pairs and explains every unresolved one.
   \draw[ar] (gt) -- (score);
   \draw[ar] (vm) -- (score);
 \end{tikzpicture}
-\caption{The \tool{} pipeline. The catalog feeds
-both the checker and the reference table, so the two share a specification
-(\S\ref{sec:eval-threats}). The IR witnesses read the IR directly. Scoring admits a family
-result only after recomputing it from pinned artifacts.}
+\caption{The \tool{} pipeline. The catalog feeds both the checker and the reference
+table, so the two share a specification (\S\ref{sec:eval-threats}). The IR witnesses read
+the IR directly. Scoring admits a family result only after recomputing it from the recorded
+inputs.}
 \label{fig:arch}
 \end{figure}

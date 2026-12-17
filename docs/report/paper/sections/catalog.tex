@@ -1,29 +1,28 @@
 \section{Manual Invariant Analysis}
 \label{sec:catalog}
 
-All facts refer to Linux v7.1, commit \kf{8cd9520d35a6}. Bare line numbers refer to
-\kf{kernel/sched/ext.c}.
+All facts refer to Linux v7.1 at the commit given in \S\ref{sec:repro}. Bare line
+numbers refer to \kf{kernel/sched/ext.c}.
 
 \paragraph{Scope and terminology.}
-An inventory script reads the BTF kfunc sets from the pinned commit's Git objects
-(refusing a modified tree) and finds 59 kfuncs in seven sets. Since the verifier already
-enforces calling context, the catalog targets what must hold \emph{after} a call is
-accepted, for writes to state other CPUs observe: DSQ lists and counters,
-\kf{ops\_state}, \kf{holding\_cpu}, \kf{rq->scx} fields and kick masks. We
-distinguish five levels. An \textbf{invariant family} (I1--I3) is a class of
+The BTF kfunc sets of v7.1 contain 59 kfuncs in seven sets. Since the
+verifier already enforces calling context, the catalog targets what must hold
+\emph{after} a call is accepted, for writes to state other CPUs observe: DSQ lists and
+counters, \kf{ops\_state}, \kf{holding\_cpu}, \kf{rq->scx} fields and kick masks. An \textbf{invariant family} (I1--I3) is a class of
 property. A \textbf{rule} is one source-level statement in a family, e.g.\
 \kfb{I1.local\_dsq.rq\_lock} (``a local DSQ is modified only under its owning rq's
-lock''). Protection rules carry obligations, and entry-state rules record the locks
-held at callback entry. An \textbf{obligation} binds one access (structure, fields,
+lock''); protection rules carry obligations, and entry-state rules record the locks held
+at callback entry. An \textbf{obligation} binds one access (structure, fields,
 read/write/atomic, and an object instance such as \kf{dst\_rq}) to its
-\textbf{access sites}, i.e.\ the exact store lines. It also lists the required locks and predicates, where each
-predicate is evaluated, what happens on failure (return, fallback, error), and
-example call paths. The scoring unit is the \textbf{kfunc--family pair}: for each of the
-$59\times3=177$ pairs, the reference states whether the family \holds{}, is \na{}, or is
-\unk{}, with the expected class and mechanisms.
-Predicates are \emph{historical}: on every path from the kfunc the check runs, succeeds,
-and checks the value used at the access; that it is \emph{still} true there is not
-claimed (this matters for mutable state such as the idle static key).
+\textbf{access sites}, the exact store lines, and lists the required locks and predicates,
+where each predicate is evaluated, what happens on failure (return, fallback, error) and
+example call paths. The unit of scoring is the \textbf{kfunc--family pair}: for each of
+the $59\times3=177$ pairs, the reference states whether the family \holds{}, is \na{} or
+is \unk{}, with the expected class and mechanisms.
+Predicates are \emph{historical}: on every path from the kfunc, the check runs, succeeds,
+and tests the value later used at the access. We do not claim it is \emph{still} true
+at the access, which matters for mutable state such as the idle static
+key.
 
 \paragraph{I1: execution context and object-specific locking.}
 A user DSQ is protected by its \kf{dsq->lock}, a local DSQ and \kf{rq->scx} fields by
@@ -47,7 +46,8 @@ A CPU, DSQ id or flag word from the BPF program must be validated on every path
 before the write that depends on it. \kf{ops\_cpu\_valid()} requires
 $0\le\textit{cpu}<\kf{nr\_cpu\_ids}$ and \kf{cpu\_possible(cpu)}, and calls
 \kf{scx\_error} otherwise. Guards return early, enclose the write, or substitute a fallback
-object (e.g.\ the global DSQ for an invalid id). No I3 check is static: the verifier does not enforce these CPU and DSQ-id validity predicates, so they are checked at run time.
+object (e.g.\ the global DSQ for an invalid id). No I3 check is static: the verifier does not enforce these CPU and DSQ-id validity
+predicates, so the kernel checks them at run time.
 
 \paragraph{Detection versus prevention.}
 A check \emph{prevents} a violation only if the access cannot execute after the
@@ -63,11 +63,11 @@ misuse without preventing it. FIFO/priority mixing (1562--1564) behaves the same
 
 \paragraph{Construction and reference table.}
 The catalogs were written by hand. A rule is \emph{source-verified} when every cited
-line was checked at the pin, and each obligation records its basis (checked, documented,
-observed or hypothesis). A CI validator checks, e.g., that call paths end at declared sites
-and predicates precede the access. The reference table is
-\emph{generated} from the inventory, the catalogs and a small hand-written file of
-extra call edges, deferred effects and known gaps, and CI fails on drift. It has 318
+line was checked against the v7.1 source, and each obligation records its basis (checked, documented,
+observed or hypothesis). An automated validator checks their consistency, for instance that call paths end at
+declared sites and that predicates precede the access. The reference table is
+\emph{generated} from the inventory, the catalogs and a small hand-written file of extra
+call edges, deferred effects and known gaps, and an automated check fails if the two diverge. It has 318
 rows (177 family, 131 rule and 10 gap rows) citing 186 distinct source lines. A gap row
 is an access no rule covers yet, and it makes its pair \unk{}. Table~\ref{tab:catalog}
 summarizes the result.
