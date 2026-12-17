@@ -52,7 +52,7 @@ static+runtime pair is \kf{scx\_bpf\_locked\_rq}, and the runtime pairs are the 
 checks of \S\ref{sec:correctness}. Coverage is thus concentrated where enforcement is
 simple (no shared writes, or a few dominating guards). The kfuncs that matter
 most, \kf{dsq\_insert}, \kf{dsq\_move} and \kf{dsq\_move\_to\_local}, combine lock handoffs,
-the \kf{ops\_state} protocol and fallback guards, and remain uncovered. 
+the \kf{ops\_state} protocol and fallback guards, and remain uncovered.
 
 \paragraph{Why I2 is 0/8.}
 The eight I2 pairs are the \kf{dsq\_insert}, \kf{dsq\_move} and \kf{dsq\_move\_to\_local}
