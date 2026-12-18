@@ -1,81 +1,91 @@
 \section{Manual Invariant Analysis}
 \label{sec:catalog}
 
-All facts refer to Linux v7.1 at the commit given in \S\ref{sec:repro}. Bare line
-numbers refer to \kf{kernel/sched/ext.c}.
+Our first step is to identify the properties that the kernel relies on when
+executing sched\_ext kfuncs. All observations refer to the v7.1 commit in
+\S\ref{sec:repro}; bare line numbers refer to \kf{kernel/sched/ext.c}.
 
 \paragraph{Scope and terminology.}
-The BTF kfunc sets of v7.1 contain 59 kfuncs in seven sets. Since the
-verifier already enforces calling context, the catalog targets what must hold
-\emph{after} a call is accepted, for writes to state other CPUs observe: DSQ lists and
-counters, \kf{ops\_state}, \kf{holding\_cpu}, \kf{rq->scx} fields and kick masks. An \textbf{invariant family} (I1--I3) is a class of
-property. A \textbf{rule} is one source-level statement in a family, e.g.\
-\kfb{I1.local\_dsq.rq\_lock} (``a local DSQ is modified only under its owning rq's
-lock''); protection rules carry obligations, and entry-state rules record the locks held
-at callback entry. An \textbf{obligation} binds one access (structure, fields,
-read/write/atomic, and an object instance such as \kf{dst\_rq}) to its
-\textbf{access sites}, the exact store lines, and lists the required locks and predicates,
-where each predicate is evaluated, what happens on failure (return, fallback, error) and
-example call paths. The unit of scoring is the \textbf{kfunc--family pair}: for each of
-the $59\times3=177$ pairs, the reference states whether the family \holds{}, is \na{} or
-is \unk{}, with the expected class and mechanisms.
-Predicates are \emph{historical}: on every path from the kfunc, the check runs, succeeds,
-and tests the value later used at the access. We do not claim it is \emph{still} true
-at the access, which matters for mutable state such as the idle static
-key.
+We examine all 59 kfuncs in the seven BTF sets. In addition to calling-context
+requirements enforced by the verifier, we study writes to shared scheduler
+state, including DSQ lists and counters, \kf{ops\_state}, \kf{holding\_cpu},
+\kf{rq->scx} fields and kick masks.
+We group related properties into three \emph{invariant families} (I1--I3).
+Each \emph{rule} expresses one source-level requirement, for example
+\kfb{I1.local\_dsq.rq\_lock}, which requires the owning rq's lock when modifying
+a local DSQ. Protection rules specify \emph{obligations} for individual accesses,
+while entry-state rules describe locks held at callback entry. An obligation
+records the structure, field, access kind and object instance, its exact access
+sites, required locks and predicates, the checks' locations and failure behavior,
+and example call paths. We score each of the $59\times3=177$ kfunc--family pairs.
+The reference records whether the family \holds{}, is \na{} or is \unk{},
+together with expected enforcement classes and mechanisms.
+Argument predicates describe historical validation. Every path from the kfunc
+to the relevant access must pass a successful check of the value used by that
+access. This does not imply that a mutable condition remains true until the
+access, as illustrated by the idle static key.
 
 \paragraph{I1: execution context and object-specific locking.}
-A user DSQ is protected by its \kf{dsq->lock}, a local DSQ and \kf{rq->scx} fields by
-the owning rq's lock, and \kf{ops\_state} by atomics. Lock instances are never
-interchangeable: a callback's rq need not be \kf{task\_rq(p)}. \emph{Example:}
-\kfb{move\_local\_task\_to\_local\_dsq} links a task into a local DSQ (2262--2267)
-and only \emph{asserts} its locks with lockdep (2256--2257). The production
-protection is that its caller \kfb{consume\_dispatch\_q} takes \kf{dsq->lock} (2525)
-while the dispatching rq is held.
+The required protection depends on the object. A user DSQ requires
+\kf{dsq->lock}, whereas a local DSQ and \kf{rq->scx} fields require the owning
+rq's lock. The \kf{ops\_state} word uses atomic operations. Holding one rq's
+lock does not establish that another rq is protected, since a callback's rq
+need not equal \kf{task\_rq(p)}. For example,
+\kfb{move\_local\_task\_to\_local\_dsq} links a task into a local DSQ
+(2262--2267) and asserts the required locks with lockdep (2256--2257).
+The actual protection comes from \kfb{consume\_dispatch\_q}, which acquires
+\kf{dsq->lock} (2525) while the dispatching rq is held.
 
 \paragraph{I2: task ownership and legal state transitions.}
-A writer must own the task, and ownership fields change only along legal edges.
-\emph{Example:} \kf{finish\_dispatch} drops a dispatch request if the QSEQ recorded at
-insert time no longer matches (2708--2709), then claims the task with
-\kf{try\_cmpxchg} \textsc{queued}$\to$\textsc{dispatching} (2724). By contrast,
-\kfb{scx\_set\_task\_state()} only \kf{WARN}s on an illegal lifecycle edge (752--753)
-and writes the new state anyway (755--756), so that rule is \emph{unenforced} at that site.
+Modifying a task requires ownership, and ownership fields must follow legal
+transitions. \kf{finish\_dispatch}, for example, discards a request if its saved
+QSEQ no longer matches (2708--2709). It then attempts to claim the task using
+\kf{try\_cmpxchg} from \textsc{queued} to \textsc{dispatching} (2724).
+Not every check enforces its rule. \kfb{scx\_set\_task\_state()} warns about an
+illegal lifecycle transition (752--753) but still writes the new state
+(755--756), leaving the rule unenforced at that site.
 
 \paragraph{I3: argument validation before relevant accesses.}
-A CPU, DSQ id or flag word from the BPF program must be validated on every path
-before the write that depends on it. \kf{ops\_cpu\_valid()} requires
-$0\le\textit{cpu}<\kf{nr\_cpu\_ids}$ and \kf{cpu\_possible(cpu)}, and calls
-\kf{scx\_error} otherwise. Guards return early, enclose the write, or substitute a fallback
-object (e.g.\ the global DSQ for an invalid id). No I3 check is static: the verifier does not enforce these CPU and DSQ-id validity
-predicates, so the kernel checks them at run time.
+Values supplied by BPF, such as CPU identifiers, DSQ identifiers and flags,
+must be validated on every path before dependent writes. For example,
+\kf{ops\_cpu\_valid()} checks $0\le\textit{cpu}<\kf{nr\_cpu\_ids}$ and
+\kf{cpu\_possible(cpu)}, calling \kf{scx\_error} on failure. The kernel may
+return early, conditionally perform a write, or select a fallback object
+such as the global DSQ for an invalid identifier. The verifier does not enforce these CPU and DSQ-id predicates;
+the kernel checks them at runtime.
 
 \paragraph{Detection versus prevention.}
-A check \emph{prevents} a violation only if the access cannot execute after the
-check fails. We count \kf{kfunc\_set} and \kf{verifier} as static mechanisms,
-\kf{lock}, \kf{atomic}, \kf{guard} and preventive \kf{scx\_error} as runtime
-mechanisms, and \kf{WARN} and lockdep as detection only. \kf{scx\_bpf\_kick\_cpu}
-shows both kinds of check in one function. Its helper checks \kf{ops\_cpu\_valid()} at 8886 and
-returns at 8887, so every path to the kick-mask writes (8919--8926) passes the guard.
-The check for the flag conflict \kf{SCX\_KICK\_IDLE} with \kf{PREEMPT|WAIT} (8909--8910)
-also calls \kf{scx\_error}, but it does not return, so the idle-kick bit is still set. Because
-\kf{scx\_error} only schedules ejection of the scheduler, this check detects the
-misuse without preventing it. FIFO/priority mixing (1562--1564) behaves the same way.
+A check prevents a violation only when a failed check cannot reach the
+relevant access. We classify \kf{kfunc\_set} and \kf{verifier} as static
+mechanisms, and \kf{lock}, \kf{atomic}, \kf{guard} and preventive
+\kf{scx\_error} as runtime mechanisms. We treat \kf{WARN} and lockdep as
+detection only.
+Both behaviors occur in \kf{scx\_bpf\_kick\_cpu}. Its helper calls
+\kf{ops\_cpu\_valid()} at 8886 and returns on failure at 8887, so the kick-mask
+writes (8919--8926) require successful validation. The conflicting flag check
+for \kf{SCX\_KICK\_IDLE} with \kf{PREEMPT|WAIT} (8909--8910) likewise calls
+\kf{scx\_error}, but execution continues and sets the idle-kick bit.
+Since \kf{scx\_error} schedules the scheduler's ejection rather than
+terminating the call immediately, this check detects rather than prevents the
+misuse. The FIFO/priority conflict (1562--1564) behaves similarly.
 
 \paragraph{Construction and reference table.}
-The catalogs were written by hand. A rule is \emph{source-verified} when every cited
-line was checked against the v7.1 source, and each obligation records its basis (checked, documented,
-observed or hypothesis). An automated validator checks their consistency, for instance that call paths end at
-declared sites and that predicates precede the access. The reference table is
-\emph{generated} from the inventory, the catalogs and a small hand-written file of extra
-call edges, deferred effects and known gaps, and an automated check fails if the two diverge. It has 318
-rows (177 family, 131 rule and 10 gap rows) citing 186 distinct source lines. A gap row
-is an access no rule covers yet, and it makes its pair \unk{}. Table~\ref{tab:catalog}
-summarizes the result.
+We build the catalog manually and mark rules as source-verified when all
+cited lines have been checked against v7.1. Each obligation records whether
+its basis is checked, documented, observed or hypothetical. An automated
+validator checks consistency, including whether call paths end at declared
+sites and predicates precede accesses.
+We generate the reference from the inventory, catalogs and supplemental
+descriptions of call edges, deferred effects and known gaps. An automated
+check detects any divergence. The table contains 318 rows (177 family,
+131 rule and 10 gap rows) citing 186 distinct source lines. A gap represents
+an access not yet covered by a rule and leaves its pair \unk{}. Table~\ref{tab:catalog}
+summarizes the catalog and reference.
 
 \begin{table}[t]
 \centering
 \small
-\setlength{\tabcolsep}{2.5pt}
+\setlength{\tabcolsep}{2.4pt}
 \begin{tabular}{@{}lcccccl@{}}
 \toprule
  & Rules & & \multicolumn{3}{c}{Reference pairs} & Class of \\

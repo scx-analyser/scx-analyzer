@@ -2,36 +2,34 @@
 \label{sec:extractor}
 
 \paragraph{Why optimized IR.}
-The kernel is always compiled with optimization, normally at \texttt{-O2}. At this
-level the compiler copies most small helpers into their callers (\emph{inlining}),
-merges branches and rewrites some checks, so the code that runs differs from the C
-source. Optimized IR shows these changes, and it shows which memory each source line
-actually reads and writes. We compile the pinned v7.1 kernel with clang 18.1.3 at
-\texttt{-O2} for x86-64, with sched\_ext, BTF, lockdep and core scheduling enabled,
-and keep the IR of the two compilation units that contain \extc{}, its idle-CPU
-helpers and \kf{core.c}. A manifest records the commit, the compiler and the hashes of
-the configuration and of the IR.
+We analyze optimized IR because the compiled kernel differs from its C
+source. Inlining copies helpers into their callers, while optimization can
+merge branches or rewrite checks. IR makes these transformations explicit and
+allows us to associate memory accesses with source code. We compile v7.1 for
+x86-64 using clang 18.1.3 at \texttt{-O2}, enabling sched\_ext, BTF,
+lockdep and core scheduling. We retain the IR of the two compilation units
+containing \extc{}, its idle-CPU helpers and \kf{core.c}, along with a manifest recording the kernel commit, compiler version, and configuration and IR hashes.
 
 \paragraph{Call graph and inlining.}
-The extractor, a Python program that reads textual IR, starts from the 59 kfuncs and
-follows their calls. Inlining removes most of these calls from the IR, but the debug
-information (DWARF) still records, for every instruction, which inlined function it
-came from. The extractor uses this to put each inlined call back into the graph, at
-its original line. Generic helpers such as list and atomic operations are merged into
-their callers, functions outside sched\_ext are kept as \emph{boundary} nodes without
-a body, and calls through function pointers are recorded but not resolved.
+Our Python extractor starts from the 59 kfuncs and follows their calls
+in textual IR. Although inlining removes call instructions, DWARF debug
+information preserves the origins of inlined instructions. We use this
+information to reconstruct inlined calls at their original source lines.
+Generic list and atomic helpers are merged into their callers; functions
+outside sched\_ext are represented as boundary nodes without bodies.
+Calls through function pointers are recorded but remain unresolved.
 
 \paragraph{Fields and events.}
-For every store, the extractor follows the pointer back to a named structure field,
-such as \kf{rq.scx.cpuperf\_target}; when the type cannot be recovered, the write is
-left unattributed rather than guessed. Each function then gets an ordered list of
-\emph{events}: calls, writes and atomic updates, lock and unlock operations, lockdep
-assertions, \kf{scx\_error} calls and \kf{WARN} sites. A conditional branch is a
-\emph{guard} when one of its sides leaves the normal path: it returns, reports an
-error, jumps out or falls back to a default value. Whether a guard actually prevents
-the access is decided later by the checker (\S\ref{sec:checker}). Events that run
-only under a condition keep it: in \kf{scx\_bpf\_cpuperf\_set}, the write to
-\kf{cpuperf\_target} carries \kf{ops\_cpu\_valid(sch, cpu, NULL)}.
+For each store, we trace the pointer back to a named structure field, such as
+\kf{rq.scx.cpuperf\_target}. If we cannot recover the type, the write remains
+unattributed. The graph annotates each function with calls, writes, atomic
+operations, lock and unlock operations, lockdep assertions, \kf{scx\_error}
+calls and \kf{WARN} sites. We record branches as potential guards when one
+side returns, reports an error, jumps out or selects a fallback. Whether
+such a branch prevents an access is established by the checker
+(\S\ref{sec:checker}). For example, the write to \kf{cpuperf\_target} in
+\kf{scx\_bpf\_cpuperf\_set} is annotated with the condition
+\kf{ops\_cpu\_valid(sch, cpu, NULL)}.
 
 \begin{table}[t]
 \centering
@@ -51,18 +49,18 @@ Events & 840 & \kf{scx\_error} / \kf{WARN} & 44 / 36 \\
 \end{table}
 
 \paragraph{Output.}
-Table~\ref{tab:graph} summarizes the v7.1 graph. Extraction takes about 10\,s, and
-running it again on the published IR reproduces the graph byte for byte
-(\S\ref{sec:repro}).
+Table~\ref{tab:graph} summarizes the extracted graph. Extraction takes about
+10\,s, and repeating it on the published IR reproduces the graph byte for
+byte (\S\ref{sec:repro}).
 
 \paragraph{Limitations.}
-The result is a call graph annotated with events, not a full control-flow graph.
-Conditions are kept for \kf{if}/\kf{else}, but not for \kf{switch}, conditional
-expressions or loops, and the order of events follows the source, which does not
-prove that one event always precedes another. All inlined copies of a helper share
-one node. Writes through untyped pointers, such as list links, stay unattributed, and
-the detection of atomics and \kf{WARN}s depends on x86-64 code. A different compiler,
-optimization level or configuration can change what is inlined, which branches
-survive and which fields resolve. For this reason
-the checker never concludes that an access is protected from event order alone; when
-it needs control flow, it rebuilds it from the IR (\S\ref{sec:checker-ir}).
+An event-annotated call graph is not a complete control-flow graph. The
+extractor retains conditions for \kf{if}/\kf{else}, but not for
+\kf{switch}, conditional expressions or loops. Its source-based event order
+cannot establish that one operation always precedes another. Inlined
+instances share one node, writes through untyped pointers remain
+unattributed, and detecting atomics and \kf{WARN}s depends on x86-64 code.
+Different compilers, optimization levels or configurations can change the
+result. The checker therefore never treats event order alone as proof of
+protection and reconstructs control flow from IR when necessary
+(\S\ref{sec:checker-ir}).

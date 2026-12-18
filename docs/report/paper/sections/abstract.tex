@@ -1,17 +1,21 @@
 \begin{abstract}
 \noindent
-Linux sched\_ext lets a BPF program implement a CPU scheduler by calling \emph{kfuncs},
-kernel functions that read and often modify scheduler state shared across CPUs: dispatch
-queues, runqueue fields and per-task ownership words. The BPF verifier decides where each
-kfunc may be called, but whether the kernel code behind the call holds the right lock, owns
-the task it modifies, or validates the CPU and queue identifiers it receives is left to
-that code. For Linux v7.1 we derive these rules by hand: three invariant families (locking, ownership and state
-transitions, argument validation) with 35 rules and 100 access-level obligations over all
-59 sched\_ext kfuncs, from which we generate a reference for 177 kfunc--family pairs.
-\tool{} recovers an annotated call graph from optimized LLVM IR, runs context, lockset,
-guard and ownership analyses, and classifies enforcement as static, runtime or both only
-when every premise is backed by evidence. It classifies 27 of the 80 reference pairs where
-the invariant holds, agrees with the reference on all 56 mechanisms it reports for them,
-and abstains on the rest. These results describe \emph{how} the kernel enforces an
-invariant, not that it holds: every automatic invariant verdict remains \unk{}.
+Linux sched\_ext allows developers to implement custom CPU schedulers using BPF
+programs. These programs interact with shared scheduler state through kernel
+functions called \emph{kfuncs}. Although the BPF verifier checks the programs
+before they run, the kernel functions themselves must enforce requirements such
+as locking, task ownership and argument validation.
+
+We investigate how the kernel enforces these requirements and whether automated
+analysis can identify the mechanisms involved. We manually study the 59
+sched\_ext kfuncs in Linux v7.1 and construct a reference catalog covering
+three families of invariants. We then develop \tool{}, which extracts a call
+graph from optimized LLVM intermediate representation (IR) and analyzes the
+enforcement mechanisms.
+
+Each reference case relates a kfunc to an invariant family. The tool classifies
+27 of the 80 cases in which our manual analysis finds that the invariant holds. All 56 reported mechanisms agree with the
+reference. The remaining cases are left unresolved because the evidence is
+insufficient. Our results identify how the kernel enforces invariants without
+automatically establishing whether the invariants themselves hold.
 \end{abstract}
