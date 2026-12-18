@@ -1,50 +1,75 @@
 \section{Reproducibility}
 \label{sec:repro}
 
-Every artifact is identified by hash, and \path{docs/reproduce-checker.md} gives the full
-procedure. \emph{Re-scoring the recorded evaluation} needs kernel commit
-\texttt{8cd9520d35a6c38d\allowbreak b6567e97dd93b1f1\allowbreak 1f185dc6}, the IR release
-\kf{ir-v7.1-8cd9520} (SHA-256 \kf{831db4a9\ldots}), eleven pinned source files, the graph
-\path{extractor/out/v7.1.callgraph.json} (canonical \kf{b3015633\ldots}), the catalogs
-(\kf{31dcbd99\ldots}) and the committed execution \path{family-execution-b684a3b.json}
-(\kf{957b1407\ldots}). The scorer \path{validation/scoring/results.py} (with
-\path{--source-dir} and \path{--build-dir}) recomputes every family result and regenerates
-the results table. \emph{Regenerating the analysis} uses \texttt{scxa extract
--{}-no-build} on Linux, with the pinned tree placed at the source root recorded in the IR's
-debug information (extractor README), followed by \kf{python -m checker.execute}
-(exit code 3 is expected because unresolved subjects are retained). \emph{Kernel
-experiments} ran with \kf{validation/vm/} and \kf{validation/harness/}; replaying
-the authenticated CI capture's test objects on its kernel image reproduced all 44
-outcome labels.
+Install Python 3.12 or newer and the dependencies in
+\path{checker/requirements.txt}. Download the IR release
+\kf{ir-v7.1-8cd9520} and obtain the eleven required source
+files from kernel commit
+\texttt{8cd9520d35a6c38d\allowbreak
+b6567e97dd93b1f1\allowbreak 1f185dc6}.
+Follow the download and hash-verification instructions in
+\path{docs/reproduce-checker.md}, Sections 0 and 5.
 
-\section{Limitations}
+Set \kf{SRC} and \kf{IR} to the source and extracted IR
+build directories, respectively. From the repository root, run:
+
+\begin{verbatim}
+python validation/scoring/results.py \
+  --source-dir "$SRC" \
+  --build-dir "$IR" \
+  -o .dist/04-results.md
+\end{verbatim}
+
+The regenerated scores match the published results without
+rebuilding the kernel. The extractor README documents graph
+regeneration on Linux. Replaying the captured test objects
+on their original kernel image reproduced all 44 outcomes.
+
+\section{Limitations and Future Work}
 \label{sec:limits}
 
-(1)~No family safety verdict is decided. (2)~CFGs are rebuilt only by the IR witnesses.
-(3)~Alias and object identity are resolved only for specific patterns, so whether two
-\kf{rq} pointers denote the same runqueue is usually unknown, which blocks most lock
-obligations. (4)~No real I2 path is admitted. (5)~Only historical predicates are proved,
-and persistent truth and cross-CPU interference are out of scope. (6)~Indirect calls and
-opaque helpers stay unresolved. (7)~One build only. (8)~10 catalog gaps and 3 draft rules remain, and
-the tests exercise 10 of 59 kfuncs.
+The analyzer classifies enforcement mechanisms but does not
+decide invariant safety. Extending control-flow and alias
+analysis beyond the supported witnesses would address
+unresolved lock obligations, indirect calls and opaque helpers.
+No real ownership path is admitted; further work requires
+joint reasoning about task lifetime, buffer coherence and
+lock handoffs. Historical validation does not establish
+persistent properties under cross-CPU interference.
+The analysis covers one kernel build, so future evaluation
+should include additional versions and configurations,
+expand testing beyond 10 of 59 kfuncs, and resolve the
+10 catalog gaps and 3 draft rules.
 
 \section{Conclusion}
 \label{sec:conclusion}
 
-sched\_ext turns scheduler state into a programming interface whose safety rests on
-checks spread across the kernel side of each kfunc.
-\textbf{RQ1:} three invariant families, encoded as access-level obligations, describe how
-v7.1 protects the scheduler state behind all 59 kfuncs, getters included, and several
-kernel checks only detect violations rather than prevent them. \textbf{RQ2:} optimized IR
-yields complete, verifiable enforcement evidence for about a third of the 80
-reference \holds{} pairs (27), concentrated where enforcement is simple.
-\textbf{RQ3:} the reported mechanisms agree with the reference, invalidating their
-evidence withdraws them, and the evaluation reproduces. This is neither global recall nor a
-proof of safety or soundness. The main open problem, and the one
-that blocks the core dispatch kfuncs, is object identity and ownership across lock
-handoffs.
+We characterize enforcement mechanisms across all 59
+sched\_ext kfuncs in Linux v7.1 and distinguish violation
+detection from prevention. Our automated analysis
+classifies 27 of the 80 reference pairs in which the
+invariant holds. All reported mechanisms agree with
+the reference, and targeted mutations that invalidate
+evidence withdraw the affected classifications.
+The evaluation reproduces from the released artifacts.
 
-\section*{Team Contributions}
+These findings establish enforcement mechanisms, not
+invariant safety or analyzer soundness. Extending coverage
+requires better reasoning about object identity and
+ownership across lock handoffs.
+
+\section*{Project Management}
+
+Work was divided into cataloging, IR extraction, analysis
+and validation. M0 (Nov.\ 5--10) established the contracts,
+pinned kernel, IR build and VM. M1 (Nov.\ 11--25) focused
+on the invariant catalog, prototype and initial tests.
+M2 (Nov.\ 26--Dec.\ 4) targeted the complete inventory,
+recursive extraction and expanded analyses.
+M3 (Dec.\ 7--18) focused on evaluation, reproducibility
+and final deliverables.
+
+\paragraph{Team contributions.}
 % Each member confirmed their contribution items in the PR #119 review; this pass only
 % rephrases them as sentences.
 
@@ -58,6 +83,6 @@ reproduced the historical-analysis tests.
 \textbf{Houssameddine Abous} built the checker, its analyses and IR witnesses and the
 family classifier, wrote the checker chapter and the reproduction guide, and integrated
 this report.
-\textbf{Othmane HOUSNI} built the test VM, harness, CI capture, and the
+\textbf{Othmane Housni} built the test VM, harness, CI capture, and the
 scorer that produces the results table, wrote the 44 kernel test programs
 and the results chapter, and replayed the captured tests.

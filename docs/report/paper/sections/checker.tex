@@ -1,110 +1,120 @@
 \section{Checker and Classification}
 \label{sec:checker}
 
-A lock or a guard on a call path does not show that an access is protected: the lock
-may belong to another object, and the check may be bypassed or test another value. The
-checker therefore reports \unk{} whenever a premise lacks evidence from an identified
-artifact.
+Finding a lock or a guard on a call path is not sufficient to establish
+protection. The lock may belong to a different object, or the guard may be
+bypassed or check a different value. Our checker returns \unk{} whenever the
+evidence needed to establish a result is missing.
 
 \paragraph{Requirements, observations and scope.}
-Every result separates what the catalog \emph{requires} of an access (its root,
-function, field, operation, object and site), what the analysis \emph{observed}, and the
-\emph{scope} of that observation: the paths, conjuncts and alternatives covered.
-Evidence is tied to the kernel commit, source lines and call path, and to fingerprints
-of the graph, catalog, configuration and IR; evidence about a different kernel or build
-is rejected. Unsupported subjects become \unk{} with a reason (opaque callee,
-aliasing, budget cut, missing provenance).
+We distinguish what the catalog requires for an access from what the analysis
+observes and the paths, conjuncts and alternatives that observation covers.
+Each obligation identifies its root, function, field, operation, object and
+site. Evidence is associated with the kernel commit, source lines, call path
+and fingerprints of the graph, catalog, configuration and IR. Evidence from a different kernel or build is rejected. Unresolved callees, aliasing, analysis limits or
+missing provenance leave the result \unk{} with a recorded reason.
 
 \paragraph{Calling context.}
-Which kfuncs a scheduler may call depends on the calling callback. The context model
-covers all 37 \kf{sched\_ext\_ops} callbacks in v7.1 and records for each the permitted
-BTF sets (derived from \kfb{scx\_kf\_allow\_flags[]} and the context filter), the
-program types, the kfunc flags and the locks held at entry. Registration sets overlap: a
-kfunc in two sets is permitted if \emph{any} membership allows the caller, and
-\textsc{denied} only if the membership inventory is complete and every alternative
-denies it. The model also applies to compiled BPF schedulers with verified provenance,
-through their \kf{struct\_ops} attachments and kfunc relocations. Two predictions
-recorded before we examined the replay results (\kfb{scx\_bpf\_dsq\_move\_to\_local}:
-\textsc{denied} from \kf{ops.enqueue}, \textsc{allowed} from \kf{ops.dispatch}) were
-both confirmed, which shows consistency on two cases, not generalization. Modeled
-permission is not verifier acceptance and says nothing about the state a kfunc
-modifies.
+The calling callback determines which registration sets a scheduler may use.
+Our model covers all 37 \kf{sched\_ext\_ops} callbacks in v7.1, recording permitted
+BTF sets from \kfb{scx\_kf\_allow\_flags[]} and the context filter, as well as
+program types, kfunc flags and locks held at entry. Because registration
+sets overlap, any allowed membership is sufficient for \textsc{allowed}.
+A call is \textsc{denied} only if the inventory is complete and all
+memberships deny it. We also analyze compiled BPF schedulers with verified
+provenance using their \kf{struct\_ops} attachments and kfunc relocations.
+Before examining a replay, we predicted that
+\kfb{scx\_bpf\_dsq\_move\_to\_local} would be denied from
+\kf{ops.enqueue} and allowed from \kf{ops.dispatch}. Both predictions matched
+the replay results. These two cases show consistency with the model,
+not generalization. Modeled permission neither establishes verifier
+acceptance nor shows that the state modified by a kfunc is protected.
 
 \paragraph{Locksets.}
-The analysis maps explicit lock identities (the lock of \kf{dst\_rq}, \kf{\&dsq->lock}) to
-\textsc{held}, \textsc{not\_held} or \unk{}, starting from \unk{}; acquisition and
-release update only the matching identity. A policy binds a function, field and access
-kind to its required locks, and an access is \textsc{protected} only if all are
-\textsc{held}. Confirmed direct calls are analyzed with the caller's state; indirect
-calls and opaque effects invalidate the affected facts. At function exit, states are
-joined per lock and a fact survives only if all exits agree. A lockdep assertion is
-checked as a precondition but acquires nothing. A lock acquired in a callee is not
-assumed held after the call, since \kf{guard()} cleanup may release it.
-Without CFG and alias information, real lock obligations stay \unk{}.
+To determine whether the required locks protect an access, we track explicit
+lock identities, such as the lock of \kf{dst\_rq} or \kf{\&dsq->lock}.
+Each starts as \unk{} and can become \textsc{held} or \textsc{not\_held}.
+Acquisitions and releases affect only the matching identity.
+A policy specifies the required locks for a function, field and access kind.
+We mark an access \textsc{protected} only when all required locks are
+\textsc{held}. Confirmed direct calls receive the caller's state, whereas
+indirect calls and opaque effects invalidate affected facts. At function
+exit, a fact survives only if all exits agree for that lock.
+A lockdep assertion checks a precondition but does not acquire a lock.
+Nor do we assume that a lock acquired by a callee remains held after return,
+since \kf{guard()} cleanup may release it. Without sufficient CFG and alias
+information, actual kernel lock obligations remain \unk{}.
 
 \paragraph{Guards.}
-A check protects an access only if every path to the access passes its success outcome
-and the access uses the checked value. Reporting an error is not enough if execution can
-still reach the access. The analysis tracks each predicate with its argument bindings as
-a three-valued fact: branches split the state by verified polarity, joins keep only
-agreeing facts, and writes or calls invalidate predicates unless their preservation is
-justified. Evidence must match the exact predicate and its argument/object
-bindings; any unresolved control-flow, preservation or reachability question yields
-\unk{}. The result is \emph{historical} (the check succeeded on the way to the access),
-not \emph{persistent}: the condition may change before the access executes.
+Historical validation requires every path to an access to pass a successful
+check of the value used by that access. An error report alone is insufficient
+if execution can still reach the access. We track each predicate and its
+argument bindings as a three-valued fact. Branches distinguish success
+from failure using verified polarity, and joins retain only facts on which
+the incoming states agree. Writes or calls invalidate facts unless their
+preservation is justified. Evidence must match the exact predicate and its
+argument/object bindings. Unresolved control flow, preservation or reachability
+leaves the result \unk{}. This validation is historical rather than persistent,
+because a mutable condition may change before the access executes.
 
 \paragraph{Ownership and state transitions.}
-A task changes hands across callbacks and CPUs: one callback inserts it, a later function
-claims it, and another context may dequeue it meanwhile. These steps are coordinated
-through the task's \kf{ops\_state} word, modeled as two state bits plus an unshifted
-QSEQ and compared as \emph{full words}. Set, release-store,
-acquire-read and compare-exchange have distinct semantics, and a CAS \emph{attempt}
-grants nothing: only an evidenced success applies an edge. Besides the normal claim and
-release edges, the policy includes two legal \textsc{none}$\to$\textsc{none} releases
-(1643 after direct dispatch from \kf{select\_cpu}, 2622 on the deferred-local path) and
-keeps warn-and-reset recovery apart. Task, rq, DSQ and CPU identities stay distinct, and
-a buffered insert, a later claim, publication of \kf{holding\_cpu}, a lock switch and an
-ownership re-check are separate steps. For actual kernel paths, the call graph lacks the
-required path, outcome and identity evidence, so the model \emph{admits no real I2 path}
-and reports \unk{}.
+Task ownership can span callbacks and CPUs. A task may be buffered for
+dispatch in one context and claimed later, while another context attempts
+to dequeue it. We model \kf{ops\_state} as two state bits and an unshifted
+QSEQ, comparing full words. Set, release-store, acquire-read and
+compare-exchange have distinct semantics. A compare-and-swap (CAS) attempt
+does not establish a transition unless its success is evidenced.
+In addition to normal claim and release transitions, the policy models two
+legal \textsc{none}$\to$\textsc{none} releases (1643 after direct dispatch
+from \kf{select\_cpu}, 2622 on the deferred-local path) separately from
+warn-and-reset recovery. Task, rq, DSQ and CPU identities remain distinct.
+A buffered insertion, subsequent claim, publication of \kf{holding\_cpu},
+lock switch and ownership re-check are distinct events. The call graph
+cannot establish the necessary paths, outcomes and identities on actual
+kernel paths, so no such I2 path is admitted and its result is \unk{}.
 
 \paragraph{Enforcement classification.}
-A kfunc--family pair is classified only if \emph{every applicable obligation} is
-discharged: one undischarged lock obligation on another write would make a ``static''
-label wrong. For each requirement on each path to an access, the classifier evaluates a
-static and a runtime phase. A phase is \textsc{established} if an applicable mechanism
-has independent positive evidence, \textsc{excluded} if every alternative is
-exhaustively ruled out, and \unk{} otherwise. An access is classified \textsc{static},
-\textsc{runtime} or \textsc{both} by its established phases, and \textsc{none}
-(unenforced) only if everything is excluded; any gap or partially protected path yields
-\unk{}. As in \S\ref{sec:catalog}, \kf{WARN} and lockdep only detect, an \kf{scx\_error}
-prevents only with control-flow evidence, and catalog mechanisms are never copied into
-observations. Context rules are discharged by re-checking, in the v7.1 sources, BTF
-registration, the filter gate and the verifier's ban on kfunc calls under a BPF spin
-lock, plus an IR audit showing that the call path has no shared store, atomic, lock or
-unverified external call. Otherwise an IR witness must discharge each write. Even then
-the invariant verdict stays \unk{}: a mechanism class does not prove the invariant. The
-scorer accepts a family result only if rerunning the classifier on the verified sources,
-configuration, IR, graph and catalog reproduces it exactly. This is deterministic
-recomputation by the same code, not an independent proof checker.
+One protected access does not establish the enforcement of an entire
+invariant family. We require evidence for every applicable obligation of
+a kfunc--family pair. For each requirement along an access-reaching path,
+we evaluate static and runtime enforcement separately. Each phase is
+\textsc{established} when independent evidence identifies an applicable
+mechanism, \textsc{excluded} when all alternatives have been ruled out,
+and \unk{} otherwise. The established phases determine whether the access
+is \textsc{static}, \textsc{runtime} or \textsc{both}.
+We report \textsc{none} only when both phases are excluded, and return
+\unk{} for missing evidence or partial protection.
+As explained in \S\ref{sec:catalog}, \kf{WARN} and lockdep detect violations;
+\kf{scx\_error} counts as prevention only with control-flow evidence.
+Catalog expectations are not observations. To discharge calling-context
+rules, we re-check BTF registration, the context filter and the verifier's
+ban on calls under a BPF spin lock in v7.1. We also audit the IR to establish
+that the path has no shared store, atomic, lock or unverified external call.
+Otherwise, each relevant write needs an IR witness. Even a complete
+mechanism classification leaves the invariant verdict \unk{}.
+The scorer accepts a family classification only if rerunning the classifier
+on the verified sources, configuration, IR, graph and catalog reproduces it exactly. This is deterministic recomputation by the same code, not an independent
+proof checker.
 
 \subsection{Specialized IR witnesses}
 \label{sec:checker-ir}
 
-The call graph has no full CFG and drops the SSA values that link a check to an address
-(\S\ref{sec:extractor}), so it cannot show that every path to an access passes a
-check. Bounded \emph{witness producers} therefore rebuild the CFG and def-use chains
-from the IR, enumerate the relevant accesses within the analyzed function, and fail closed
-on anything they do not support. Three
-CPU-argument guards, in \kf{scx\_bpf\_kick\_cpu} (four mask writes),
-\kfb{scx\_bpf\_cpuperf\_set} and \kfb{scx\_bpf\_test\_and\_clear\_cpu\_idle}, discharge
-the three classified I3 pairs (\S\ref{sec:correctness}), and a polarity check of the
-``no rq locked'' error in \kf{scx\_bpf\_locked\_rq} discharges its I1 pair. For
-\kfb{scx\_bpf\_test\_and\_clear\_cpu\_idle}, the classifier also requires an
-\emph{SMT-mask witness} for its two plain SMT-mask writes; concurrent interference stays
-open. Two further witnesses remain \emph{scoped}. The \emph{CAS witness} proves a
-conditional implication for the dispatch CAS (\S\ref{sec:correctness}). The
-\emph{\kf{prev\_cpu} witness} covers nine scopes (three \kf{select\_cpu} kfuncs $\times$
-three writes) on the \emph{direct} path only; the indirect selector
-\kfb{scx\_select\_cpu\_dfl}, which may pick another CPU, is excluded. Promoting either
-would need the missing ownership and indirect-path premises.
+The call graph lacks the complete control flow and SSA values needed to
+connect a check to an address (\S\ref{sec:extractor}). We therefore
+use bounded analyses, called \emph{witness producers}, that reconstruct
+the CFG and def-use chains, identify the relevant accesses in the analyzed
+function and reject unsupported cases. CPU-argument witnesses cover four
+mask writes in \kf{scx\_bpf\_kick\_cpu} and the relevant writes in
+\kfb{scx\_bpf\_cpuperf\_set} and \kfb{scx\_bpf\_test\_and\_clear\_cpu\_idle},
+establishing the three classified I3 pairs (\S\ref{sec:correctness}).
+The last function also requires a witness for two plain SMT-mask writes;
+concurrent interference remains unresolved. A polarity check of the
+\emph{no rq locked} error in \kf{scx\_bpf\_locked\_rq} establishes its I1 pair.
+
+Two witnesses establish properties without supporting family-level
+classification. The CAS witness proves a conditional property of the
+dispatch CAS (\S\ref{sec:correctness}). The \kf{prev\_cpu} witness covers
+nine scopes (three \kf{select\_cpu} kfuncs and three writes each) on the
+direct path, excluding the indirect selector \kfb{scx\_select\_cpu\_dfl},
+which may choose another CPU. Complete classification would require the
+missing ownership and indirect-path evidence.

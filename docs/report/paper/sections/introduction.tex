@@ -1,73 +1,67 @@
 \section{Introduction}
 \label{sec:intro}
 
-sched\_ext~\cite{sched-ext-doc} moves scheduling policy into a BPF program. The
-program implements callbacks such as \kf{ops.enqueue} and \kf{ops.dispatch} and, from
-them, calls \emph{kfuncs} such as \kfb{scx\_bpf\_dsq\_insert} or
-\kf{scx\_bpf\_kick\_cpu}. Many of these calls run kernel code that modifies state other
-CPUs also use: dispatch-queue (DSQ) lists and counters, runqueue fields, a task's
-\kf{ops\_state} ownership word, or per-CPU kick masks. Others are getters that only read
-such state.
+Linux sched\_ext~\cite{sched-ext-doc} allows scheduling policy to be
+implemented in a BPF program rather than directly in the kernel scheduler.
+The program implements callbacks such as \kf{ops.enqueue} and
+\kf{ops.dispatch} and uses kernel functions (\emph{kfuncs}) to interact with
+the scheduler. For example, \kfb{scx\_bpf\_dsq\_insert} requests insertion of a task into a
+dispatch queue (DSQ), while \kf{scx\_bpf\_kick\_cpu} requests a CPU kick.
+Many kfuncs modify state that other CPUs also access, including queue entries,
+runqueue fields, task ownership and per-CPU masks. Others only read this state.
 
-The BPF verifier~\cite{bpf-verifier-doc} checks the BPF program and, through kfunc
-registration sets~\cite{bpf-kfuncs-doc}, \emph{where} each kfunc may be called. What
-happens inside the call is left to the kernel: it must hold a DSQ's lock before linking a
-task into it, own a task before changing its state, and check a CPU number supplied by
-the scheduler before using it to index a bitmap. The mechanisms involved (locks,
-compare-and-swap, guards, the \kf{scx\_error()} ejection path) sometimes prevent a
-violation and sometimes, like \kf{WARN\_ON} or lockdep, only detect it. They are not
-documented together, and they change between releases.
+The BPF verifier~\cite{bpf-verifier-doc} checks the program before execution,
+including whether it may call a particular kfunc~\cite{bpf-kfuncs-doc}.
+However, the kernel code behind that call must ensure that a queue is
+modified under the correct lock, that task ownership is respected, and that
+a CPU identifier is valid before it is used to index a bitmap. Understanding
+these protections requires distinguishing mechanisms that prevent an invalid
+access from checks such as \kf{WARN\_ON} and lockdep that merely detect a
+violation. The mechanisms are distributed throughout the kernel and can change
+between releases.
 
-We ask three questions. \textbf{RQ1:} Which invariants govern scheduler-state
-modifications through sched\_ext kfuncs, and how does the kernel enforce them?
-\textbf{RQ2:} To what extent can automated program analysis recover evidence for
-these mechanisms from the compiled kernel? \textbf{RQ3:} How accurate, complete,
-robust and reproducible is that analysis?
+Our first research question (RQ1) asks which invariants govern scheduler-state
+modifications through kfuncs and how the kernel enforces them. We then ask
+whether automated analysis can recover evidence for these mechanisms (RQ2),
+and how accurate, complete, robust and reproducible that analysis is (RQ3).
 
-RQ2 is hard because the relevant writes sit deep behind inlined helpers, locks are released
-by scoped cleanup, guards hide in inlined predicates and jump labels, and ownership is a
-protocol on a single atomic word. An analysis that matched names or source order would
-report protection that does not exist. \tool{} is therefore designed to abstain: every
-result is tied to hashed sources, IR and configuration, and a missing fact yields \unk{},
-never a violation.
+Recovering this evidence is difficult because the relevant operations often
+span several functions. The compiler inlines helpers, scoped cleanup can
+release locks, and guards may be represented by several branches or jump
+labels. Task ownership additionally depends on transitions of an atomic word.
+Recognizing a lock or guard by its name is therefore insufficient. Our
+analysis returns \unk{} when the evidence needed to establish a result is
+missing, rather than inferring a violation.
 
 \paragraph{Contributions.}
-(1)~A manually verified catalog for Linux v7.1: three invariant families, 35 rules and
-100 obligations that bind each protected access to its sites, locks, predicates and
-failure behavior, and that separate prevention from detection (\S\ref{sec:catalog}).
-(2)~An extractor that rebuilds an inlining-aware, field-annotated call graph from
-optimized LLVM IR (\S\ref{sec:extractor}).
-(3)~Context, lockset, guard and ownership analyses, and an enforcement classifier whose
-family-level results are recomputed from the recorded inputs before scoring
-(\S\ref{sec:checker}).
-(4)~A correctness argument for historical guard validation on IR, instantiated for three
-CPU-argument checks (\S\ref{sec:correctness}).
-(5)~An evaluation against a generated reference, 44 kernel tests and targeted mutations
-(\S\ref{sec:eval}).
-
-Our main result is deliberately narrow. \tool{} classifies the enforcement of 27 of the
-80 reference pairs where the invariant holds and agrees with the reference on every
-mechanism it reports, but it decides no safety verdict and covers no ownership pair.
-Figure~\ref{fig:arch} shows the pipeline, and Section~\ref{sec:eval} explains every
-unresolved pair.
+We construct a catalog of 35 rules and 100 obligations
+across three invariant families, extract a field-annotated
+call graph from optimized IR, and develop analyses for
+enforcement classification. We establish a correctness
+argument for historical guard validation and evaluate
+our approach using a reference catalog, 44 kernel tests
+and targeted mutations. Figure~\ref{fig:arch} summarizes
+the pipeline.
 
 \begin{figure}[t]
 \centering
 \begin{tikzpicture}[
   font=\scriptsize,
-  box/.style={draw, rounded corners=2pt, align=center, minimum height=7mm, inner sep=2pt, fill=white, text width=25mm},
-  art/.style={draw, align=center, inner sep=2pt, fill=gray!12, text width=25mm},
-  ar/.style={-{Stealth[length=4pt]}, semithick},
+  box/.style={draw=figblue, rounded corners=2pt, align=center, minimum height=7mm, inner sep=2pt, fill=figblue!8, text width=25mm},
+  art/.style={draw=figteal, align=center, inner sep=2pt, fill=figteal!12, text width=25mm},
+  man/.style={box, draw=figteal, fill=figteal!12},
+  val/.style={box, draw=figamber, fill=figamber!12},
+  ar/.style={-{Stealth[length=4pt]}, semithick, draw=figslate},
   node distance=4mm and 6mm]
-  \node[art] (src) {Linux v7.1 source};
-  \node[box, below=of src] (cat) {\textbf{Catalog} (manual)\\59 kfuncs, 35 rules, 100 obligations};
+  \node[art, draw=figslate, fill=figslate!10] (src) {Linux v7.1 source};
+  \node[man, below=of src] (cat) {\textbf{Catalog} (manual)\\59 kfuncs, 35 rules, 100 obligations};
   \node[art, below=of cat] (gt) {Reference table: 177 kfunc--family pairs};
   \node[box, right=of src] (ir) {\textbf{IR build}\\clang 18.1.3, \texttt{-O2}};
   \node[box, below=of ir] (ext) {\textbf{Extractor}\\199 nodes, 840 events};
   \node[box, below=of ext] (chk) {\textbf{Checker}\\context, lockset, guard,\\ownership; IR witnesses};
   \node[box, below=of chk] (cls) {\textbf{Classifier}\\static, runtime, both, \unk};
-  \node[box, below=of gt, yshift=-7mm] (score) {\textbf{Scoring}\\recompute, then compare};
-  \node[box, below=of score] (vm) {\textbf{Kernel tests}\\44 schedulers in a VM};
+  \node[val, below=of gt, yshift=-7mm] (score) {\textbf{Scoring}\\recompute, then compare};
+  \node[val, below=of score] (vm) {\textbf{Kernel tests}\\44 schedulers in a VM};
   \draw[ar] (src) -- (cat);
   \draw[ar] (src) -- (ir);
   \draw[ar] (ir) -- (ext);
