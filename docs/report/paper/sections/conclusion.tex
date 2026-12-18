@@ -13,8 +13,9 @@ the results table. \emph{Regenerating the analysis} uses \texttt{scxa extract
 -{}-no-build} on Linux, with the pinned tree placed at the source root recorded in the IR's
 debug information (extractor README), followed by \kf{python -m checker.execute}
 (exit code 3 is expected because unresolved subjects are retained). \emph{Kernel
-experiments} rerun with \kf{validation/vm/} and \kf{validation/harness/}; a replay of the
-authenticated CI capture reproduced all 44 outcome labels.
+experiments} ran with \kf{validation/vm/} and \kf{validation/harness/}; replaying
+the authenticated CI capture's test objects on its kernel image reproduced all 44
+outcome labels.
 
 \section{Limitations}
 \label{sec:limits}
@@ -57,6 +58,6 @@ reproduced the historical-analysis tests.
 \textbf{Houssameddine Abous} built the checker, its analyses and IR witnesses and the
 family classifier, wrote the checker chapter and the reproduction guide, and integrated
 this report.
-\textbf{Othmane HOUSNI} built the test VM, the harness and CI capture and the scorer that
-produces the results table, wrote the 44 kernel test programs and the results chapter, and
-ran the replay experiment.
+\textbf{Othmane HOUSNI} built the test VM, harness, CI capture, and the
+scorer that produces the results table, wrote the 44 kernel test programs
+and the results chapter, and replayed the captured tests.
