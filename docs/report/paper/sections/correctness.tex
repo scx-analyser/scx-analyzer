@@ -1,12 +1,12 @@
 \section{Correctness Arguments}
 \label{sec:correctness}
 
-We do not claim that the analyzer as a whole is sound. This section states exactly
-what the historical guard witnesses establish, and under which premises.
+A historical guard witness rebuilds a function's CFG to prove that no path reaches an access
+without crossing a required check's success edge. We state its premises; the
+analyzer as a whole is not proved sound.
 
 \paragraph{A graph property.}
-Let $G=(V,E)$ be the CFG that a producer rebuilds from the IR of one function, with
-entry $s$. Let $w\in V$ be the block of a relevant access and $e\in E$ the
+Let $G=(V,E)$ be this CFG, with entry $s$. Let $w\in V$ be the block of a relevant access and $e\in E$ the
 \emph{success edge} of a required check. $G\setminus e$ denotes $G$ without $e$.
 
 \begin{proposition}
