@@ -2,23 +2,31 @@
 \label{sec:eval}
 
 \paragraph{Setup.}
-The baseline is the generated reference (\S\ref{sec:catalog}); only its 80 \holds{}
-pairs carry an expected class. The tool analyzes the published v7.1 IR and its call
-graph, and the scorer recomputes every family result before admitting
-it. Workloads: (i)~the 177 pairs; (ii)~44 small BPF schedulers, 21 positive controls
-and 23 negative tests (4 expected verifier rejections, 19 expected runtime errors) on 10
-kfuncs and 17 pairs, run on the v7.1 kernel in a virtme-ng virtual machine during continuous integration
-and classified from the verifier and kernel logs; (iii)~19 input mutants.
-\emph{Coverage} is the fraction of \holds{} pairs with a non-\unk{} class.
-\emph{Mechanism precision/recall} compare mechanism sets on covered pairs, excluding
-\kf{WARN}/lockdep. \emph{Class agreement} compares static/runtime/both on covered pairs.
+We analyzed the published v7.1 IR and call graph, and 19 mutated variants of
+its inputs. Our scorer admits no recorded family results unless
+rerunning the classifier on the supplied sources and IR reproduces them
+exactly. Of the 177 pairs in the generated reference (\S\ref{sec:catalog}),
+only the 80 \holds{} pairs have expected classes, so \emph{coverage}
+measures the fraction of these that we classify. On covered pairs we
+compare classes (static, runtime or both) and measure mechanism precision
+and recall, excluding \kf{WARN} and lockdep.
 
 \subsection{RQ1: Do the predicted mechanisms appear?}
 
-All 44 programs produced their expected outcome, and for all 23 negative tests the
-stopping mechanism, a verifier context rejection or an \kf{scx\_error} ejection with
-the matching reason, is listed by the reference for that pair. A further test confirms that
-\kfb{scx\_bpf\_select\_cpu\_and} with a BPF mask can return a CPU outside a pinned task's affinity. A passing positive control does not prove an invariant.
+To test enforcement, we wrote 44 small BPF schedulers covering
+10 kfuncs and 17 pairs. In CI our harness compiles each scheduler and
+attempts to load it in a fresh virtme-ng VM running v7.1 with sched\_ext,
+BTF and lockdep. To exclude unrelated failures, it checks the verifier log for load
+rejections and the kernel log for \kf{scx\_error} ejections, lockdep and
+\kf{WARN} reports.
+
+All 44 programs produced their expected outcome. The 21 positive controls showed that
+compliant schedulers could run, though passing cannot prove an invariant.
+When we violated rules in 23 negative tests, the verifier
+rejected 4 for their calling context and \kf{scx\_error} ejected 19 at
+runtime, each with the expected reason and a mechanism the reference lists
+for its pair. A separate test confirmed that \kfb{scx\_bpf\_select\_cpu\_and} with a BPF
+mask can return a CPU outside a pinned task's affinity.
 
 \subsection{RQ2: How much enforcement is recovered?}
 \label{sec:eval-coverage}
@@ -45,14 +53,14 @@ classifier's own state.}
 \label{tab:coverage}
 \end{table}
 
-Table~\ref{tab:coverage} shows where coverage comes from. The 23 static I1 pairs are kfuncs whose applicable rules are
-all calling-context rules and whose IR call path has no shared store, atomic, lock or
-unresolved external call (e.g.\ the cpumask getters, \kf{scx\_bpf\_now}). The
-static+runtime pair is \kf{scx\_bpf\_locked\_rq}, and the runtime pairs are the I3 CPU
-checks of \S\ref{sec:correctness}. Coverage is thus concentrated where enforcement is
-simple (no shared writes, or a few dominating guards). The kfuncs that matter
-most, \kf{dsq\_insert}, \kf{dsq\_move} and \kf{dsq\_move\_to\_local}, combine lock handoffs,
-the \kf{ops\_state} protocol and fallback guards, and remain uncovered. 
+Coverage concentrates where enforcement is simple (Table~\ref{tab:coverage}).
+For the 23 static I1 pairs, including the cpumask getters and \kf{scx\_bpf\_now},
+only calling-context rules apply and IR paths contain no shared stores,
+atomics, locks or unresolved external calls. \kf{scx\_bpf\_locked\_rq} combines static and runtime
+checks, and three I3 pairs rely on dominating CPU
+guards (\S\ref{sec:correctness}). We cannot yet classify \kf{dsq\_insert},
+\kf{dsq\_move} or \kf{dsq\_move\_to\_local} because they combine lock handoffs,
+the \kf{ops\_state} protocol and fallback guards.
 
 \paragraph{Why I2 is 0/8.}
 The eight I2 pairs are the \kf{dsq\_insert}, \kf{dsq\_move} and \kf{dsq\_move\_to\_local}
@@ -92,19 +100,18 @@ Applicable targeted mutants caught; controls unchanged & 14/14; 2/2 \\
 \bottomrule
 \end{tabularx}
 \caption{Evaluation summary. Ratios over covered pairs are conditional on the tool
-classifying the pair. They are not recall over all 80 \holds{} pairs.}
+classifying the pair. They do not measure recall over all 80 \holds{} pairs.}
 \label{tab:eval}
 \end{table}
 
 \paragraph{Accuracy.}
-On the 27 covered pairs, mechanism sets and classes equal the reference's
-(Table~\ref{tab:eval}).
-The 4/23 figure
-counts negative tests whose pair the tool classifies with a mechanism matching the
-failure. This is family-level agreement, not causal attribution: one of the four,
-a kick combining \kf{SCX\_KICK\_IDLE} with \kf{SCX\_KICK\_PREEMPT}, is ejected by the
-report-only flag-conflict \kf{scx\_error},
-while the tool's evidence concerns \kf{ops\_cpu\_valid}. The other 19 target unclassified pairs.
+Mechanisms and classes matched the reference on all 27 covered pairs
+(Table~\ref{tab:eval}). In 4/23 negative tests the tool matched the mechanism
+at family level. Combining \kfb{SCX\_KICK\_IDLE} and \kfb{SCX\_KICK\_PREEMPT},
+for example, triggered ejection via the report-only flag check, whereas the tool
+verified \kfb{ops\_cpu\_valid}. Both call \kf{scx\_error}, so the match
+cannot identify the cause. The other 19 target
+unclassified pairs, where the tool abstains.
 
 \paragraph{Extractor fidelity.}
 A fixture written by hand from the source, independently of the extractor, lists 108
