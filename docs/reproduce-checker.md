@@ -12,6 +12,44 @@ Sections 1–8 below preserve earlier snapshots and frozen predictions. The curr
 
 The six `checker/family.py` policy-file SHA-256 values are `kernel/sched/ext.c` `a2c72d918df33b9968b703294d98f2e8c9d350aa9cad2855505ea21482e060f0`, `ext_idle.c` `6da814d949fc9bb01665503ffed3338a3c2ea5178cea29969543182e801a27a7`, `ext_internal.h` `4e77613b6c407dc27970319163903491ba6c6ff881ce65b06520ec029940116c`, `kernel/bpf/verifier.c` `53b597e0e9b774a62ba95c8e3568f481cd828b2053a9e631f157b1317c753f28`, `kernel/bpf/btf.c` `27876833eea58761f27bdc45214c09ac8379b4d018e22e0de052955055359581`, and `include/linux/btf.h` `bd2c38189112ea32b2a8a806605ff1fb85b74296b0951c8de199c771249c33ac`. The additional five headers (`kernel/sched/sched.h`, `include/linux/cpumask.h`, `include/linux/jump_label.h`, `arch/x86/include/asm/bitops.h`, `arch/x86/include/asm/jump_label.h`) are verified by `checker/idle_ir.py` and `checker/cpuperf_ir.py`. These are identities, not proof of an independently authenticated build. The build requires `build_policy.ll` SHA-256 `b459386730dcc4fe370dc577b8ba0bd607d8a810ff66b32a745f26450ac6ba6f`, `core.ll` `414f274a03fadabca98d47a3516934c2abfdd7a7922c9ae720adce92d6bd06ab`, `.config` `eff72ca65cb9d386713c2a4fc5a3b16e764c1f2fcf96593cec17269f126ceae4`, and `ir-manifest.txt` `6c793049da2ea0cebbdf3c6dabe1b76b7795027036aeccbf31cec2b7d18975f7`.
 
+**Obtaining the pinned inputs.** From the repository root, in a POSIX shell (Git Bash on Windows) with the environment active, this downloads the IR release and the 11 source files and checks every file against the hashes the checker enforces. Nothing is overwritten; delete `.dist/evidence/v71-*` to start again.
+
+```sh
+mkdir -p .dist/evidence
+python - <<'PY'
+import hashlib, io, tarfile, urllib.request
+from pathlib import Path
+from checker.context import SOURCE_COMMIT
+from checker.family import POLICY_SOURCES
+from checker.idle_ir import SOURCES as IDLE_SOURCES
+from checker.cpuperf_ir import SOURCES as CPUPERF_SOURCES
+
+release = ('https://github.com/scx-analyser/scx-analyzer/releases/download/'
+           'ir-v7.1-8cd9520/scxa-v7.1-ir-artifacts.tar.gz')
+raw = urllib.request.urlopen(release, timeout=120).read()
+if hashlib.sha256(raw).hexdigest() != '831db4a9ba94320c0aaad3463ce36bed5089239d21e930b42d325c99fced2b11':
+    raise ValueError('IR release hash mismatch')
+build = Path('.dist/evidence/v71-ir')
+build.mkdir()
+with tarfile.open(fileobj=io.BytesIO(raw)) as tar:
+    tar.extractall(build, filter='data')
+
+pinned = {**POLICY_SOURCES, **IDLE_SOURCES, **CPUPERF_SOURCES}
+source = Path('.dist/evidence/v71-source')
+source.mkdir()
+for name, expected in sorted(pinned.items()):
+    url = f'https://raw.githubusercontent.com/torvalds/linux/{SOURCE_COMMIT}/{name}'
+    data = urllib.request.urlopen(url, timeout=60).read()
+    if hashlib.sha256(data).hexdigest() != expected:
+        raise ValueError('pinned source identity mismatch: ' + name)
+    (source / name).parent.mkdir(parents=True, exist_ok=True)
+    (source / name).write_bytes(data)
+print(f'IR release and {len(pinned)} pinned source files verified.')
+PY
+export PINNED_V71_IR_BUILD="$PWD/.dist/evidence/v71-ir"
+export PINNED_V71_SOURCE="$PWD/.dist/evidence/v71-source"
+```
+
 Use a Python 3.12+ environment installed from `checker/requirements.txt`. Set `PINNED_V71_SOURCE` to the source root and `PINNED_V71_IR_BUILD` to the original release's build root. To verify and re-score the committed canonical execution (`validation/scoring/inputs/family-execution-b684a3b.json`, Git-blob SHA-256 `957b14078d4c9c10099b54545fffa9e4c20b9caef17be57620b4a1290f868b21`) into a fresh output matching canonical `docs/report/04-results.md` (Git-blob SHA-256 `f3585ea97ad8548475514199865acca05999baa59b3109a60e44eaa2354aca74`):
 
 ```sh

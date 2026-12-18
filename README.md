@@ -57,7 +57,7 @@ entry state, ownership (I2), draft rules, or an indirect call. See §7 of the pa
 ```
 Linux v7.1 source ──► catalog (manual) ──────────────────────────► reference table (177 pairs)
         │                     │                                               │
-        └► LLVM IR (-O2) ──► extractor ──► checker C1–C10 ──► classifier ──► scoring (D7) ◄── kernel tests (VM)
+        └► LLVM IR (-O2) ──► extractor ──► checker C1–C10 ──► classifier ──► scoring ◄── kernel tests (VM)
            clang 18.1.3      call graph    context, lockset,   static/runtime/  recomputes every
                              199 nodes,    guards, ownership,  both/UNKNOWN     admitted result
                              840 events    IR witnesses
@@ -99,7 +99,10 @@ python scxa dot scx_bpf_kick_cpu --callgraph extractor/out/v7.1.callgraph.json -
 ## Running the tests
 
 The same suites run in CI. None needs a kernel build. Tests that need the pinned kernel
-sources, IR or Linux are skipped.
+sources, IR, captured BPF objects or Linux are reported as *skipped*, not failed; without
+those inputs, about 130 skips are expected (93 of them in the checker suite). They run when the
+corresponding environment variables point to the inputs (see `docs/reproduce-checker.md` and
+`extractor/README.md`).
 
 ```sh
 python -m unittest discover -s checker/tests
@@ -113,9 +116,10 @@ python -m unittest discover -s validation/harness -p "test_*.py"
 ## Reproducing the canonical evaluation
 
 1. Download the IR release [`ir-v7.1-8cd9520`](https://github.com/scx-analyser/scx-analyzer/releases/tag/ir-v7.1-8cd9520)
-   (`scxa-v7.1-ir-artifacts.tar.gz`, SHA-256 `831db4a9ba94320c0aaad3463ce36bed5089239d21e930b42d325c99fced2b11`).
-   Then fetch and hash-check the eleven pinned source files at the kernel commit. The exact
-   commands are in [`docs/reproduce-checker.md`](docs/reproduce-checker.md) §0 and §5.
+   (`scxa-v7.1-ir-artifacts.tar.gz`, SHA-256 `831db4a9ba94320c0aaad3463ce36bed5089239d21e930b42d325c99fced2b11`)
+   and the eleven pinned source files at the kernel commit, all hash-checked. Run the block
+   *Obtaining the pinned inputs* in [`docs/reproduce-checker.md`](docs/reproduce-checker.md) §0;
+   it needs only Python and network access, and sets `PINNED_V71_IR_BUILD` and `PINNED_V71_SOURCE`.
 2. Recompute every family result and regenerate the results table:
    ```sh
    python validation/scoring/results.py --source-dir "$PINNED_V71_SOURCE" \
@@ -150,9 +154,9 @@ python -m unittest discover -s validation/harness -p "test_*.py"
 
 | Member | Area |
 |---|---|
-| Adem Abdelbaki | Epic A: kfunc inventory, invariant catalog and reference table, catalog chapter, presentation slides |
-| Kasbane Haytam | Epic B: IR build and call-graph extractor, extractor validation, cross-version runs, behavior tests, coverage and mutation evaluation |
-| Houssameddine Abous | Epic C: checker analyses C1–C10, enforcement and family classification, admission of family results, report integration |
-| Othmane HOUSNI | Epic D: test VM, harness and CI capture, kernel test programs, scoring and results chapter, capture replay |
+| Adem Abdelbaki | kfunc inventory, invariant catalog and reference table, catalog chapter, presentation slides |
+| Kasbane Haytam | IR build and call-graph extractor, extractor validation, cross-version runs, behavior tests, coverage and mutation evaluation |
+| Houssameddine Abous | checker analyses C1–C10, enforcement and family classification, admission of family results, report integration |
+| Othmane Housni | test VM, harness and CI capture, kernel test programs, scoring and results chapter, capture replay |
 
 The contributions are described in detail in the paper and were confirmed by each member.
