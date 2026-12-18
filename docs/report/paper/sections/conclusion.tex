@@ -1,23 +1,23 @@
 \section{Reproducibility}
 \label{sec:repro}
 
-Every artifact is identified by hash, and \path{docs/reproduce-checker.md} gives the full
-procedure. \emph{Re-scoring the recorded evaluation} needs kernel commit
-\texttt{8cd9520d35a6c38d\allowbreak b6567e97dd93b1f1\allowbreak 1f185dc6}, the IR release
-\kf{ir-v7.1-8cd9520} (SHA-256 \kf{831db4a9\ldots}), eleven pinned source files, the graph
-\path{extractor/out/v7.1.callgraph.json} (canonical \kf{b3015633\ldots}), the catalogs
-(\kf{31dcbd99\ldots}) and the committed execution \path{family-execution-b684a3b.json}
-(\kf{957b1407\ldots}). The scorer \path{validation/scoring/results.py} (with
-\path{--source-dir} and \path{--build-dir}) recomputes every family result and regenerates
-the results table. \emph{Regenerating the analysis} uses \texttt{scxa extract
--{}-no-build} on Linux, with the pinned tree placed at the source root recorded in the IR's
-debug information (extractor README), followed by \kf{python -m checker.execute}
-(exit code 3 is expected because unresolved subjects are retained). \emph{Kernel
-experiments} ran with \kf{validation/vm/} and \kf{validation/harness/}; replaying
-the authenticated CI capture's test objects on its kernel image reproduced all 44
-outcome labels.
+Every artifact is identified by hash, and the complete guide is
+\path{docs/reproduce-checker.md}. \textbf{(1)~Setup and tests (any OS, no kernel build):} install
+\path{checker/requirements.txt} (Python 3.12+) and run the contract validator and unit
+tests listed in the README.
+\textbf{(2)~Re-score the evaluation:} download the IR release \kf{ir-v7.1-8cd9520}
+(SHA-256 \kf{831db4a9\ldots}) and the eleven pinned source files of commit
+\texttt{8cd9520d35a6c38d\allowbreak b6567e97dd93b1f1\allowbreak 1f185dc6}, then run
+\path{validation/scoring/results.py} \texttt{-{}-source-dir SRC -{}-build-dir IR}. It checks the hashes
+of the graph, catalogs and committed execution, recomputes every family result and regenerates the results table behind Tables~3 and~4.
+\textbf{(3)~Regenerate the analysis (Linux):} with the pinned tree at the source root
+recorded in the IR's debug information, \texttt{scxa extract -{}-no-build} rebuilds the
+graph byte for byte, and \kf{python -m checker.execute} reruns the checker.
+\textbf{(4)~Kernel tests (Linux):} \path{validation/vm/run-selftests.sh} boots the pinned
+kernel in virtme-ng and \path{validation/harness/harness.py} builds, loads and classifies
+the 44 schedulers; replaying the CI capture reproduced all 44 outcomes.
 
-\section{Limitations}
+\section{Limitations and Future Work}
 \label{sec:limits}
 
 (1)~No family safety verdict is decided. (2)~CFGs are rebuilt only by the IR witnesses.
@@ -27,6 +27,11 @@ obligations. (4)~No real I2 path is admitted. (5)~Only historical predicates are
 and persistent truth and cross-CPU interference are out of scope. (6)~Indirect calls and
 opaque helpers stay unresolved. (7)~One build only. (8)~10 catalog gaps and 3 draft rules remain, and
 the tests exercise 10 of 59 kfuncs.
+
+\emph{Future work} follows Table~3: rq and DSQ object identity (22 of the 33 uncovered I1
+pairs); ownership on real paths, from the buffered insert to the claim in
+\kf{finish\_dispatch} and across the \kf{holding\_cpu} handoff; indirect
+calls; persistent predicates; and more tests and kernel versions.
 
 \section{Conclusion}
 \label{sec:conclusion}
@@ -44,7 +49,19 @@ proof of safety or soundness. The main open problem, and the one
 that blocks the core dispatch kfuncs, is object identity and ownership across lock
 handoffs.
 
-\section*{Team Contributions}
+\section*{Project Management}
+Each epic had one owner and first published a schema and fixture, so the others could
+work in parallel; all work went through issues, reviewed pull requests and CI.
+\textbf{M0 (Nov~10):} kernel pin, inventory, three schemas, IR build, test VM.
+\textbf{M1 (Nov~25):} I1--I3 catalogs, recursive call graph, context, lockset and guard
+checkers, harness, first tests.
+\textbf{M2 (Dec~4):} all 59 kfuncs, ordered events and indirect calls, I2 tests,
+reference table, classifier. \textbf{M3 (Dec~18):} runs on all kfuncs, scoring, IR
+witnesses, evaluation, slides, talk and report. Most M0--M1 items closed late (Nov~22 to
+Dec~13); inputs were frozen on Dec~13. The real-path I2 checker and the verifier stretch
+goal remain open.
+
+\paragraph{Team contributions.}
 % Each member confirmed their contribution items in the PR #119 review; this pass only
 % rephrases them as sentences.
 
