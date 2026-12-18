@@ -1,9 +1,9 @@
 \section{Correctness Arguments}
 \label{sec:correctness}
 
-A historical guard witness rebuilds a function's CFG to prove that no path reaches an access
-without crossing a required check's success edge. We state its premises; the
-analyzer as a whole is not proved sound.
+A historical guard witness shows that, in the rebuilt CFG of one function, no path
+reaches the access without crossing each required check's success edge. Below are its
+proof and premises; the analyzer as a whole is not proved sound.
 
 \paragraph{A graph property.}
 Let $G=(V,E)$ be this CFG, with entry $s$. Let $w\in V$ be the block of a relevant access and $e\in E$ the
