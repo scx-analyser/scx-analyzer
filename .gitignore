@@ -5,3 +5,4 @@
 /extractor/build/
 __pycache__/
 /validation/kernel-build/
+.DS_Store
