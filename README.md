@@ -84,13 +84,30 @@ Linux v7.1 source ──► catalog (manual) ───────────�
 
 ## Quick start (no kernel build)
 
+From a clone, or from the root of the extracted submission archive:
+
 ```sh
-git clone https://github.com/scx-analyser/scx-analyzer.git && cd scx-analyzer
-python3 -m venv .dist/venv && . .dist/venv/bin/activate      # Windows: py -3.13 -m venv .dist/venv
+git clone https://github.com/scx-analyser/scx-analyzer.git && cd scx-analyzer   # skip for the archive
+python3 -m venv .dist/venv && . .dist/venv/bin/activate
+# Windows: py -3.13 -m venv .dist\venv; .dist\venv\Scripts\activate
 python -m pip install -r checker/requirements.txt
 python tools/validate_contracts.py          # 7 file(s) checked, 0 failed
 python -m checker.lockset_demo              # synthetic model only; no kernel verdicts
 python scxa dot scx_bpf_kick_cpu --callgraph extractor/out/v7.1.callgraph.json --no-details
+```
+
+## Running the tests
+
+The same suites run in CI. None needs a kernel build. Tests that need the pinned kernel
+sources, IR or Linux are skipped.
+
+```sh
+python -m unittest discover -s checker/tests
+python -m unittest discover -s extractor/tests -t .
+python -m unittest discover -s tools/tests
+python -m unittest discover -s catalog/scripts -p "test_*.py"
+python -m unittest discover -s validation/scoring
+python -m unittest discover -s validation/harness -p "test_*.py"
 ```
 
 ## Reproducing the canonical evaluation
