@@ -13,9 +13,9 @@ the results table. \emph{Regenerating the analysis} uses \texttt{scxa extract
 -{}-no-build} on Linux, with the pinned tree placed at the source root recorded in the IR's
 debug information (extractor README), followed by \kf{python -m checker.execute}
 (exit code 3 is expected because unresolved subjects are retained). \emph{Kernel
-experiments} ran with \kf{validation/vm/} and \kf{validation/harness/}, and
-we reproduced all 44 outcome labels by replaying the authenticated CI
-capture's test objects on its kernel image.
+experiments} ran with \kf{validation/vm/} and \kf{validation/harness/}; replaying
+the authenticated CI capture's test objects on its kernel image reproduced all 44
+outcome labels.
 
 \section{Limitations}
 \label{sec:limits}

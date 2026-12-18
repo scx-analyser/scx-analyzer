@@ -4,8 +4,8 @@
 \paragraph{Setup.}
 We analyzed the published v7.1 IR and call graph, and 19 mutated variants of
 its inputs. Our scorer admits no recorded family results unless
-rerunning the classifier on the supplied sources and IR reproduces them
-exactly. Of the 177 pairs in the generated reference (\S\ref{sec:catalog}),
+rerunning the classifier on the verified sources, IR, call graph and catalog
+reproduces them exactly. Of the 177 pairs in the generated reference (\S\ref{sec:catalog}),
 only the 80 \holds{} pairs have expected classes, so \emph{coverage}
 measures the fraction of these that we classify. On covered pairs we
 compare classes (static, runtime or both) and measure mechanism precision
@@ -14,15 +14,12 @@ and recall, excluding \kf{WARN} and lockdep.
 \subsection{RQ1: Do the predicted mechanisms appear?}
 
 To test enforcement, we wrote 44 small BPF schedulers covering
-10 kfuncs and 17 pairs. In CI our harness compiles each scheduler and
-attempts to load it in a fresh virtme-ng VM running v7.1 with sched\_ext,
-BTF and lockdep. To exclude unrelated failures, it checks the verifier log for load
-rejections and the kernel log for \kf{scx\_error} ejections, lockdep and
-\kf{WARN} reports.
-
-All 44 programs produced their expected outcome. The 21 positive controls showed that
-compliant schedulers could run, though passing cannot prove an invariant.
-When we violated rules in 23 negative tests, the verifier
+10 kfuncs and 17 pairs. In CI our harness builds each one and loads it in a
+fresh virtme-ng VM running v7.1 with sched\_ext, BTF and lockdep. To exclude
+unrelated failures, it reads load rejections from the verifier log and
+\kf{scx\_error} ejections, lockdep and \kf{WARN} reports from the kernel log.
+All 44 programs produced their expected outcome. The 21 positive controls ran, though passing cannot
+prove an invariant. Of the 23 negative tests, which violate rules, the verifier
 rejected 4 for their calling context and \kf{scx\_error} ejected 19 at
 runtime, each with the expected reason and a mechanism the reference lists
 for its pair. A separate test confirmed that \kfb{scx\_bpf\_select\_cpu\_and} with a BPF
@@ -107,10 +104,10 @@ classifying the pair. They do not measure recall over all 80 \holds{} pairs.}
 \paragraph{Accuracy.}
 Mechanisms and classes matched the reference on all 27 covered pairs
 (Table~\ref{tab:eval}). In 4/23 negative tests the tool matched the mechanism
-at family level. Combining \kfb{SCX\_KICK\_IDLE} and \kfb{SCX\_KICK\_PREEMPT},
-for example, triggered ejection via the report-only flag check, whereas the tool
-verified \kfb{ops\_cpu\_valid}. Both call \kf{scx\_error}, so the match
-cannot identify the cause. The other 19 target
+only at family level: combining \kfb{SCX\_KICK\_IDLE} and \kfb{SCX\_KICK\_PREEMPT}
+is ejected by the report-only flag check, while the tool's evidence concerns
+\kfb{ops\_cpu\_valid}; both call \kf{scx\_error}, so the match cannot identify
+the cause. The other 19 target
 unclassified pairs, where the tool abstains.
 
 \paragraph{Extractor fidelity.}
